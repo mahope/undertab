@@ -212,7 +212,16 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
 4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
-6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. The extension puts every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) to the core as an `Open` call, and cancels the download and deletes the file if one is refused.
+6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
+
+   | The file's address | Judged by |
+   |---|---|
+   | `http:`, `https:` | The address |
+   | `blob:` | The origin inside it, which must be a web address. A page can write any origin in a link, but the browser finds a file only under the origin that made it. `blob:null/…`, from a sandboxed frame, is refused |
+   | `data:` | `touches` alone. The address is the file itself and names nobody |
+   | Anything else | Refused |
+
+   This holds for files only. `open` and `download` with `url` still refuse `blob:` and `data:`.
 7. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
 
 ## Between the extension and the user's windows

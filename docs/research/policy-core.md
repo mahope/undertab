@@ -5,7 +5,7 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 | Question | Answer |
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 431,776 states and 6,494,272 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 42 more were caught by other tests |
+| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 41 more were caught by other tests |
 | Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
 | Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
@@ -19,7 +19,7 @@ The first that applies decides. No approval lifts a refusal, because refusals co
 3. The tab belongs to someone else. `close` and `handoff` need no more than this, so an agent can leave a page that turned out to be blocked.
 4. Any touched address is not a web page, cannot be read, is blocked, or is outside the agent's sites. All are judged: page, frames, the file to download, and where a link or form leads. An action that does not name its element or file is refused too.
 5. The agent may only read, or has no right to run scripts there.
-6. `submit`, `upload` and `download` ask. `click` and `check` ask unless they are known to be harmless.
+6. `submit`, `upload` and `download` ask. The file of an allowed download is judged again when the browser says where it comes from, without asking: a web address like any other, `blob:` by the origin in it, `data:` by the page that started it. `click` and `check` ask unless they are known to be harmless.
 
 ## Addresses
 
@@ -73,7 +73,7 @@ A second round closed five more gaps:
 - What is said of a harmless label must hold for both the text and the accessible name. `Cancel` named `Cancel subscription` used to pass.
 - `Clear`, `Reset` and `Forget` count as final words, in Danish too, so a link such as `Clear browsing history` asks.
 - The exemptions look at the whole label. Before, harmless phrases were taken out first, and `Refund policy accept` looked like `accept` in a cookie banner.
-- A cookie dialog is known by what it may say, no longer by what it may not. Every word must be on a list of about 270, and there may be no currency sign. The old way let through `We use cookies. Your parcel goes out today.` A banner with one unknown word, such as the name of the site, asks. The collection has only three such dialogs in use, so the price of this on real sites is not known.
+- A cookie dialog is known by what it may say, no longer by what it may not. Every word must be on a list of about 260, and there may be no currency sign. The old way let through `We use cookies. Your parcel goes out today.` A banner with one unknown word, such as the name of the site, asks. The collection has only three such dialogs in use, so the price of this on real sites is not known.
 
 The table below was the same before and after the second round, for both parts of the collection.
 

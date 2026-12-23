@@ -24,6 +24,9 @@ pub enum Action {
     Submit
     Upload
     Download
+    /// The file of a download that was allowed, once the browser says where it comes from. No agent
+    /// can ask for this: the extension does, and stops the download unless it is allowed.
+    Receive
     Script
 }
 
@@ -82,8 +85,8 @@ pub struct Deed {
     pub target: Option<Target>
     /// A digest of what the approval should depend on besides the element, such as field values.
     pub page: str
-    /// Shown to the user: file names for `Upload`, the file's address for `Download`. The address is
-    /// judged like the ones in `touches`.
+    /// Shown to the user: file names for `Upload`, the file's address for `Download` and `Receive`. The
+    /// address is judged like the ones in `touches`.
     pub detail: str
 }
 
@@ -280,6 +283,14 @@ priv fn judge_download(s: State, agent: Agent, d: Deed) -> Option<Refusal> {
     .None
 }
 
+/// Where a file came from. `blob:` holds the origin of the page that made it, and the browser finds no
+/// file if a page writes another one. `data:` is the file itself, so only `touches` says who made it.
+priv fn judge_file(s: State, agent: Agent, address: str) -> Option<Refusal> {
+    let scheme = std.text.ascii_lower_str(address[0..address.find(":") ?? 0].clone())
+    if scheme == "data" { return .None }
+    judge(s, agent, if scheme == "blob" { address[5..address.len()].clone() } else { address.clone() })
+}
+
 /// Every reason to refuse, before anything about approvals.
 priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
     if s.stopped { return .Some(.Stopped) }
@@ -294,6 +305,7 @@ priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
     if agent.level is .ReadOnly && !is_reading(d.action) { return .Some(.ReadOnly) }
     if !names_target(d) { return .Some(.Malformed) }
     if d.action is .Download { if judge_download(s, agent, d) is .Some(why) { return .Some(why) } }
+    if d.action is .Receive { if judge_file(s, agent, d.detail) is .Some(why) { return .Some(why) } }
     if d.target is .Some(t) {
         if judge_target(s, agent, t) is .Some(why) { return .Some(why) }
         if t.download && d.action is .Click { return .Some(.UseDownload) }
