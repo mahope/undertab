@@ -411,7 +411,7 @@ namespace Page {
   const formOf = (el: Element | null): HTMLFormElement | null => { const form = (el as HTMLButtonElement | null)?.form; return form instanceof HTMLFormElement ? form : null }
   const buttonType = (el: Element): string | null => (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)) ? el.type : null)
   export interface Reach {
-    /** It shows a drawing from another file, which cannot be looked into. */
+    /** It shows a drawing whose original was not found for certain, such as one from another file. */
     unseen: boolean
     /** Links, and buttons that send or empty a form. */
     targets: Element[]
@@ -423,22 +423,29 @@ namespace Page {
   /**
    * What a `use` shows is a copy that no script can see, neither in an event's path nor at a point. A link
    * in it works when the browser's own input hits it. So the links are taken from the original.
+   * Only `#name` surely means this page. A full address may have meant another file when it was drawn.
    */
   function drawnBy(use: SVGUseElement, out: Reach, been: Set<Element>): void {
-    const address = (use.href.animVal || (attr(use, "href") ?? Element.prototype.getAttributeNS.call(use, "http://www.w3.org/1999/xlink", "href") ?? "")).trim()
-    const [file, id = ""] = address.split(/#(.*)/s)
-    if (file && resolve(file) !== location.href.split("#")[0]) { out.unseen = true; return }
-    let plain = id
-    try { plain = decodeURIComponent(id) } catch { /* Then it is meant as it stands. */ }
-    for (const root of [rootOf(use), document]) for (const name of [id, plain]) {
-      const drawing = byId(root, name)
-      if (!drawing || been.has(drawing)) continue
+    const address = use.href.animVal || (attr(use, "href") ?? Element.prototype.getAttributeNS.call(use, "http://www.w3.org/1999/xlink", "href") ?? "")
+    if (address === "" || address === "#") return
+    const named = address.startsWith("#")
+    if (!named) out.unseen = true
+    if (!named && resolve(address).split("#")[0] !== location.href.split("#")[0]) return
+    let id = "", found = false
+    // Read by the browser, which drops line breaks and tabs. What it decodes in its own way stays unknown.
+    try { id = decodeURIComponent(new URL(address, "http://page/").hash.slice(1)) } catch { /* Then nothing is found. */ }
+    for (const root of [rootOf(use), document]) {
+      const drawing = byId(root, id)
+      if (!drawing) continue
+      found = true
+      if (been.has(drawing)) continue
       been.add(drawing)
       for (const el of [drawing, ...all(drawing, "*")]) {
         if (hrefOf(el) !== null && !out.targets.includes(el)) out.targets.push(el)
         if (el instanceof SVGUseElement) drawnBy(el, out, been)
       }
     }
+    if (!found) out.unseen = true
   }
   /**
    * Everything a click here can get to: what lies around it, all the way out, and the same again from

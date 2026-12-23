@@ -26,7 +26,7 @@ namespace Page {
 
   /**
    * Whether a press on what lies at some point counts as one on the element. `real`: with the browser's own
-   * input, which can also hit a link inside a drawing from another file.
+   * input, which can also hit a link inside a drawing that cannot be looked into.
    */
   function counts(el: Element, real = false): (on: Element) => boolean {
     const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = reach(el)
@@ -48,7 +48,7 @@ namespace Page {
     return (on) => ((within(on, el) || within(on, target)) ? part(on) : on instanceof HTMLLabelElement && within(el, on)) && same(on)
   }
 
-  const UNSEEN = no("not_supported", "the element shows a drawing from another file, and nobody can see from here whether a link is in it")
+  const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
   const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
   export interface Point { x: number; y: number; on: Element }
   /**

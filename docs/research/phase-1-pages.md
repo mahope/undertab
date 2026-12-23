@@ -113,7 +113,9 @@ Now nothing is worked out. The scripts follow the click outwards from what is cl
 
 **One exemption.** A submit or reset button that belongs to no form does not count. It is needed: a plain `<button>` is a submit button by default, and a link with one inside is common. The test clicks such buttons in every combination, and nothing came of them. If a form is there at the moment of the click, the button counts.
 
-**Drawings from another file.** `<use href="/icons.svg#cart">` shows something the scripts cannot look into. A click in the page never reaches a link in there, so nothing changes for it. A click with the browser's own input might, so it is sent only to a point of the element that is not on such a drawing. If there is none, it is refused, and the error says why. In Chrome a link in such a file did nothing the times we tried, but that is too little to build on. The price is that a button filled by such an icon cannot get a real click.
+**Drawings that cannot be looked into.** `<use href="/icons.svg#cart">` shows something from another file, which the scripts cannot see. A click in the page never reaches a link in there, so nothing changes for it. A click with the browser's own input might, so it is sent only to a point of the element that is not on such a drawing. If there is none, it is refused, and the error says why. In Chrome a link in such a file did nothing the times we tried, but that is too little to build on. The price is that a button filled by such an icon cannot get a real click.
+
+The same goes for every `use` whose original is not found for certain. The scripts let the browser read the address, since it drops line breaks and tabs: `#ca&#10;rt` shows `cart`, and an element whose name does have the line break in it is a decoy. In Chrome this found the original that was drawn for all of 48,648 odd addresses. An address with a broken code, such as `#50%`, is not guessed at. Nor is anything but a plain `#name` trusted, not even the full address of the page itself: the page can have changed its own address since the drawing was fetched. Links found that way are still reported.
 
 ### Does the browser agree?
 
@@ -190,7 +192,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 ## Do the tests notice?
 
-`tests/browser/broken.mjs` breaks 49 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+`tests/browser/broken.mjs` breaks 52 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
 
 One of them was not noticed at first: without the guard on the press, a later rule stopped the click anyway, and the test left it to luck to see the difference. Both rules now have a test that does not depend on timing.
 

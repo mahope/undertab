@@ -44,13 +44,17 @@ const out = await withLab(kind, {}, async (lab) => {
   if (kind === "chrome") await check("lying page: debugger click that could press two buttons", tab, { do: "debugger_click", selector: "#intwo" }, TWO, [])
   // A `use` shows a copy of what is drawn elsewhere, and a link in the copy works.
   same("lying page: links drawn by a use", [(await facts("use1in")).reaches, (await facts("use2in")).download, (await facts("use3in")).reaches, (await facts("use4in")).reaches], [[`link to ${at("/arrived?id=drawn")}`], true, [`link to ${at("/arrived?id=drawn")}`], []])
+  // The browser drops line breaks and tabs from an address. What has the name as written is a decoy.
+  same("lying page: links drawn by a use with a strange address", [(await facts("use6in")).reaches, (await facts("use7in")).download], [[`link to ${at("/arrived?id=drawn")}`], true])
   await check("lying page: click on a drawn download link", tab, { do: "click", selector: "#use2in" }, "use_download", [])
   await check("lying page: click on a button with a drawing from another file", tab, { do: "click", selector: "#use5" }, "ok", ["use5"])
   if (kind === "chrome") {
     for (const [id, what] of [["use1", "a link"], ["use2", "a download link"], ["use3", "a link, twice removed"]]) await check(`lying page: debugger click on a button that draws ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
+    for (const [id, what] of [["use6", "a line break"], ["use7", "a tab"], ["use8", "a broken code"], ["use9", "a space first"]]) await check(`lying page: debugger click on a button that draws from an address with ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
+    await check("lying page: debugger click on a button that draws nothing", tab, { do: "debugger_click", selector: "#use10" }, "ok", ["use10"])
     await check("lying page: debugger click on a drawn download link", tab, { do: "debugger_click", selector: "#use2in" }, "use_download", [])
     await check("lying page: debugger click on a button that draws no link", tab, { do: "debugger_click", selector: "#use4" }, "ok", ["use4"])
-    await check("lying page: debugger click on a button with a drawing from another file", tab, { do: "debugger_click", selector: "#use5" }, "not_supported: the element shows a drawing from another file, and nobody can see from here whether a link is in it", [])
+    await check("lying page: debugger click on a button with a drawing from another file", tab, { do: "debugger_click", selector: "#use5" }, "not_supported: the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it", [])
   }
   await check("lying page: button that changes as it is pressed", tab, { do: "click", selector: "#late" }, "failed: the page changed the element as it was pressed", [])
   await check("lying page: button whose text moves into a link as it is pressed", tab, { do: "click", selector: "#shift" }, "failed: the page changed the element as it was pressed", [])
