@@ -93,6 +93,8 @@ async function attempt(kind, [name, file, from, to, test, says], n) {
   const seen = /browser breaks (.+?) custom:reached after (\d+) steps/.exec(out)
   if (refused !== "0") return { name, ok: false, why: `does not compile:\n${out.slice(0, 500)}` }
   if (code === 0) return { name, ok: false, why: "survived" }
+  // Running out of time proves nothing about the rule.
+  if (/^\s*timeout cases=/m.test(out)) return { name, ok: false, why: "timed out" }
   if (kind === "model" && seen?.[1] !== says) return { name, ok: false, why: `expected "${says}", got ${seen?.[0] ?? out.slice(0, 600)}` }
   return { name, ok: true, why: kind === "model" ? `model: ${seen[1]}, after ${seen[2]} steps` : `test: ${/^policy\.(.*?) \(depth/m.exec(out)?.[1] ?? test}` }
 }
