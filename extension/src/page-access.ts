@@ -1,11 +1,15 @@
 /** The service worker's side of the page scripts: loads them into a document and talks to them. */
-import { Failure } from "./calls.js"
+import { Failure, type Needs } from "./calls.js"
 
 /**
  * A tab a call may act in. `judge` says why the policy core refuses these addresses, if it does.
- * `begin` comes right before anything is done to the page, and throws if the call has ended.
+ * `begin` comes right before anything is done to the page, with the addresses it is done at, and throws if
+ * the call has ended or is no longer allowed.
  */
-export interface Target { tab: number; judge: (touches: string[]) => string | undefined; begin: () => void; signal: AbortSignal }
+export interface Target { tab: number; judge: (touches: string[]) => string | undefined; begin: (touches?: string[]) => void; signal: AbortSignal }
+
+/** How many times the user has had each tab and given it back. A document that has not heard of the last time gets a new name. */
+export const turns = new Map<number, number>()
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
 const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page.js"]
@@ -24,7 +28,7 @@ export interface Frame {
 }
 
 /** Runs in every frame, also in refused ones, so it reads nothing but whose the frame is. */
-const who = () => {
+const who = (times: number) => {
   // A frame without an address of its own, such as srcdoc, has its maker's origin. A sandboxed one has
   // "null", which the core refuses.
   const touches = [origin, ...location.ancestorOrigins]
@@ -38,14 +42,15 @@ const who = () => {
     if (i === at.parent.length) found = false
     path.unshift(i)
   }
-  const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as { state?: { nonce: string } } | undefined
+  const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as { state?: { nonce: string }; renew?: (times: number) => void } | undefined
+  page?.renew?.(times)
   return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
 }
 
 /** Every frame of a tab, the page itself first. */
 export async function framesOf(tab: number): Promise<Frame[]> {
   // A frame that is still loading must not hold up the others.
-  const all = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, injectImmediately: true, func: who })
+  const all = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
   const order = (f: Frame) => (f.path === "" ? [] : (f.path ?? "9999").split(".").map(Number))
   return all.flatMap((f) => (f.result ? [{ document: f.documentId, ...f.result }] : [])).sort((a, b) => {
     const x = order(a), y = order(b)
@@ -59,14 +64,14 @@ const run = (ask: Page.Ask) => {
   // Left alone, an error in there comes out as no answer at all.
   return page ? page.run(ask).catch((e: unknown) => ({ code: "failed", problem: `the page script failed: ${String(e).slice(0, 200)}` })) : null
 }
-const nonce = () => Page.state.nonce
+const nonce = (times: number) => { Page.renew(times); return Page.state.nonce }
 
 /** Loads the scripts into a document that has none, and says what the document is called. */
 export async function prepare(tab: number, frame: Frame): Promise<string> {
   if (frame.nonce) return frame.nonce
   const target = { tabId: tab, documentIds: [frame.document] }
   await chrome.scripting.executeScript({ target, injectImmediately: true, files: SCRIPTS })
-  const [done] = await chrome.scripting.executeScript({ target, injectImmediately: true, func: nonce })
+  const [done] = await chrome.scripting.executeScript({ target, injectImmediately: true, func: nonce, args: [turns.get(tab) ?? 0] })
   return (frame.nonce = done!.result!)
 }
 
@@ -95,8 +100,8 @@ async function limited<T>({ signal }: Target, limitMs: number, work: () => Promi
  * answer comes, and the script then asks once more.
  */
 const GOOD_FOR_MS = 200
-const acting = new Map<string, { document: string; begin: () => void }>()
-const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click"])
+const acting = new Map<string, { document: string; begin: () => void; why?: unknown }>()
+const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click", "submit"])
 
 /** Called once, as the worker starts. */
 export function answerPages(): void {
@@ -105,23 +110,31 @@ export function answerPages(): void {
     if (typeof id !== "string" || sender.id !== chrome.runtime.id) return
     const act = acting.get(id)
     let until = 0
-    if (act && act.document === sender.documentId) try { act.begin(); until = Date.now() + GOOD_FOR_MS } catch { /* The call has ended. */ }
+    if (act && act.document === sender.documentId) try { act.begin(); until = Date.now() + GOOD_FOR_MS } catch (e) { act.why = e }
     reply(until)
   })
 }
 
 /** Asks one document. By document, not by frame: if the frame has moved on since, this fails. */
 export async function askPage(target: Target, frame: Frame, ask: Page.Ask, limitMs = 8_000): Promise<Page.Answer> {
-  const permit = ACTS.has(ask.do) ? crypto.randomUUID() : undefined
-  if (permit) acting.set(permit, { document: frame.document, begin: target.begin })
+  const permit = ACTS.has(ask.do) ? crypto.randomUUID() : undefined, act = { document: frame.document, begin: () => target.begin(frame.touches), why: undefined as unknown }
+  if (permit) acting.set(permit, act)
   try {
     return await limited(target, limitMs, async () => {
       await prepare(target.tab, frame)
       const [done] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [frame.document] }, injectImmediately: true, func: run, args: [{ ...ask, ...(permit && { permit }) }] })
       if (!done?.result) throw new Failure("page_gone", LEFT)
+      // The page script knows only that it may not go on.
+      if (act.why && done.result.code === "cancelled") throw act.why
       return done.result
     })
   } finally { if (permit) acting.delete(permit) }
+}
+
+/** What the page seems to need the user for. A page that gives no answer needs nothing. */
+export async function onlyUser(target: Target, frames: (Frame & { why: string | undefined })[]): Promise<Needs | undefined> {
+  const found = await Promise.all(frames.filter((f) => !f.why).map((f) => askPage(target, f, { do: "user" }, 1000).catch(() => ({}) as Page.Answer)))
+  return found.find((a) => a.needs)?.needs
 }
 
 /** The answer, or the page script's reason as the call's failure. */

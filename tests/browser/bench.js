@@ -1,12 +1,15 @@
 // Runs in a temporary copy of the extension, never in the one in extension/dist: the agents of the
 // browser tests, two fictional blocked sites, and actions that only a test needs. They come in the same
 // way as every other call, signed and judged.
+import { pressed } from "./bench-first.js"
 import { Failure, FIELDS } from "./calls.js"
-import { importSecret } from "./keys.js"
+import { importSecret, keyOf } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
-import { saveSettings } from "./settings.js"
+import { readSettings, saveSettings } from "./settings.js"
+import { openPanel } from "./notices.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
-import { addAgent, allow, clickOn, handlers, policy, refusal } from "./worker.js"
+import { refusal } from "./acts.js"
+import { addAgent, allow, clickOn, handlers, policy } from "./worker.js"
 
 const AGENTS = 24
 const loading = performance.now()
@@ -15,18 +18,21 @@ void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
   // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
-  await saveSettings({ realClicks: ["localhost"] })
+  await saveSettings({ ...(await readSettings()), realClicks: ["localhost"] })
   for (let i = 0; i < AGENTS; i++) {
     const id = `agent-${i}`, bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`undertab browser test ${id}`)))
     const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-    await addAgent({ rights: { id, level: "ReadWrite", scope: "Everywhere", script: [], until: "Forever" }, key: await importSecret(secret) })
+    // After a restart they are as the test has left them.
+    if (await keyOf(id)) continue
+    // On its own, so that only the tests about asking have to answer. They move the agent first.
+    await addAgent({ rights: { id, level: "ReadWrite", finals: "OnItsOwn", scope: "Everywhere", script: [], until: "Forever" }, key: await importSecret(secret) })
   }
 })
 
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  tell: { tab: any, all: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -124,7 +130,17 @@ Object.assign(handlers, {
   },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
-  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites }); return {} },
+  /** What a script of ours beside a page gets when it speaks to the worker, as if a page had taken it over. */
+  async as_page({ fields }) {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: fields.tab }, args: [fields.message], func: async (m) => Promise.race([chrome.runtime.sendMessage(m).then((r) => r ?? null, () => null), new Promise((r) => setTimeout(r, 1500, null))]) })
+    return { answer: result }
+  },
+  /** The window under the icon, as a press on the notification opens it. */
+  async panel() { await openPanel(); return {} },
+  async reload() { setTimeout(() => chrome.runtime.reload(), 50); return {} },
+  /** The user's press on a button in a notification, or on the notification itself. */
+  async notified({ fields: { notice, button } }) { button === undefined ? pressed.notification(notice) : pressed.button(notice, button); return {} },
+  async real_clicks({ fields }) { await saveSettings({ ...(await readSettings()), realClicks: fields.sites }); return {} },
   /** A click on what was looked at before, and on nothing else. */
   allowed_click: (work) => clickOn(work, { token: work.fields.token }),
   debugger_click: (work) => clickOn(work, { real: true, token: work.fields.token }),

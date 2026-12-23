@@ -1,0 +1,96 @@
+/**
+ * The worker's side of the user's own windows. Only pages of the extension are heard: scripts that run
+ * beside web pages have the extension's id too, but not its address.
+ */
+import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
+import type { Agent } from "./policy.js"
+import type { Rules } from "./rules.js"
+import { readSettings, saveSettings } from "./settings.js"
+import type { Message, Messages } from "./status.js"
+
+export const fromOurPage = (sender: { id?: string; url?: string }): boolean => sender.id === chrome.runtime.id && !!sender.url?.startsWith(chrome.runtime.getURL(""))
+
+/** The site in what a user has typed or pasted, as the browser writes it. Empty if there is none. */
+export function siteIn(text: string): string {
+  const typed = text.trim(), address = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`
+  if (!typed || /\s/.test(typed) || !URL.canParse(address)) return ""
+  const { protocol, hostname } = new URL(address)
+  return /^https?:$/.test(protocol) ? hostname.replace(/\.$/, "") : ""
+}
+
+type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
+/** What the worker does itself. The rest is about rules and settings, and is done here. */
+export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string) => void; renewed: (agent: string) => void; changed: () => void }
+
+export function hearWindows(rules: Promise<Rules>, own: Own): void {
+  const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
+  const handlers: { [K in keyof Messages]: Handler<K> } = {
+    ...own,
+    async newAgent({ id }) {
+      if (!isAgentId(id) || (await keyOf(id))) return ""
+      const { secret, key } = await newSecret(), finals = (await readSettings()).newAgents ?? "AskFirst"
+      const rights: Agent = { id, level: "ReadWrite", finals, scope: "Everywhere", script: [], until: "Forever" }
+      await saveAgent({ rights, key })
+      return (await rules).admit(rights) ? secret : ""
+    },
+    async newKey({ id }) {
+      const known = (await knownAgents()).find((k) => k.rights.id === id)
+      if (!known) return ""
+      const { secret, key } = await newSecret()
+      await saveAgent({ rights: known.rights, key })
+      // Whoever has the old key may still have calls under way.
+      own.renewed(id)
+      return secret
+    },
+    async removeAgent({ id }) {
+      // The key first, so that nothing new is let in.
+      await removeAgent(id)
+      await (await rules).removeAgent(id)
+      own.removed(id)
+      return true
+    },
+    async setAgent({ agent }) {
+      if (typeof agent.scope === "object" && !texts(agent.scope.Only.sites)) return false
+      return (await rules).setAgent(agent)
+    },
+    setFinals: async ({ id, finals }) => (await rules).setFinals(id, finals),
+    async setNewAgents({ finals }) { await saveSettings({ ...(await readSettings()), newAgents: finals }); return true },
+    async sites() {
+      const { list, choices } = await rules
+      return {
+        groups: list.groups.map(({ id, title, sites, open = false }) => ({ id, title, sites, open, closed: open ? choices.closedGroups.includes(id) : !choices.openedGroups.includes(id) })),
+        opened: choices.opened, closed: choices.closed,
+      }
+    },
+    async setSite({ site, closed }) {
+      const r = await rules, host = siteIn(site), without = (all: string[]) => all.filter((s) => s !== host)
+      if (!host) return false
+      return r.choose({ ...r.choices, opened: [...without(r.choices.opened), ...(closed === false ? [host] : [])], closed: [...without(r.choices.closed), ...(closed === true ? [host] : [])] })
+    },
+    async setGroup({ id, closed }) {
+      const r = await rules, group = r.list.groups.find((g) => g.id === id)
+      if (!group) return false
+      const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices
+      return r.choose({ ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] })
+    },
+    realClicks: async () => (await readSettings()).realClicks,
+    async setRealClicks({ site, on }) {
+      const host = siteIn(site), settings = await readSettings()
+      if (!host) return false
+      await saveSettings({ ...settings, realClicks: [...settings.realClicks.filter((s) => s !== host), ...(on ? [host] : [])] })
+      return true
+    },
+  }
+  // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
+  // its end: held back, it would lift a stop that was pressed after it.
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks"])
+  let last: Promise<unknown> = Promise.resolve()
+  chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
+    if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
+    const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
+    const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
+    if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    return true
+  })
+}

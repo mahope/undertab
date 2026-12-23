@@ -1,0 +1,112 @@
+// The user's choices, made in the real windows of the extension as it ships: the first page, agents and their keys,
+// rights, sites, real clicks and the history. node windows.mjs <vivaldi|chrome>
+import { load, report, said, sleep, until, withLab } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
+
+const [kind] = process.argv.slice(2)
+const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
+  const { site } = lab, us = await ours(lab), cases = {}
+  const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[lab.last = name] = { pass, got, ...(!pass && { want }) } }
+  const url = (host, path) => `http://${host}:${site.port}${path}`
+
+  // The first page comes by itself.
+  const welcome = await until(() => us.find("welcome.html"), "the first page")
+  await welcome.until("document.querySelectorAll('.groups').length===2")
+  const first = await welcome.run(`return {open:[...document.querySelectorAll('.groups')[0].querySelectorAll('strong')].map(e=>e.textContent),closed:document.querySelectorAll('.groups')[1].children.length,chosen:!!document.querySelector('[name=finals]:checked')}`)
+  same("the first page has the open groups, and nothing is chosen for the user", [first.open.length, first.closed >= 3, first.chosen, (await us.tell("status")).newAgents], [3, true, false, null])
+  const groups = async () => (await us.tell("sites")).groups.filter((g) => g.open).map((g) => [g.id, g.closed])
+  same("webmail, public services and health are open", await groups(), [["webmail", false], ["public", false], ["health", false]])
+  for (const i of [0, 1, 2]) { await welcome.run(`document.querySelectorAll('.groups')[0].children[${i}].querySelector(':scope>button').click()`); await until(async () => (await groups())[i][1], "the group to close") }
+  same("one press closes each", await groups(), [["webmail", true], ["public", true], ["health", true]])
+
+  // An agent, and its key.
+  const page = await us.page("settings.html#agents")
+  const type = (selector, text) => page.run(`const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.value=${JSON.stringify(text)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await page.until("document.querySelector('#add-form button').textContent")
+  const label = await page.run("return document.querySelector('#add-form button').textContent")
+  const addAgent = async (id) => { await type("#agent-id", id); await page.press(label, "#add-form") }
+  await addAgent("Not a name")
+  await page.until("document.querySelector('#agent-id-problem').textContent")
+  same("a name that cannot be used is told at the field", await page.run("return [document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]"), ["agent-id", "true"])
+  await addAgent("early")
+  await page.until("document.querySelector('.key')")
+  same("before the choice, a new agent asks first", (await us.tell("status")).agents.map((a) => [a.id, a.finals]), [["early", "AskFirst"]])
+  await page.run("document.querySelector('[name=new-agents][value=OnItsOwn]').click()")
+  await until(async () => (await us.tell("status")).newAgents, "the choice")
+  await addAgent("helper")
+  await page.until("document.querySelector('#secret h3')?.textContent.includes('helper')")
+  const secret = await page.run("return document.querySelector('.key').textContent")
+  same("after it, a new agent gets what was chosen, and the others keep what they had", (await us.tell("status")).agents.map((a) => [a.id, a.finals]), [["early", "AskFirst"], ["helper", "OnItsOwn"]])
+  const a = await lab.agent("helper", secret)
+  const { tab } = await a.must({ do: "open", url: url("shop.test", "/shop?quiet") })
+  same("the key on the screen lets the agent in, and it can buy on its own", said(await a.ask({ do: "click", tab, selector: "#buy" })), "ok")
+  await page.press((await page.run("return [...document.querySelectorAll('#secret button')].at(-1).textContent")), "#secret")
+  await page.send("Page.reload"); await page.until("document.querySelectorAll('#agent-list li').length===2")
+  same("the key is shown once", await page.run("return [document.body.innerHTML.includes(" + JSON.stringify(secret) + "),document.querySelector('#secret').hidden]"), [false, true])
+  same("a site in a group that was closed is closed", said(await a.ask({ do: "open", url: "https://mail.google.com/" })), "blocked_site")
+
+  // Rights, one at a time, through the form.
+  const form = "[...document.querySelectorAll('#agent-list li')].find(l=>l.querySelector('strong').textContent==='helper')"
+  const save = async (changes) => {
+    await page.run(`const f=${form};f.querySelector('details').open=true;for(const [n,v] of ${JSON.stringify(Object.entries(changes))}){const e=f.querySelector('[name='+n+']');e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}))}
+      [...f.querySelectorAll('button.main')][0].click()`)
+    await page.until(`${form}.querySelector('[role=status]').textContent.startsWith('Saved')`)
+  }
+  const rights = async () => (await us.tell("status")).agents.find((g) => g.id === "helper")
+  await save({ level: "ReadOnly" })
+  same("only reading", [said(await a.ask({ do: "read", tab })), said(await a.ask({ do: "click", tab, selector: "#more" }))], ["ok", "read_only"])
+  await save({ level: "ReadWrite", scope: "Only", sites: "https://other.test/x, third.test" })
+  same("only some sites", [(await rights()).scope, said(await a.ask({ do: "read", tab })), said(await a.ask({ do: "open", url: url("other.test", "/shop?quiet") }))], [{ Only: { sites: ["other.test", "third.test"] } }, "outside_sites", "ok"])
+  await save({ scope: "Everywhere", until: "Time", date: "2020-01-01" })
+  same("until a day", said(await a.ask({ do: "read", tab })), "agent_expired")
+  await save({ until: "Forever", script: "tools.test" })
+  same("code on one site", [(await rights()).script, (await rights()).finals, said(await a.ask({ do: "read", tab }))], [[{ site: "tools.test", until: "Forever" }], "OnItsOwn", "ok"])
+  await page.run(`${form}.querySelector('[value=AskFirst]').click()`)
+  await until(async () => (await rights()).finals === "AskFirst", "the agent to ask first")
+  same("asking first counts at once, and leaves the rest", [(await rights()).script.length, said(await Promise.race([a.ask({ do: "click", tab, selector: "#delete" }), until(async () => (await us.tell("status")).questions[0], "a question").then(() => ({ error: "asked" }))]))], [1, "asked"])
+  await us.tell("answer", { ask: (await us.tell("status")).questions[0].ask, yes: false })
+
+  // Sites.
+  const look = async (text) => { await type("#find-site", text); await page.run("document.querySelector('#find-form button').click()"); await page.until("document.querySelector('#found').textContent"); return page.run("return document.querySelector('#found').innerText") }
+  const flip = async () => { await page.run("document.querySelector('#found button').click()") }
+  await look(url("shop.test", "/shop"))
+  await flip(); await until(async () => (await us.tell("sites")).closed.length, "the site to close")
+  same("the user closes a site: the tab that is there cannot be used either", [(await us.tell("sites")).closed, said(await a.ask({ do: "read", tab })), said(await a.ask({ do: "open", url: url("sub.shop.test", "/shop") }))], [["shop.test"], "blocked_site", "blocked_site"])
+  await page.until("document.querySelector('#mine button')")
+  await page.run("document.querySelector('#mine button').click()"); await until(async () => !(await us.tell("sites")).closed.length, "the choice to go")
+  same("and takes it back", said(await a.ask({ do: "read", tab })), "ok")
+  same("the browser's own pages are not a choice", [/not a site/i.test(await look("chrome://settings")), await us.tell("setSite", { site: lab.origin, closed: false }), said(await a.ask({ do: "open", url: "chrome://settings" })), said(await a.ask({ do: "open", url: `${lab.origin}settings.html` }))], [true, false, "not_web", "not_web"])
+
+  // Real clicks are off, and turned on for one site.
+  await us.tell("setFinals", { id: "helper", finals: "OnItsOwn" })
+  const real = async () => { const r = await a.ask({ do: "click", tab, selector: "#more", real: true }); return [said(r), r.needs ?? ""] }
+  const off = await real()
+  await type("#clicks-site", "shop.test"); await page.run("document.querySelector('#clicks-form button').click()"); await until(async () => (await us.tell("realClicks")).length, "real clicks")
+  same("clicks with the browser's own input are off until the user turns them on for the site", [off, (await real())[0], await us.tell("realClicks")], [["real_click_off", "click"], "ok", ["shop.test"]])
+
+  // The history and its file.
+  await a.must({ do: "fill", tab, selector: "#note", text: "private words" })
+  await page.until("document.querySelector('#history-rows').innerText.includes('Typed')")
+  await page.run("window.files=[];const make=URL.createObjectURL;URL.createObjectURL=(b)=>{files.push(b);return make(b)};HTMLAnchorElement.prototype.click=function(){window.saved=this.download};document.querySelector('#history-export').click()")
+  await page.until("window.files.length")
+  const file = JSON.parse(await page.run("return window.files[0].text()")), rows = await page.run("return document.querySelector('#history-table').innerText")
+  same("the history can be taken out as a file, with lengths and never text", [file.some((e) => e.action === "fill" && e.length === 13), file.some((e) => e.action === "click" && e.decision === "final"), JSON.stringify(file).includes("private"), rows.includes("private"), rows.includes("13 characters"), await page.run("return window.saved.endsWith('.json')")], [true, true, false, false, true, true])
+
+  // A new key, and the end of an agent.
+  const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;f.querySelectorAll('.apart>button')[${which}].click();f.querySelector('.sure button.stop').click()`) }
+  await us.tell("setFinals", { id: "helper", finals: "AskFirst" })
+  site.hits.clear()
+  const waits = a.ask({ do: "wait", tab, for: { text: "never" } }), asks = a.ask({ do: "click", tab, selector: "#delete" })
+  const { ask } = await until(async () => (await us.tell("status")).questions[0], "a question")
+  await sure(0)
+  await page.until("document.querySelector('.key')")
+  const next = await page.run("return document.querySelector('.key').textContent")
+  same("a new key ends the old one", [next !== secret, (await a.ask({ do: "list" })).error, said(await (await lab.agent("helper", next)).ask({ do: "read", tab }))], [true, "not_signed_in", "ok"])
+  const soon = (call) => Promise.race([call, sleep(3000).then(() => ({ error: "goes on" }))])
+  same("and the calls that came with it", [await us.tell("answer", { ask, yes: true }), said(await soon(asks)), said(await soon(waits)), (await us.tell("status")).questions.length, site.hits.has("deleted")], [false, "not_signed_in", "not_signed_in", 0, false])
+  await sure(1)
+  await until(async () => !(await rights()), "the agent to go")
+  same("a removed agent is gone, and its tabs stay with the user", [await us.inHidden(`return !!(await chrome.tabs.get(${tab}))`), (await us.tell("status")).agents.map((g) => g.id)], [true, ["early"]])
+  return { kind, version: lab.version, load: load(), cases }
+})
+report(out)

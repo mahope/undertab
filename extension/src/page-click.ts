@@ -50,6 +50,12 @@ namespace Page {
 
   const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
   const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
+  /** When what lies on top is a part of the element that leads somewhere else, such as a link in its own drawing. */
+  function ownLink(el: Element, on: Element | null): Problem | null {
+    if (!on || !(within(on, el) || within(on, pressed(el)))) return null
+    const wanted = reach(el).targets, other = reach(on).targets.find((t) => !wanted.includes(t))
+    return other ? no("not_supported", `a drawing or another part of the element holds a ${describe(other)}, and a click there could set that off instead`) : null
+  }
   export interface Point { x: number; y: number; on: Element }
   /**
    * A point where the element is on top, trying its middle first. Otherwise what covers the middle.
@@ -62,19 +68,20 @@ namespace Page {
       const b = box(el), x = b.x + position.x, y = b.y + position.y, on = at(x, y)
       if (on && good(on)) return { x, y, on }
       if (unseen(on)) return UNSEEN
-      return on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window")
+      return ownLink(el, on) ?? (on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window"))
     }
-    let covered = "", dark = false
+    let covered = "", dark = false, linked: Problem | null = null
     // A link over two lines is two boxes, and the middle of both together can be outside it.
     for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
       for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]] as const) {
         const x = b.x + b.width * fx, y = b.y + b.height * fy, on = at(x, y)
         if (on && good(on)) return { x, y, on }
         if (unseen(on)) dark = true
+        linked ??= ownLink(el, on)
         covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
       }
     }
-    return dark ? UNSEEN : hidden(covered || "nothing: it has no size")
+    return dark ? UNSEEN : linked ?? hidden(covered || "nothing: it has no size")
   }
 
   /**
@@ -141,10 +148,11 @@ namespace Page {
   /** What has changed since the last click. The worker asks again for a while: it has timers, we have not. */
   export const seen = (): string[] => { watch?.look(); return [...(watch?.seen ?? [])] }
 
+  export const CHANGED = no("approval_void", "the element or its form has changed since the click was allowed")
   /** Why this is not something to click, whoever does it. `token`: only if it is still what was looked at when the click was allowed. */
   export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
     const target = pressed(el), { controls } = reach(el)
-    if (token && token !== hit.token) return no("approval_void", "the element or its form has changed since the click was allowed")
+    if (token && token !== hit.token) return CHANGED
     if (matches(target, ":disabled")) return no("not_supported", "the element is disabled")
     if (hit.download) return no("use_download", "a download link is not clicked; use download")
     if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
@@ -194,5 +202,55 @@ namespace Page {
     send(hit.newTab ? new MouseEvent("click", { ...mouse, detail: 1, ctrlKey: true }) : new PointerEvent("click", { ...pointer, detail: 1 }))
     await settle()
     return { hit, changed: seen() }
+  }
+
+  /** The form an element is in, and the button that Enter would press there, or the button that is named. */
+  function sending(el: Element): { form: HTMLFormElement; button: Element | null } | Problem {
+    const sends = (x: Element) => ["submit", "image"].includes(buttonType(x) ?? "") && formOf(x)
+    let form = el instanceof HTMLFormElement ? el : formOf(el)
+    for (let at: Element | null = el; at && !form; at = up(at)) if (at instanceof HTMLFormElement) form = at
+    if (!form) return no("not_supported", "the element is not in a form")
+    const on = pressed(el)
+    return { form, button: sends(on) === form ? on : [...all(rootOf(form) as Root, "button,input")].find((x) => sends(x) === form) ?? null }
+  }
+  const factsOf = ({ form, button }: { form: HTMLFormElement; button: Element | null }): Facts => (button ? facts(button) : facts(form, form))
+
+  /** Sends a form the way Enter does: with its first button, also one that is hidden, so that the page's own checks run. */
+  export async function submit(el: Element, go: Go, token?: string): Promise<Click | Problem> {
+    const why = () => { const s = sending(el); if ("problem" in s) return s; const hit = factsOf(s); return (s.button ? unfit(s.button, hit, token) : token && token !== hit.token ? CHANGED : null) ?? { ...s, hit } }
+    const first = why()
+    if ("problem" in first) return first
+    const ended = await go()
+    if (ended) return ended
+    const now = why()
+    if ("problem" in now) return now
+    const { form, button, hit } = now
+    if (hit.token !== first.hit.token) return CHANGED
+    observe(form)
+    // As for a click: with Ctrl held, what it opens stays behind the user's tab.
+    if (button) EventTarget.prototype.dispatchEvent.call(button, new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, ctrlKey: hit.newTab }))
+    else HTMLFormElement.prototype.requestSubmit.call(form)
+    await settle()
+    return { hit, changed: seen() }
+  }
+
+  /**
+   * What the policy core and the user are told before anything is done. What could not be carried out
+   * anyway is said at once, so that nobody is asked about it.
+   */
+  export function look(el: Element, ask: Ask): Answer {
+    if (ask.what === "submit") {
+      const s = sending(el)
+      if ("problem" in s) return s
+      const hit = factsOf(s)
+      return (s.button && unfit(s.button, hit)) || { facts: hit }
+    }
+    const hit = facts(el)
+    if (ask.what === "check") {
+      const on = ask.value !== "false"
+      return checked(el, on) ? { already: true } : uncheckable(el, on) ?? { facts: hit }
+    }
+    const place = unfit(el, hit) ?? point(el, ask.position, ask.what === "real")
+    return "problem" in place ? place : { facts: hit }
   }
 }

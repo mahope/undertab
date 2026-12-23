@@ -1,0 +1,68 @@
+/** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
+import type { Agent, Finals } from "./policy.js"
+import type { Entry } from "./records.js"
+
+/** One question, as the core has stored it. None of this is the agent's words. */
+export interface Asked {
+  ask: number
+  agent: string
+  /** Host of the page in the tab. */
+  site: string
+  /** Host of the frame that the button is in, when that is another. */
+  frame: string
+  action: "Click" | "Check" | "Submit" | "Upload" | "Download"
+  /** What a user sees on the button, and what else it is called. */
+  text: string
+  name: string
+  /** Where it leads or sends to, as a full address. Empty if it says nothing. */
+  leads: string
+  /** Text of the dialog it is in. */
+  context: string
+  /** Names and sizes of files. */
+  files: string
+  why: string
+  tab: number
+  /** When nobody can answer it any more. */
+  until: number
+}
+export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string }
+export interface Status {
+  stopped: boolean
+  /** Whether the program that agents connect to is there, and if not, why. */
+  connected: boolean
+  problem: string
+  /** Null until the user has chosen. */
+  newAgents: Finals | null
+  agents: (Agent & { tabs: number })[]
+  questions: Asked[]
+  handovers: Handover[]
+}
+export interface Group { id: string; title: string; sites: string[]; /** Closed now. */ closed: boolean; /** Not blocked from the start. */ open: boolean }
+export interface Sites { groups: Group[]; opened: string[]; closed: string[] }
+
+/** Every message a window can send, and what it gets back. */
+export interface Messages {
+  status: [object, Status]
+  stop: [object, boolean]
+  resume: [object, boolean]
+  answer: [{ ask: number; yes: boolean }, boolean]
+  continue: [{ tab: number; since: number }, boolean]
+  keep: [{ tab: number; since: number }, boolean]
+  /** Brings a tab to the front, because the user asked for it. */
+  visit: [{ tab: number }, boolean]
+  newAgent: [{ id: string }, string]
+  newKey: [{ id: string }, string]
+  removeAgent: [{ id: string }, boolean]
+  setAgent: [{ agent: Agent }, boolean]
+  setFinals: [{ id: string; finals: Finals }, boolean]
+  setNewAgents: [{ finals: Finals }, boolean]
+  sites: [object, Sites]
+  /** `closed` null takes the user's own choice for the site back. */
+  setSite: [{ site: string; closed: boolean | null }, boolean]
+  setGroup: [{ id: string; closed: boolean }, boolean]
+  realClicks: [object, string[]]
+  setRealClicks: [{ site: string; on: boolean }, boolean]
+  history: [{ limit: number; before?: number }, Entry[]]
+}
+export type Message = { [K in keyof Messages]: { type: K } & Messages[K][0] }[keyof Messages]
+export type Reply<K extends keyof Messages> = { ok: true; value: Messages[K][1] } | { ok: false; problem: string }

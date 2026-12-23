@@ -27,9 +27,13 @@ test("every command sends its call", limit, async () => {
     [["close", "12"], "close", { tab }],
     [["handoff", "12", "Log in, \"please\""], "handoff", { tab, message: "Log in, \"please\"" }],
     [["read", "12"], "read", { tab }],
-    [["read", "12", "--frame", "f3"], "read", { tab, frame: "f3" }],
+    [["read", "12", "--frame", "k3m9xa"], "read", { tab, frame: "k3m9xa" }],
+    [["read", "12", "--ref", "k3m9xa-14"], "read", { tab, ref: "k3m9xa-14" }],
+    [["read", "12", "--selector", "#a", "--frame", "k3m9xa", "--limit", "500"], "read", { tab, selector: "#a", frame: "k3m9xa", limit: 500 }],
+    [["read", "12", "--from", "k3m9xa.40.1a2b", "--limit", "1000000"], "read", { tab, from: "k3m9xa.40.1a2b", limit: 1000000 }],
     [["wait", "12"], "wait", { tab, for: "load" }],
     [["wait", "12", "--text", "Thanks", "--frame", "f1"], "wait", { tab, for: { text: "Thanks", frame: "f1" } }],
+    [["wait", "12", "--user"], "wait", { tab, for: "user" }],
     [["wait", "12", "--selector", "#a"], "wait", { tab, for: { selector: "#a" } }],
     [["fill", "12", "--ref", "e1", "blåbær \\ \"x\"\n"], "fill", { tab, ref: "e1", text: "blåbær \\ \"x\"\n" }],
     [["fill", "12", "--ref", "e1", "--stdin"], "fill", { tab, ref: "e1", text: "from input" }, "from input"],
@@ -37,6 +41,7 @@ test("every command sends its call", limit, async () => {
     [["check", "12", "--ref", "e1"], "check", { tab, ref: "e1", checked: true }],
     [["check", "12", "--ref", "e1", "--off"], "check", { tab, ref: "e1", checked: false }],
     [["click", "12", "--selector", "#a", "--frame", "f1", "--position", "10,5"], "click", { tab, selector: "#a", frame: "f1", position: { x: 10, y: 5 } }],
+    [["click", "12", "--ref", "e1", "--real"], "click", { tab, ref: "e1", real: true }],
     [["submit", "12", "--ref", "e1"], "submit", { tab, ref: "e1" }],
     [["upload", "12", "--ref", "e1", file], "upload", { tab, ref: "e1", files: [{ name: "note.txt", mime: "text/plain", data: Buffer.from("hé").toString("base64") }] }],
     [["download", "12", "--ref", "e1"], "download", { tab, ref: "e1" }],
@@ -69,7 +74,7 @@ test("a command that is written wrong is not sent", limit, async () => {
   const wrong = [
     [], ["fly"], ["open"], ["close", "x"], ["click", "12"], ["click", "12", "--ref", "e1", "--selector", "#a"], ["click", "12", "--ref", "e1", "--frame", "f1"], ["click", "12", "--ref", "e1", "--position", "1"],
     ["fill", "12", "--ref", "e1"], ["fill", "12", "--ref", "e1", "a", "--stdin"], ["select", "12", "--ref", "e1"], ["upload", "12", "--ref", "e1"], ["download", "12"], ["download", "12", "--ref", "e1", "--url", "https://shop.example/"],
-    ["wait", "12", "--frame", "f1"], ["wait", "12", "--text", "a", "--selector", "b"], ["screenshot", "12", "--out", "a.bmp"], ["--timeout", "0", "list"], ["--timeout", "601", "list"], ["--id", "", "list"], ["--agent", "Not A Name", "list"],
+    ["read", "12", "--ref", "e1", "--selector", "#a"], ["read", "12", "--limit", "499"], ["wait", "12", "--frame", "f1"], ["wait", "12", "--text", "a", "--selector", "b"], ["screenshot", "12", "--out", "a.bmp"], ["--timeout", "0", "list"], ["--timeout", "601", "list"], ["--id", "", "list"], ["--agent", "Not A Name", "list"],
     ["--key-file", "-", "fill", "12", "--ref", "e1", "--stdin"],
   ]
   await Promise.all(wrong.map(async (args) => assert.deepEqual([(await b.cli(args)).code, args], [2, args])))
@@ -228,6 +233,18 @@ test("only an answer to this call counts, and waiting for the user has an end", 
   assert.ok(late.ms < 8000, `${late.ms} ms`)
   assert.equal(late.err.match(/waiting for the user/g).length, 1)
   f.stop()
+})
+
+test("waiting for the user to give a tab back has no limit, and what only the user can do is said", limit, async () => {
+  const b = await startBrowser({ helper }, async (work) => {
+    if (work.action === "click") throw new Failure("not_found", "why", "login")
+    await work.wait("user_has_tab", new Promise((r) => setTimeout(r, 7000)))
+    return { back: true }
+  })
+  const [given, again, stuck] = await Promise.all([b.cli(["--json", "--timeout", "1", "handoff", "1", "Log in"]), b.cli(["--json", "--timeout", "1", "wait", "2", "--user"]), b.cli(["click", "3", "--ref", "e1"])])
+  for (const r of [given, again]) { assert.deepEqual([r.code, r.json().value], [0, { back: true }]); assert.match(r.err, /the user has the tab/) }
+  assert.match(stuck.err, /login.*handoff/s)
+  await b.stop()
 })
 
 test("`cancel` stops a call from another process by its id", limit, async () => {

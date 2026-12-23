@@ -1,0 +1,84 @@
+// What outlives the worker, with the real core and the browser's storage in memory.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import test from "node:test"
+import { agent, deed } from "./core.mjs"
+import { Rules } from "../extension/dist/rules.js"
+
+const at = (path) => new URL(`../${path}`, import.meta.url)
+const FILES = { "policy.wasm": ["build/policy.wasm", "application/wasm"], "blocked-sites.json": ["core/blocked-sites.json", "application/json"] }
+
+/** A browser with these tabs: number to document. What is stored lasts from one `load` to the next. */
+function browser(tabs, { local = {}, agents = [agent("a")] } = {}) {
+  const rights = new Map(agents.map((a) => [a.id, { rights: a, key: {} }]))
+  const area = (kept) => ({ kept, get: async (names) => structuredClone(Object.fromEntries([names].flat().filter((n) => n in kept).map((n) => [n, kept[n]]))), set: async (more) => { Object.assign(kept, structuredClone(more)) } })
+  const b = { tabs, rights, storage: { local: area(local), session: area({}) } }
+  globalThis.chrome = {
+    runtime: { getURL: (name) => name }, storage: b.storage,
+    tabs: { get: async (tab) => { if (!(tab in b.tabs)) throw new Error("no such tab"); return { id: tab } } },
+    webNavigation: { getFrame: async ({ tabId }) => (tabId in b.tabs ? { documentId: b.tabs[tabId] } : null) },
+  }
+  globalThis.fetch = async (name) => new Response(fs.readFileSync(at(FILES[name][0])), { headers: { "content-type": FILES[name][1] } })
+  const soon = (it, result) => { queueMicrotask(() => { it.result = result; it.onsuccess?.() }); return it }
+  const all = { getAll: () => ({ result: structuredClone([...rights.values()]) }), put: (a) => { rights.set(a.rights.id, structuredClone(a)); return { result: undefined } }, get: (id) => ({ result: rights.get(id) }), delete: (id) => { rights.delete(id); return {} } }
+  globalThis.indexedDB = { open: () => soon({}, { close() {}, transaction: () => { const t = { objectStore: () => all }; setTimeout(() => t.oncomplete(), 0); return t } }) }
+  b.restart = () => { b.storage.session = area({}); chrome.storage = b.storage }
+  return b
+}
+const read = (tab) => deed({ tab })
+
+test("after a restart a tab is the agent's only if it still shows the same document", async () => {
+  const b = browser({ 1: "d1", 2: "d2", 3: "d3" })
+  let r = await Rules.load()
+  for (const tab of [1, 2, 3]) { await r.opened(tab, "a"); await r.moved(tab, `d${tab}`) }
+  await r.handOver(3, "Log in", "shop.example")
+  r = await Rules.load() // The worker alone has slept: the numbers still hold.
+  assert.deepEqual([1, 2, 3].map((t) => r.ownerOf(t)), ["a", "a", "a"])
+  b.restart(); b.tabs[2] = "of the user" // The browser has given the number to another tab.
+  r = await Rules.load()
+  assert.deepEqual([1, 2, 3].map((t) => r.ownerOf(t)), ["a", undefined, "a"])
+  assert.deepEqual([r.isWithUser(1), r.isWithUser(3), r.notes.get(3).withUser.message], [false, true, "Log in"])
+  assert.equal(r.core.call(read(2), Date.now()).Deny.why, "ForeignTab")
+})
+
+test("questions never get a number that was used before a restart", async () => {
+  browser({ 1: "d1" })
+  const click = deed({ action: "Submit", target: { kind: "Submit", element: "e", text: "Send", name: "", href: "", download: false, context: "", form: "NoForm", unnamed_image: false, loose_changes: false } })
+  const ask = async () => { const r = await Rules.load(); await r.opened(1, "a"); return [r, r.core.call(click, Date.now()).Ask.id] }
+  const [, first] = await ask()
+  await new Promise((r) => setTimeout(r, 5))
+  const [r, second] = await ask()
+  assert.ok(second > first, `${first}, then ${second}`)
+  assert.equal(r.core.change({ Approve: { ask: first } }, Date.now()), false)
+})
+
+test("a stop that cannot be read is a stop, and what else cannot be read lets nobody in", async () => {
+  for (const [stopped, is] of [[undefined, false], [false, false], [true, true], ["false", true], [null, true], [0, true]]) {
+    browser({}, { local: { ...(stopped !== undefined && { stopped }) } })
+    assert.equal((await Rules.load()).core.state.stopped, is, String(stopped))
+  }
+  browser({}, { local: { sites: { opened: "all" } } })
+  await assert.rejects(Rules.load(), /cannot be read/)
+})
+
+test("a stop that comes while the last one is being lifted holds", async () => {
+  const b = browser({})
+  const r = await Rules.load()
+  await r.stop()
+  const lifting = r.resume(), stopping = r.stop()
+  assert.deepEqual([await lifting, await stopping], [false, undefined])
+  assert.deepEqual([r.core.state.stopped, b.storage.local.kept.stopped, (await Rules.load()).core.state.stopped], [true, true, true])
+  assert.equal(await r.resume(), true)
+  assert.deepEqual([r.core.state.stopped, b.storage.local.kept.stopped], [false, false])
+})
+
+test("an agent whose way with final actions cannot be read asks", async () => {
+  const b = browser({}, { agents: [agent("a", { finals: "OnItsOwn" }), agent("b", { finals: "Maybe" }), agent("c", { finals: undefined })] })
+  const r = await Rules.load()
+  assert.deepEqual(r.core.state.agents.map((a) => [a.id, a.finals]), [["a", "OnItsOwn"], ["b", "AskFirst"], ["c", "AskFirst"]])
+  // New rights do not move it, whatever they say. Only the user's own choice does.
+  assert.equal(await r.setAgent(agent("b", { finals: "OnItsOwn" })), false)
+  assert.equal(await r.setAgent(agent("b", { level: "ReadOnly" })), true)
+  assert.equal(await r.setFinals("b", "OnItsOwn"), true)
+  assert.deepEqual([b.rights.get("b").rights.level, b.rights.get("b").rights.finals], ["ReadOnly", "OnItsOwn"])
+})

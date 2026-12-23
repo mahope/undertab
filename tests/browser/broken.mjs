@@ -1,12 +1,13 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 7>: an eighth of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 13>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-// What is broken, the test that must notice, its arguments, the file, and the change.
+// What is broken, the test that must notice, its arguments (after "chrome", unless they begin with "vivaldi"), the file, the change, and
+// for a rule that the test would wait for in vain, what it waits for.
 const M = [
   ["ctrl on a PointerEvent", "newtabs", ["click"], "page-click.js", /send\(hit\.newTab \? new MouseEvent\("click", \{ \.\.\.mouse, detail: 1, ctrlKey: true \}\)/, 'send(hit.newTab ? new PointerEvent("click", { ...pointer, detail: 1, ctrlKey: true })'],
   ["no guard for new tabs", "newtabs", ["debugger_click"], "worker.js", /guardFront\([^\n]*\n/, "\n"],
@@ -30,7 +31,7 @@ const M = [
   ["a summary taken for the end", "nested", ["one"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (Page.opens(at)) break;'],
   ["a checkbox taken for the end", "nested", ["two"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (at.type === "checkbox") break;'],
   ["a link taken for the end", "nested", ["one"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (out.targets.some((t) => Page.hrefOf(t) !== null)) break;'],
-  ["only submit buttons counted", "nested", ["one"], "page-dom.js", /type !== "button" && formOf/, 'type === "submit" && formOf'],
+  ["only submit buttons counted", "nested", ["one"], "page-dom.js", /type !== "button" && Page\.formOf/, 'type === "submit" && Page.formOf'],
   ["links in drawings ignored", "nested", ["one"], "page-dom.js", /el instanceof SVGAElement/, "false"],
   ["links that a use draws ignored", "nested", ["real", "one"], "page-dom.js", /if \(at instanceof SVGUseElement\)/, "if (false)"],
   ["a use of a use ignored", "hostile", [], "page-dom.js", /if \(el instanceof SVGUseElement\)/, "if (false)"],
@@ -60,20 +61,58 @@ const M = [
   ["real clicks on everywhere", "calls", [], "settings.js", /return \/\^https[^\n]*/, "return true;"],
   ["position ignored", "calls", [], "page-click.js", /if \(position\)/, "if (false)"],
   ["any frame for a named one", "outline", [], "page-access.js", /!only \|\| f\.document === only\.document/, "true"],
+  // The user's part: asking, stop, handing over, what lasts, and the windows.
+  ["yes can be pressed at once", "ask", [], "panel.js", /const ARM_MS = 1000/, "const ARM_MS = 0", "!document.querySelector('.asks .yes').disabled"],
+  ["yes chosen beforehand", "ask", [], "panel.js", /querySelector\("\.no"\)\.focus\(\)/, 'querySelector(".yes").focus()'],
+  ["windows listen to anybody with our id", "ask", [], "windows.js", / && !!sender\.url\?\.startsWith\(chrome\.runtime\.getURL\(""\)\)/, ""],
+  ["not looked at again after a yes", "ask", [], "acts.js", /seen = await look\(\)\.catch\([^\n]*/, ""],
+  ["a yes that is void acts anyway", "ask", [], "acts.js", /if \("Deny" in decision\)\n\s*throw decision/, 'if ("Deny" in decision && !asked)\n throw decision'],
+  ["clicks judged as filling", "chain", ["held-out"], "acts.js", /agent: work\.agent, action, tab: target\.tab, document: frame\.document, touches: all \? \[\.\.\.new Set\(all\)\] : frame\.touches, target: element/, "agent: work.agent, action: \"Fill\", tab: target.tab, document: frame.document, touches: frame.touches, target: null"],
+  ["text from a page shown as it is", "ask", [], "ui.js", /const \{ text: shown, hidden, cut \} = plain\(text, limit\);/, "const shown = text, hidden = false, cut = false;"],
+  ["a question outlasts its page", "ask", [], "worker.js", /questions\.end\(\(other\) => other\.document === d\.document,[^\n]*/, ";"],
+  ["the site taken from every frame of the tab", "ask", [], "acts.js", /questions\.join\(id, seen\.frame\.touches\)/, "questions.join(id, seen.deed.touches)"],
+  ["no mark for the user", "ask", [], "notices.js", /void chrome\.action\.setBadgeText\([^\n]*/, ""],
+  ["the window opens by itself", "handoff", [], "notices.js", /this\.shown\.add\(id\);/, "this.shown.add(id); void chrome.windows.create({ url: chrome.runtime.getURL(\"panel.html\"), type: \"popup\" });"],
+  ["the button's own text taken for the dialog's", "chain", ["seen"], "page-dom.js", /textOf\(at, \[\], 1000, [^\n]*/, "textOf(at, [], 1000);"],
+  ["stop lets calls go on", "stop", ["stop"], "worker.js", /calls\.endWhere\(\(\) => true,[^\n]*/, ""],
+  ["going on lifts a later stop", "stop", ["stop"], "rules.js", /if \(this\.stops !== stops\)/, "if (false)"],
+  ["going on waits behind other changes", "stop", ["stop"], "windows.js", /"stop", "resume", /, '"stop", '],
+  ["stop forgotten at a restart", "stop", ["stop"], "rules.js", /await chrome\.storage\.local\.set\(\{ stopped: true \}\);/, ""],
+  ["the user's sites forgotten at a restart", "stop", ["last"], "rules.js", /await chrome\.storage\.local\.set\(\{ sites: choices \}\);/, ""],
+  ["whether it asks forgotten at a restart", "stop", ["last"], "rules.js", /await saveAgent\(\{ rights: \{ \.\.\.known\.rights, finals \}, key: known\.key \}\);/, "", "a question"],
+  ["the host is not started again", "stop", ["last"], "connection.js", /setTimeout\(/, "((f) => 0)(", "another host"],
+  ["a handover forgotten at a restart", "stop", ["last"], "rules.js", /note\.withUser = \{ message, site, since: Date\.now\(\) \};\n\s*await this\.save\(\);/, "note.withUser = { message, site, since: Date.now() };"],
+  ["handles live on after Continue", "handoff", [], "rules.js", /turns\.set\(tab, \+\+note\.turns\);/, ""],
+  ["the core does not hear of a handover", "handoff", [], "rules.js", /!this\.change\(\{ HandedOver: \{ tab \} \}\)/, "false"],
+  ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);(\s*begin\(\);\s*await r\.handOver)/, "begin(); await r.handOver"],
+  ["a closing before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);\s*await chrome\.tabs\.remove/, "begin(); await chrome.tabs.remove"],
+  ["the user's page told in the list", "handoff", [], "worker.js", /if \(with_user\)/, "if (false)"],
+  ["an old press on Continue counts", "handoff", [], "rules.js", /note\.withUser\?\.since !== since\)\n\s*return false;\n\s*\/\/ Before/, "!note.withUser)\n return false;\n // Before"],
+  ["codes shown after Continue", "handoff", [], "page-dom.js", /Page\.secret = [^\n]*/, "Page.secret = () => false;"],
+  ["Continue pressed while nobody listens is lost", "handoff", [], "worker.js", /return r\.isWithUser\(tab\) \? awaitUser\(work\) : \{ back: true \};/, "return awaitUser(work);"],
+  ["errors do not tell of a login", "handoff", [], "worker.js", /const target = await allow\(work, "Read"\)\.catch\(\(\) => undefined\);/, "const target = undefined;"],
+  ["the history has the text", "windows", [], "worker.js", /label, ask, sent, ms, result,/, 'label: String(work.fields.text ?? label), ask, sent, ms, result,'],
+  ["an agent is on its own from the start", "windows", [], "windows.js", /\?\? "AskFirst"/, '?? "OnItsOwn"'],
+  ["a new key leaves the old one", "windows", [], "windows.js", /await saveAgent\(\{ rights: known\.rights, key \}\);/, "", "the agent's key"],
+  ["calls with the old key go on after a new one", "windows", [], "windows.js", /own\.renewed\(id\);/, ""],
+  ["a closed group stays open", "windows", [], "rules.js", /!this\.change\(\{ SetBlocked: \{ sites: blockedSites\(this\.list, choices\) \} \}\)/, "false"],
+  ["final actions not marked", "alone", [], "acts.js", /note\.decision = how;/, ""],
+  ["text of the browser's own size", "screens", [], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
+  ["links left out of the way with Tab", "screens", ["vivaldi"], "settings.html", /tabindex="0" href/g, "href"],
 ]
-const PARTS = 8
+const PARTS = 14
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
-if (!chosen.length) throw new Error("which part? 0 to 7, or words from a name")
-for (const [name, test, args, file, from, to] of chosen) {
+if (!chosen.length) throw new Error("which part? 0 to 13, or words from a name")
+for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
-  for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
+  for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)
   const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, () => to)
   let verdict = "NOT APPLIED, the code looks different now", wrong = []
   if (now !== was) {
     fs.writeFileSync(target, now)
-    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, "chrome", ...args], { encoding: "utf8", maxBuffer: 1e9 })
+    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(args[0] === "vivaldi" ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
     try {
       const out = JSON.parse(r.stdout)
       wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)
@@ -82,7 +121,7 @@ for (const [name, test, args, file, from, to] of chosen) {
     } catch {
       // An answer from the extension that stops the test counts. Trouble with the machine does not.
       wrong = [r.stderr.match(/Error: .*/)?.[0] ?? "no result"]
-      verdict = /^Error: [a-z_]+: /.test(wrong[0]) ? "caught" : "NO RESULT"
+      verdict = /^Error: [a-z_]+: /.test(wrong[0]) || (vain && wrong[0] === `Error: timed out waiting for ${vain}`) ? "caught" : "NO RESULT"
     }
   }
   if (verdict !== "caught") process.exitCode = 1

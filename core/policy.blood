@@ -14,6 +14,8 @@ pub enum Action {
     List
     Close
     Handoff
+    /// Waits until the user gives a tab back.
+    Await
     Read
     Wait
     Screenshot
@@ -49,6 +51,15 @@ pub enum Level {
     ReadWrite
 }
 
+/// What happens to actions that buy, send, delete or publish.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum Finals {
+    /// Each waits for the user.
+    AskFirst
+    /// They are carried out, and noted as final.
+    OnItsOwn
+}
+
 @derive(Eq, Hash, Show, std.Json)
 pub struct ScriptRight {
     pub site: str
@@ -59,6 +70,7 @@ pub struct ScriptRight {
 pub struct Agent {
     pub id: str
     pub level: Level
+    pub finals: Finals
     pub scope: Scope
     pub script: Vec<ScriptRight>
     pub until: Until
@@ -68,6 +80,8 @@ pub struct Agent {
 pub struct Tab {
     pub tab: u64
     pub agent: str
+    /// The user has it, until they press Continue.
+    pub with_user: bool
 }
 
 /// Everything an approval is tied to. Two calls are the same only if all of it is equal.
@@ -123,6 +137,8 @@ pub enum Refusal {
     UnknownAgent
     AgentExpired
     ForeignTab
+    /// The agent has handed the tab to the user.
+    WithUser
     Malformed
     /// Not a web page: the browser's own pages, extensions, files.
     NotWeb
@@ -140,6 +156,8 @@ pub enum Refusal {
 @derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Decision {
     Allow
+    /// Final, and either the user has said yes or the agent works on its own.
+    AllowFinal { why: Why }
     Ask { id: u64, why: Why }
     Deny { why: Refusal }
 }
@@ -153,11 +171,18 @@ pub enum Change {
     /// The user says no, or the call is cancelled.
     Reject { ask: u64 }
     SetBlocked { sites: Vec<str> }
+    /// Everything about an agent but `finals`, which has to be what it was. Whoever narrows an agent from
+    /// an old copy of its settings must not move it from asking to not asking.
     SetAgent { agent: Agent }
+    SetFinals { id: str, finals: Finals }
     RemoveAgent { id: str }
     TabOpened { tab: u64, agent: str }
-    /// Closed, or handed to the user.
+    /// Closed, or kept by the user.
     TabGone { tab: u64 }
+    /// The agent's handoff is carried out.
+    HandedOver { tab: u64 }
+    /// The user has pressed Continue.
+    HandedBack { tab: u64 }
 }
 
 @derive(Eq, Hash, Show, std.Json)
@@ -211,6 +236,11 @@ priv fn owns(s: State, agent: str, tab: u64) -> bool {
     false
 }
 
+priv fn is_with_user(s: State, tab: u64) -> bool {
+    for t in s.tabs { if t.tab == tab { return t.with_user } }
+    false
+}
+
 /// Whether `text` may be touched or led to by this agent.
 priv fn judge(s: State, agent: Agent, text: str) -> Option<Refusal> {
     let address = match parse_address(text) {
@@ -238,7 +268,7 @@ priv fn judge_target(s: State, agent: Agent, t: Target) -> Option<Refusal> {
 }
 
 priv fn is_reading(a: Action) -> bool {
-    a is .Open | .List | .Close | .Handoff | .Read | .Wait | .Screenshot
+    a is .Open | .List | .Close | .Handoff | .Await | .Read | .Wait | .Screenshot
 }
 
 /// Whether a named site covers every touched address and the right has not run out.
@@ -298,8 +328,10 @@ priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
     if is_over(agent.until, now) { return .Some(.AgentExpired) }
     if d.action is .List { return .None }
     if !(d.action is .Open) && !owns(s, d.agent, d.tab) { return .Some(.ForeignTab) }
+    // What the user does there is not for the agent to see, and the page is not for it to close.
+    if !(d.action is .Open | .Await) && is_with_user(s, d.tab) { return .Some(.WithUser) }
     // Leaving a page is always possible, also one that turned out to be blocked.
-    if d.action is .Close | .Handoff { return .None }
+    if d.action is .Close | .Handoff | .Await { return .None }
     if d.touches.is_empty() { return .Some(.Malformed) }
     for address in d.touches { if judge(s, agent, address) is .Some(why) { return .Some(why) } }
     if agent.level is .ReadOnly && !is_reading(d.action) { return .Some(.ReadOnly) }
@@ -325,10 +357,11 @@ pub fn call(move s: State, c: Call) -> Answer {
     }
     if refuse(s, c.deed, c.now) is .Some(why) { return Answer { state: s, decision: .Deny(why) } }
     let why = asks(c.deed) ?? return Answer { state: s, decision: .Allow }
+    if find_agent(s, c.deed.agent) is .Some(agent) && agent.finals is .OnItsOwn { return Answer { state: s, decision: .AllowFinal(why) } }
     if c.ask is .Some(id) {
         let a = presented ?? return Answer { state: s, decision: .Deny(.ApprovalVoid) }
         if a.deed != c.deed { return Answer { state: s, decision: .Deny(.ApprovalVoid) } }
-        if a.approved is .Some(_) { return Answer { state: s, decision: .Allow } }
+        if a.approved is .Some(_) { return Answer { state: s, decision: .AllowFinal(why) } }
         // Not answered yet: keep waiting.
         s.asks.push(a)
         return Answer { state: s, decision: .Ask { id, why } }
@@ -372,12 +405,17 @@ pub fn change(move s: State, e: Event) -> Changed {
         .SetAgent(agent) => {
             let sites: Vec<str> = if agent.scope is .Only(sites) { sites.clone() } else { [] }
             for right in agent.script { sites.push(right.site.clone()) }
-            if readable(sites) && !agent.id.is_empty() {
+            let moved = find_agent(s, agent.id) is .Some(old) && old.finals != agent.finals
+            if readable(sites) && !agent.id.is_empty() && !moved {
                 let others: Vec<Agent> = []
                 for a in s.agents { if a.id != agent.id { others.push(a.clone()) } }
                 others.push(agent.clone())
                 s.agents = others
             } else { done = false }
+        }
+        .SetFinals { id, finals } => {
+            done = false
+            for a in mut s.agents { if a.id == id { a.finals = finals; done = true } }
         }
         .RemoveAgent(id) => {
             let agents: Vec<Agent> = []
@@ -391,13 +429,23 @@ pub fn change(move s: State, e: Event) -> Changed {
         .TabOpened { tab, agent } => {
             for t in s.tabs { if t.tab == tab { done = false } }
             if tab == 0 || find_agent(s, agent) is .None { done = false }
-            if done { s.tabs.push(Tab { tab, agent: agent.clone() }) }
+            if done { s.tabs.push(Tab { tab, agent: agent.clone(), with_user: false }) }
         }
         .TabGone(tab) => {
             let tabs: Vec<Tab> = []
             for t in s.tabs { if t.tab != tab { tabs.push(t.clone()) } }
             s.tabs = tabs
             keep_asks(mut s, { a => a.deed.tab != tab })
+        }
+        .HandedOver(tab) => {
+            done = false
+            for t in mut s.tabs { if t.tab == tab && !t.with_user { t.with_user = true; done = true } }
+            // The page will not be what a question was about.
+            if done { keep_asks(mut s, { a => a.deed.tab != tab }) }
+        }
+        .HandedBack(tab) => {
+            done = false
+            for t in mut s.tabs { if t.tab == tab && t.with_user { t.with_user = false; done = true } }
         }
     }
     Changed { state: s, done }

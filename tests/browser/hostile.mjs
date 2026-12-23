@@ -49,7 +49,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("lying page: click on a drawn download link", tab, { do: "click", selector: "#use2in" }, "use_download", [])
   await check("lying page: click on a button with a drawing from another file", tab, { do: "click", selector: "#use5" }, "ok", ["use5"])
   if (kind === "chrome") {
-    for (const [id, what] of [["use1", "a link"], ["use2", "a download link"], ["use3", "a link, twice removed"]]) await check(`lying page: debugger click on a button that draws ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
+    for (const [id, what] of [["use1", "a link"], ["use2", "a download link"], ["use3", "a link, twice removed"]]) await check(`lying page: debugger click on a button that draws ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, `not_supported: a drawing or another part of the element holds a ${id === "use2" ? "download link" : "link"} to ${at(id === "use2" ? "/arrived?id=drawnfile" : "/arrived?id=drawn")}, and a click there could set that off instead`, [])
     for (const [id, what] of [["use6", "a line break"], ["use7", "a tab"], ["use8", "a broken code"], ["use9", "a space first"]]) await check(`lying page: debugger click on a button that draws from an address with ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
     await check("lying page: debugger click on a button that draws nothing", tab, { do: "debugger_click", selector: "#use10" }, "ok", ["use10"])
     await check("lying page: debugger click on a drawn download link", tab, { do: "debugger_click", selector: "#use2in" }, "use_download", [])
@@ -66,7 +66,7 @@ const out = await withLab(kind, {}, async (lab) => {
   const sentTo = async (id) => { const r = await a.ask({ do: "inspect", tab, selector: `#${id}` }); return r.error ?? r.deed.target.form.Form.address }
   same("page with another base: both buttons of a form", [await sentTo("quiet"), await sentTo("send")], ["http://127.0.0.1:9/pay", "http://127.0.0.1:9/pay"])
   same("form with an address that cannot be read", await sentTo("broken"), "http://")
-  await check("button in that form", tab, { do: "click", selector: "#broken" }, "ok", ["broken"])
+  await check("button in that form", tab, { do: "click", selector: "#broken" }, "malformed", []) // Nobody can say where it leads.
 
   tab = await open("/moved")
   const { outline: before } = await a.must({ do: "read", tab })

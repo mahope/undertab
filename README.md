@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so are the policy core that holds the rules, the command line, the MCP server, the keys that tell agents apart, and reading, filling and clicking in pages. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, it cannot take a picture, and there is no window to add an agent in or to change a setting. Do not install this in your own browser.
+**Not ready to use.** An agent can read, fill, click and send in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It cannot take a picture, upload, download or run code yet, and it has only been tried on test pages in empty profiles. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -14,6 +14,20 @@ A layer that lets AI agents work in background tabs of the browser you already u
 - [docs/research/own-browser-options.md](docs/research/own-browser-options.md): options for a browser of our own later
 - [prototype/](prototype): the scripts behind the measurements. Run them only on a disposable machine
 
+## What the user sees
+
+| | |
+|---|---|
+| ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you](docs/screens/panel-handover-dark.png) |
+
+- **The first page** says what agents may do from the start and what is closed, and offers to close webmail, public self-service and health too. There you choose whether new agents finish things on their own or ask first.
+- **The small window** under the icon has the button that stops all agents (or Ctrl+Shift+Period), the questions, and the tabs that agents have handed to you. Nothing opens by itself: the icon gets a mark, and there is a notification.
+- **Settings** has agents with their keys and rights, open and closed sites, clicks with the browser's own input, and the history.
+
+All of them, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in one file, `extension/src/words.ts`.
+
+An agent begins like this: add it under Settings, copy its key, and run `undertab key NAME` where the agent runs.
+
 ## Layout
 
 | Folder | What |
@@ -21,7 +35,7 @@ A layer that lets AI agents work in background tabs of the browser you already u
 | `core/` | The policy core: a pure function in Blood, its model check, and the list of blocked sites |
 | `wasm/` | The core as a WebAssembly module for the extension |
 | `cli/` | `undertab`: the command line and the MCP server for agents, and the native messaging host the browser starts |
-| `extension/` | The extension (Manifest V3, TypeScript) |
+| `extension/` | The extension (Manifest V3, TypeScript, nothing from npm in it): `src/`, and the user's windows in `ui/` |
 | `tests/` | Host, command line, MCP, policy and key tests, the button collection, and `mutants*.mjs`, which remove one rule at a time; `tests/browser/` needs real browsers |
 
 ## The command line
@@ -80,13 +94,13 @@ To stop that machine, remove the line, and the agent in the extension. A connect
 Needs Linux on x86-64, Node 22 or newer, and Clang and LLD 19 (`clang-19`, `lld-19`). The Blood compiler is downloaded at a pinned version and checked.
 
 ```sh
-scripts/check.sh                    # check, lint, build and every test that needs no browser; about five minutes
+scripts/check.sh                    # check, lint, build and every test that needs no browser; about six minutes
 scripts/build-windows-objects.sh    # compile the host for Windows, without linking
 (cd tests && npm ci --ignore-scripts)
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs calls nested price`. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens`. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
 

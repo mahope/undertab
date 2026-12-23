@@ -24,9 +24,9 @@ const BROWSERS = {
 /**
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
  * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
- * arguments for the browser.
+ * arguments for the browser. `bare` is the extension as it ships, without agents or the tests' own actions.
  */
-export async function startLab(kind, { where = "profile", args = [] } = {}) {
+export async function startLab(kind, { where = "profile", args = [], bare = false } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
@@ -52,8 +52,8 @@ export async function startLab(kind, { where = "profile", args = [] } = {}) {
   // The extension as it is built, and beside it what only the tests need.
   const extension = `${dir}/extension`, manifest = JSON.parse(fs.readFileSync(`${root}/extension/dist/manifest.json`, "utf8"))
   fs.cpSync(`${root}/extension/dist`, extension, { recursive: true })
-  fs.copyFileSync(`${root}/tests/browser/bench.js`, `${extension}/bench.js`)
-  manifest.background.service_worker = "bench.js"
+  for (const f of ["bench-first.js", "bench.js"]) fs.copyFileSync(`${root}/tests/browser/${f}`, `${extension}/${f}`)
+  if (!bare) manifest.background.service_worker = "bench.js"
   fs.writeFileSync(`${extension}/manifest.json`, JSON.stringify(manifest))
 
   const site = await startSite()
@@ -70,24 +70,37 @@ export async function startLab(kind, { where = "profile", args = [] } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
-    const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
+    const start = () => run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
+    const browser = start(), portNow = () => until(() => fs.existsSync(portFile) && Number(fs.readFileSync(portFile, "utf8").trim()), "the host's port", 25_000), port = await portNow()
+    /** Ends the browser as a user does, and starts it with the same profile. */
+    const restart = async () => {
+      const old = lab.browser, gone = new Promise((r) => old.on("close", r))
+      process.kill(old.pid, "SIGTERM")
+      await Promise.race([gone, sleep(8000)])
+      try { process.kill(-old.pid, "SIGKILL") } catch {}
+      for (const f of [portFile, `${profile}/DevToolsActivePort`]) fs.rmSync(f, { force: true })
+      site.user.loaded = false
+      lab.browser = start()
+      await portNow(); await until(() => site.user.loaded, "the user's page"); await sleep(1500)
+    }
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
     let agents = 0
-    /** Another agent on a connection of its own. `ask` gives the value, or `error` with a code. */
-    const agent = async () => {
-      const c = await connect(port), id = `agent-${agents++}`, secret = createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
+    /** Another agent on a connection of its own, or `as` one that is known, with the secret that the user got for it. `ask` gives the value, or `error` with a code. */
+    const agent = async (as, given) => {
+      const c = await connect(await portNow()), id = as ?? `agent-${agents++}` , secret = given ?? createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
       const a = await new Agent(id, secret, (m) => c.send(JSON.stringify(m)), async () => { const m = await c.replies.next(); return m && JSON.parse(m) }).hello()
-      const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, message: r.error.message, sent: r.error.sent } }
+      const { notes } = a
+      const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, message: r.error.message, sent: r.error.sent, ...(r.error.needs && { needs: r.error.needs }) } }
       const must = async (request) => { const r = await ask(request); if (r.error) throw new Error(`${request.do}: ${r.error}: ${r.message}`); return r }
       // The extension adds the agents while the browser starts.
-      await until(async () => (await ask({ do: "list" })).error !== "not_signed_in", "the agent's key")
-      return { id, secret, ask, must, leave: () => c.socket.destroy() }
+      await until(async () => !["not_signed_in", "unknown_agent"].includes((await ask({ do: "list" })).error), "the agent's key")
+      return { id, secret, ask, must, notes, leave: () => c.socket.destroy() }
     }
     const screenshot = (file) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1440x960", "-i", env.DISPLAY, "-frames:v", "1", file], { env })
     const field = kind === "vivaldi" ? ["500", "174"] : ["500", "313"] // Where the user's field is on the screen.
-    return { kind, site, x, field, env, port, portFile, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
+    const lab = { kind, site, x, field, env, port, portFile, profile, origin, restart, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
+    return lab
   } catch (e) { await stop(); throw e }
 }
 
@@ -97,7 +110,7 @@ async function startSite() {
   site.command = async (code) => { await until(() => waiting.length, "a page that takes commands"); for (const r of waiting.splice(0)) r.writeHead(200).end(code) }
   const server = http.createServer(async (q, r) => {
     const url = new URL(q.url, "http://localhost")
-    if (q.method === "POST") {
+    if (q.method === "POST" && url.pathname.startsWith("/report/")) {
       let body = ""; for await (const part of q) body += part
       const data = JSON.parse(body)
       const newer = (key) => data.nr > (latest[key] ?? 0) && (latest[key] = data.nr)
@@ -150,7 +163,7 @@ export const said = (answer, want = "") => (!answer.error ? "ok" : want.includes
  * user's tab was left alone.
  */
 export async function suite(lab, agent) {
-  const { site, x } = lab, cases = {}
+  const { site, x } = lab, cases = new Proxy({}, { set: (all, name, value) => { all[lab.last = name] = value; return true } })
   x("type", "--delay", "35", "start ")
   await until(() => site.user.value === "start ", "the user's typing to arrive", 5000)
   const active = () => { try { return x("getactivewindow") } catch { return "" } } // Fails while no window is.
@@ -185,6 +198,6 @@ export const load = () => os.loadavg()[0].toFixed(1)
 /** Runs `body` with a time limit and always removes the browser and its profile. */
 export async function withLab(kind, options, body) {
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error("time limit reached"); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, 100_000)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, 100_000)
   try { return await body(lab) } finally { clearTimeout(timer); await lab.stop() }
 }
