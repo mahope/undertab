@@ -1,3 +1,11 @@
 # blood-browser
 
-AI-native browser i Blood (arbejdsnavn). Trin 1: agentlag til den browser, man allerede bruger
+A layer that lets AI agents work in background tabs of the browser you already use, under rules you set. Working name.
+
+Status: research and a throwaway prototype. Nothing here is ready to use.
+
+- [SPEC.md](SPEC.md): what we are building and why
+- [docs/research/upstream-browse.md](docs/research/upstream-browse.md): what OpenCode Browse already does
+- [docs/research/measurements.md](docs/research/measurements.md): what we measured
+- [docs/research/own-browser-options.md](docs/research/own-browser-options.md): options for a browser of our own later
+- [prototype/](prototype): the scripts behind the measurements. Run them only on a disposable machine
