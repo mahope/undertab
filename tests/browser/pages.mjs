@@ -75,7 +75,9 @@ const part = (url, port) => {
   const own = (n) => `<button id=t onclick="report('hit',{id:'${n}:click'})">Go</button><input id=i oninput="report('hit',{id:'${n}:'+this.value})">`
   const fields = `<textarea id=area></textarea><select id=pick><option>a<option>b</select><input id=check type=checkbox><div id=edit contenteditable>old</div><a id=top target=_top href="/arrived?id=${name}:top">Go</a>`
   const inner = srcdoc && doc("srcdoc", port, own(srcdoc), "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-  return doc(name, port, (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
+  // Sits where a frame's element would be if its place in the frame were taken for a place in the page.
+  const decoy = url.searchParams.has("decoy") ? `<button style="position:absolute;inset:0 auto auto 0;width:300px;height:80px" onclick="report('hit',{id:'${name}:decoy'})">Decoy</button><div style="height:120px"></div>` : ""
+  return doc(name, port, decoy + (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
     + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
 }
 

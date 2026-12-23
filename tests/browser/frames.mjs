@@ -46,6 +46,14 @@ const out = await withLab(kind, {}, async (lab) => {
   tab = await open({ empty: 1, frame: [allowed("one"), allowed("two")] })
   await check("in two frames", tab, { do: "click_events", selector: "#t" }, "the selector matches in 2 frames", [])
 
+  const NOT_FOUND = "element not found"
+  tab = await open({ empty: 1, decoy: 1, frame: [allowed("one", { empty: 1 }), allowed("two")] })
+  await check("debugger_click, named frame lacks it, another has it", tab, { do: "debugger_click", selector: "#t", frame: "iframe:nth-of-type(1)" }, NOT_FOUND, [])
+  await check("debugger_click, named frame has it", tab, { do: "debugger_click", selector: "#t", frame: "iframe:nth-of-type(2)" }, "ok", ["two:click"])
+  await check("debugger_click, no frame named, hit in a frame", tab, { do: "debugger_click", selector: "#t" }, "ok", ["two:click"])
+  await check("debugger_click, no such frame", tab, { do: "debugger_click", selector: "#t", frame: "#nothing" }, "frame not found", [])
+  await check("debugger_type, missing element", tab, { do: "debugger_type", selector: "#missing", value: "x" }, NOT_FOUND, [])
+
   tab = await open()
   await check("missing element", tab, { do: "click", selector: "#missing" }, "element not found", [])
   const notField = "the element does not take text"
