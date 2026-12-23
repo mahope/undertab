@@ -24,7 +24,7 @@ test("final actions, what was refused and what is unknown are marked, and routin
   assert.deepEqual(marks({ decision: "asked" }), ["final"])
   assert.deepEqual(marks({ decision: "refused", result: "blocked_site", sent: false }), ["refused"])
   assert.deepEqual(marks({ decision: "final", result: "unknown", sent: false }), ["unknown"], "what may have happened says more than what it was")
-  assert.deepEqual(marks({ result: "not_found", sent: false }), [], "a button that was not there is not a refusal")
+  assert.deepEqual(marks({ decision: "refused", result: "not_found", sent: false }), [], "a button that was not there is not a refusal")
 })
 
 test("the user's answer stands with what was asked, whichever was written first", () => {
