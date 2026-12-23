@@ -1,29 +1,33 @@
-/// C-style entry point for the extension. Codes are fixed here and mirrored in the loader.
+/// C-style entry points for the extension. Both take and return JSON.
 namespace policy_wasm
 
-const OWNS_TAB: u32 = 1
-const STOPPED: u32 = 2
-const APPROVED: u32 = 4
-
-priv fn code(d: policy.Decision) -> u32 {
-    match d {
-        .Allow => 0
-        .Ask => 1
-        .DenyStopped => 2
-        .DenyForeignTab => 3
-        .DenyBlockedSite => 4
-        .DenyMalformed => 5
+/// Writes `text` to `out` and returns its length. If that is more than `out` holds, nothing is
+/// written, and the caller asks again with more room.
+priv fn give(text: str, mut out: [u8]) -> u32 {
+    if text.len() <= out.len() {
+        for i in 0..text.len() { out[i] = text.byte(i) }
     }
+    text.len().to_u32()
 }
 
-/// `action` is 0 read, 1 write, anything else final, so an unknown action asks.
-@export("policy_decide")
-pub fn policy_decide(host: [u8], blocked: [u8], action: u32, flags: u32) -> u32 {
-    let kind: policy.Action = if action == 0 { .Read } else if action == 1 { .Write } else { .Final }
-    code(policy.decide(policy.Request {
-        action: kind
-        owns_tab: (flags & OWNS_TAB) != 0
-        stopped: (flags & STOPPED) != 0
-        approved: (flags & APPROVED) != 0
-    }, host, blocked))
+/// Judges a call. Returns 0 when the state or the call cannot be read, which the caller must refuse.
+@export("policy_call")
+pub fn policy_call(state: [u8], call: [u8], mut out: [u8]) -> u32 {
+    let text = try {
+        std.json.encode(policy.call(std.json.decode_bytes<policy.State>(state)?, std.json.decode_bytes<policy.Call>(call)?))
+    } catch {
+        std.json.Bad { .. } => return 0
+    }
+    give(text, mut out)
+}
+
+/// Records a change by the user or the browser. Returns 0 when the input cannot be read.
+@export("policy_change")
+pub fn policy_change(state: [u8], event: [u8], mut out: [u8]) -> u32 {
+    let text = try {
+        std.json.encode(policy.change(std.json.decode_bytes<policy.State>(state)?, std.json.decode_bytes<policy.Event>(event)?))
+    } catch {
+        std.json.Bad { .. } => return 0
+    }
+    give(text, mut out)
 }

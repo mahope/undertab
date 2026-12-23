@@ -1,0 +1,6 @@
+namespace policy
+test "t" {
+ let _ = dbg(parse_address("https://WWW.Bank.example.:8443/x"))
+ let _ = dbg(parse_address("http://[::ffff:127.0.0.1]/"))
+ let _ = dbg(parse_address("chrome://settings"))
+}

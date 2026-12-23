@@ -1,0 +1,208 @@
+/// Reading an address strictly. Browsers accept many spellings of the same address; this accepts one
+/// narrow form and refuses the rest, so the core never judges another site than the browser opens.
+namespace policy
+
+@derive(Eq, Hash, Show)
+pub enum Host {
+    Name { text: str }
+    V4 { bits: u64 }
+    V6 { high: u64, low: u64 }
+}
+
+@derive(Eq, Hash, Show)
+pub struct Address {
+    pub host: Host
+    pub port: u64
+}
+
+@derive(Eq, Show)
+pub enum Parsed {
+    Web { address: Address }
+    /// Not `http` or `https`: the browser's own pages, extensions, files, scripts, data.
+    NotWeb
+    Malformed
+}
+
+/// One entry of a site list: a host with everything under it, on one port or on all.
+@derive(Eq, Show)
+pub struct Site {
+    pub host: Host
+    pub port: Option<u64>
+}
+
+pub fn parse_address(text: str) -> Parsed {
+    for i in 0..text.len() {
+        // Browsers drop some of these and stop at others.
+        if text.byte(i) <= ' ' || text.byte(i) == 127 { return .Malformed }
+    }
+    let scheme = scheme_end(text) ?? return .Malformed
+    let secure = std.text.eq_ignore_ascii_case(text[0..scheme].clone(), "https")
+    if !secure && !std.text.eq_ignore_ascii_case(text[0..scheme].clone(), "http") { return .NotWeb }
+    if !text.matches_at(scheme, "://") { return .Malformed }
+    let from = scheme + 3
+    let to = from
+    while to < text.len() && text.byte(to) != '/' && text.byte(to) != '?' && text.byte(to) != '#' { to += 1 }
+    match parse_site(text[from..to].clone()) {
+        .Some(site) => .Web(Address { host: site.host, port: site.port ?? if secure { 443 } else { 80 } })
+        .None => .Malformed
+    }
+}
+
+/// Where the colon after the scheme is, if what stands before it can be a scheme.
+priv fn scheme_end(text: str) -> Option<u64> {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == ':' { return if i == 0 { .None } else { .Some(i) } }
+        if !(std.text.is_ascii_alnum(c) || c == '+' || c == '-' || c == '.') { return .None }
+    }
+    .None
+}
+
+/// `host` or `host:port`. A user name, an empty port and anything a host cannot hold are refused.
+pub fn parse_site(text: str) -> Option<Site> {
+    let end = host_end(text)?
+    let host = parse_host(text[0..end].clone())?
+    if end == text.len() { return .Some(Site { host, port: .None }) }
+    let port = parse_digits(text[end + 1..text.len()].clone(), 5)?
+    if port == 0 || port > 65535 { return .None }
+    .Some(Site { host, port: .Some(port) })
+}
+
+/// The end of the host: the whole text, or the colon before a port.
+priv fn host_end(text: str) -> Option<u64> {
+    let from: u64 = 0
+    if text.starts_with("[") {
+        while from < text.len() && text.byte(from) != ']' { from += 1 }
+        if from == text.len() { return .None }
+        from += 1
+        return if from == text.len() || text.byte(from) == ':' { .Some(from) } else { .None }
+    }
+    while from < text.len() && text.byte(from) != ':' { from += 1 }
+    .Some(from)
+}
+
+priv fn parse_host(text: str) -> Option<Host> {
+    if text.starts_with("[") { return parse_v6(text[1..text.len() - 1].clone()) }
+    // A fully qualified name may end in one dot. It is the same site.
+    let name = std.text.ascii_lower_str(if text.ends_with(".") { text[0..text.len() - 1].clone() } else { text.clone() })
+    if name.is_empty() || name.len() > 253 { return .None }
+    let label: u64 = 0
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c == '.' {
+            if i == label || i - label > 63 { return .None }
+            label = i + 1
+        } else if !(std.text.is_ascii_alnum(c) || c == '-' || c == '_') {
+            return .None
+        }
+    }
+    if label == name.len() || name.len() - label > 63 { return .None }
+    // Browsers read a name whose last part is a number as an IP address, in several notations.
+    if is_number(name[label..name.len()].clone()) { .Some(.V4(parse_v4(name)?)) } else { .Some(.Name(name)) }
+}
+
+priv fn is_number(label: str) -> bool {
+    let from: u64 = if label.starts_with("0x") { 2 } else { 0 }
+    for i in from..label.len() {
+        if hex(label.byte(i)) is .Some(d) && (d < 10 || from == 2) {} else { return false }
+    }
+    true
+}
+
+priv fn hex(c: u8) -> Option<u64> {
+    if c >= '0' && c <= '9' { .Some((c - '0').to_u64()) }
+    else if c >= 'a' && c <= 'f' { .Some((c - 'a').to_u64() + 10) }
+    else if c >= 'A' && c <= 'F' { .Some((c - 'A').to_u64() + 10) }
+    else { .None }
+}
+
+/// A plain decimal number of at most `longest` digits, without leading zeros.
+priv fn parse_digits(text: str, longest: u64) -> Option<u64> {
+    if text.is_empty() || text.len() > longest || (text.len() > 1 && text.starts_with("0")) { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) < '0' || text.byte(i) > '9' { return .None }
+        n = n * 10 + (text.byte(i) - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Four decimal numbers, the form browsers write. Other notations are refused, not converted.
+priv fn parse_v4(text: str) -> Option<u64> {
+    let parts = text.split(".")
+    if parts.len() != 4 { return .None }
+    let bits: u64 = 0
+    for part in parts {
+        let n = parse_digits(part, 3)?
+        if n > 255 { return .None }
+        bits = bits * 256 + n
+    }
+    .Some(bits)
+}
+
+priv fn parse_v6(text: str) -> Option<Host> {
+    let groups: Vec<u64> = []
+    let gap: Option<u64> = .None
+    let at: u64 = 0
+    if text.starts_with("::") { gap = .Some(0); at = 2 }
+    while at < text.len() {
+        let from = at
+        let group: u64 = 0
+        while at < text.len() && at - from < 4 && hex(text.byte(at)) is .Some(d) {
+            group = group * 16 + d
+            at += 1
+        }
+        if at == from { return .None }
+        if at < text.len() && text.byte(at) == '.' {
+            let bits = parse_v4(text[from..text.len()].clone())?
+            groups.push(bits / 65536)
+            groups.push(bits % 65536)
+            break
+        }
+        groups.push(group)
+        if at == text.len() { break }
+        if text.byte(at) != ':' || at + 1 == text.len() { return .None }
+        at += 1
+        if text.byte(at) == ':' {
+            if gap is .Some(_) { return .None }
+            gap = .Some(groups.len())
+            at += 1
+        }
+    }
+    if groups.len() > 8 || (gap is .None && groups.len() != 8) || (gap is .Some(_) && groups.len() == 8) { return .None }
+    let zeros = 8 - groups.len()
+    let split = gap ?? 8
+    let halves: [u64; 2] = [0, 0]
+    for i in 0..8 {
+        let group: u64 = if i < split { groups[i] } else if i < split + zeros { 0 } else { groups[i - zeros] }
+        halves[i / 4] = halves[i / 4] * 65536 + group
+    }
+    // `::ffff:a.b.c.d` reaches the IPv4 address inside it.
+    if halves[0] == 0 && halves[1] / 4_294_967_296 == 0xffff { return .Some(.V4(halves[1] % 4_294_967_296)) }
+    .Some(.V6 { high: halves[0], low: halves[1] })
+}
+
+/// Whether `site` covers `address`. Names compare whole parts: `bank.example` covers
+/// `www.bank.example` and not `mybank.example`.
+pub fn covers(site: Site, address: Address) -> bool {
+    if site.port is .Some(port) && port != address.port { return false }
+    match site.host {
+        .Name(name) => match address.host {
+            .Name(host) => host == name || (host.len() > name.len() && host.ends_with(name) && host.byte(host.len() - name.len() - 1) == '.')
+            _ => false
+        }
+        _ => site.host == address.host
+    }
+}
+
+/// Whether any entry covers `address`. Entries are checked when they are set, so one that cannot be
+/// read here means the list is damaged. It then covers everything when `damaged` is true.
+pub fn listed(sites: Vec<str>, address: Address, damaged: bool) -> bool {
+    for entry in sites {
+        match parse_site(entry) {
+            .Some(site) => if covers(site, address) { return true }
+            .None => if damaged { return true }
+        }
+    }
+    false
+}

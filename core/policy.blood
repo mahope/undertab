@@ -1,81 +1,364 @@
-/// The policy core: a pure function from a request and the current state to a decision.
-/// Phase 0 holds just enough rules to prove the core runs inside the extension.
+/// The policy core: from a state and a call or an event to a new state and a decision. It reads no
+/// clock and keeps nothing between calls, so the same input always gives the same answer.
 namespace policy
 
-@derive(Eq, Show, Copy)
+/// How long the user has to answer, and how long a yes can be used.
+pub const ASK_MS: u64 = 300_000
+pub const USE_MS: u64 = 30_000
+/// Questions one agent may have open, so a fooled agent cannot bury the user in them.
+pub const MAX_ASKS: u64 = 5
+
+@derive(Eq, Hash, Show, std.Json)
 pub enum Action {
+    Open
+    List
+    Close
+    Handoff
     Read
-    Write
-    Final
+    Wait
+    Screenshot
+    Fill
+    Select
+    Check
+    Click
+    Submit
+    Upload
+    Download
+    Script
 }
 
-@derive(Eq, Show, Copy)
+/// Not an `Option`: a missing limit must never read as no limit.
+@derive(Eq, Hash, Show, std.Json)
+pub enum Until {
+    Forever
+    Time { ms: u64 }
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub enum Scope {
+    Everywhere
+    Only { sites: Vec<str> }
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub enum Level {
+    ReadOnly
+    ReadWrite
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct ScriptRight {
+    pub site: str
+    pub until: Until
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Agent {
+    pub id: str
+    pub level: Level
+    pub scope: Scope
+    pub script: Vec<ScriptRight>
+    pub until: Until
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Tab {
+    pub tab: u64
+    pub agent: str
+}
+
+/// Everything an approval is tied to. Two calls are the same only if all of it is equal.
+@derive(Eq, Hash, Show, std.Json)
+pub struct Deed {
+    pub agent: str
+    pub action: Action
+    /// 0 for `Open` and `List`, which have no tab yet.
+    pub tab: u64
+    /// The document the action runs in. A frame that navigates gets a new one.
+    pub document: str
+    /// Every address the action touches: the page, each frame down to the target, and for actions on
+    /// the whole tab every frame in it.
+    pub touches: Vec<str>
+    pub target: Option<Target>
+    /// A digest of what the approval should depend on besides the element, such as field values.
+    pub page: str
+    /// Shown to the user: file names for `Upload`, the file's address for `Download`.
+    pub detail: str
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Call {
+    pub deed: Deed
+    pub now: u64
+    /// The question the user has answered, when the extension tries the call again.
+    pub ask: Option<u64>
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Ask {
+    pub id: u64
+    pub deed: Deed
+    pub why: Why
+    pub asked: u64
+    pub approved: Option<u64>
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct State {
+    pub stopped: bool
+    pub blocked: Vec<str>
+    pub agents: Vec<Agent>
+    pub tabs: Vec<Tab>
+    pub asks: Vec<Ask>
+    pub next_ask: u64
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub enum Refusal {
+    Stopped
+    UnknownAgent
+    AgentExpired
+    ForeignTab
+    Malformed
+    /// Not a web page: the browser's own pages, extensions, files.
+    NotWeb
+    BlockedSite
+    OutsideSites
+    ReadOnly
+    ScriptOff
+    /// A download link must go through `Download`.
+    UseDownload
+    TooManyAsks
+    /// The approval was for something else, is used, or has expired.
+    ApprovalVoid
+}
+
+@derive(Eq, Hash, Show, std.Json)
 pub enum Decision {
     Allow
-    Ask
-    DenyStopped
-    DenyForeignTab
-    DenyBlockedSite
-    DenyMalformed
+    Ask { id: u64, why: Why }
+    Deny { why: Refusal }
 }
 
-@derive(Eq, Show, Copy)
-pub struct Request {
-    pub action: Action
-    pub owns_tab: bool
-    pub stopped: bool
-    pub approved: bool
+/// What the user or the browser does. An agent's request can never become one of these.
+@derive(Eq, Hash, Show, std.Json)
+pub enum Change {
+    Stop
+    Resume
+    Approve { ask: u64 }
+    /// The user says no, or the call is cancelled.
+    Reject { ask: u64 }
+    SetBlocked { sites: Vec<str> }
+    SetAgent { agent: Agent }
+    RemoveAgent { id: str }
+    TabOpened { tab: u64, agent: str }
+    /// Closed, or handed to the user.
+    TabGone { tab: u64 }
 }
 
-/// ASCII letter to lower case; every other byte unchanged.
-priv fn lower(c: u8) -> u8 {
-    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+@derive(Eq, Hash, Show, std.Json)
+pub struct Event {
+    pub change: Change
+    pub now: u64
 }
 
-/// `host` without the one trailing dot a fully qualified name may carry.
-priv fn host_len(host: [u8]) -> u64 {
-    let n = host.len()
-    if n > 0 && host[n - 1] == '.' { n - 1 } else { n }
+@derive(Eq, Show, std.Json)
+pub struct Answer {
+    pub state: State
+    pub decision: Decision
 }
 
-/// Whether `host` is `site` or a subdomain of it. Compares whole labels, ignoring ASCII case.
-pub fn host_matches(host: [u8], site: [u8]) -> bool {
-    let h = host_len(host)
-    let s = host_len(site)
-    if s == 0 || h < s { return false }
-    let shift = h - s
-    for i in 0..s {
-        if lower(host[shift + i]) != lower(site[i]) { return false }
+@derive(Eq, Show, std.Json)
+pub struct Changed {
+    pub state: State
+    /// False when the change makes no sense, such as a site that cannot be read. Nothing has changed.
+    pub done: bool
+}
+
+pub fn State.new(move blocked: Vec<str>) -> State {
+    State { stopped: false, blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
+}
+
+priv fn is_over(until: Until, now: u64) -> bool {
+    match until { .Forever => false, .Time(ms) => now >= ms }
+}
+
+/// A clock set back makes a question look younger than it is, so that ends it too.
+priv fn is_live(a: Ask, now: u64) -> bool {
+    match a.approved {
+        .None => now >= a.asked && now - a.asked < ASK_MS
+        .Some(at) => now >= at && now - at < USE_MS
     }
-    shift == 0 || host[shift - 1] == '.'
 }
 
-/// Whether any newline-separated entry of `blocked` covers `host`.
-pub fn is_blocked(host: [u8], blocked: [u8]) -> bool {
-    let at: u64 = 0
-    while at < blocked.len() {
-        let end = blocked.find_byte(at, blocked.len(), '\n')
-        if host_matches(host, blocked[at..end]) { return true }
-        at = end + 1
-    }
+priv fn keep_asks(mut s: State, keep: Ask -> bool from {}) {
+    let kept: Vec<Ask> = []
+    for a in s.asks { if keep(a) { kept.push(a.clone()) } }
+    s.asks = kept
+}
+
+priv fn find_agent(s: State, id: str) -> Option<Agent> {
+    for a in s.agents { if a.id == id { return .Some(a.clone()) } }
+    .None
+}
+
+priv fn owns(s: State, agent: str, tab: u64) -> bool {
+    for t in s.tabs { if t.tab == tab { return t.agent == agent } }
     false
 }
 
-/// Host names reach us in their ASCII form, so anything else is refused rather than guessed at.
-priv fn well_formed(host: [u8]) -> bool {
-    if host_len(host) == 0 { return false }
-    for c in host {
-        if c <= 32 || c >= 127 || c == '/' || c == '@' { return false }
+/// Whether `text` may be touched or led to by this agent.
+priv fn judge(s: State, agent: Agent, text: str) -> Option<Refusal> {
+    let address = match parse_address(text) {
+        .Web(address) => address
+        .NotWeb => return .Some(.NotWeb)
+        .Malformed => return .Some(.Malformed)
+    }
+    if listed(s.blocked, address, true) { return .Some(.BlockedSite) }
+    if agent.scope is .Only(sites) && !listed(sites, address, false) { return .Some(.OutsideSites) }
+    .None
+}
+
+/// Where the element would lead. An address that is no web address is left to the click rules.
+priv fn judge_target(s: State, agent: Agent, t: Target) -> Option<Refusal> {
+    let leads: Vec<str> = [t.href.clone()]
+    if t.form is .Form { address, .. } { leads.push(address.clone()) }
+    for address in leads {
+        if address.is_empty() { continue }
+        match judge(s, agent, address) {
+            .None | .Some(.NotWeb) => {}
+            .Some(why) => return .Some(why)
+        }
+    }
+    .None
+}
+
+priv fn is_reading(a: Action) -> bool {
+    a is .Open | .List | .Close | .Handoff | .Read | .Wait | .Screenshot
+}
+
+/// Whether a named site covers every touched address and the right has not run out.
+priv fn may_script(agent: Agent, touches: Vec<str>, now: u64) -> bool {
+    for text in touches {
+        let covered = false
+        for right in agent.script {
+            if parse_address(text) is .Web(address) && !is_over(right.until, now) && listed([right.site.clone()], address, false) { covered = true }
+        }
+        if !covered { return false }
     }
     true
 }
 
-/// Refusals come first, so an approval can never lift one.
-pub fn decide(r: Request, host: [u8], blocked: [u8]) -> Decision {
-    if r.stopped { return .DenyStopped }
-    if !r.owns_tab { return .DenyForeignTab }
-    if !well_formed(host) { return .DenyMalformed }
-    if is_blocked(host, blocked) { return .DenyBlockedSite }
-    if r.action is .Final && !r.approved { return .Ask }
-    .Allow
+/// Why the action needs the user, or `.None`.
+priv fn asks(d: Deed) -> Option<Why> {
+    match d.action {
+        .Submit | .Upload | .Download => .Some(.AlwaysAsks)
+        .Click | .Check => match d.target { .Some(t) => click_asks(t), .None => .Some(.NoLabel) }
+        _ => .None
+    }
+}
+
+/// Every reason to refuse, before anything about approvals.
+priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
+    if s.stopped { return .Some(.Stopped) }
+    let agent = find_agent(s, d.agent) ?? return .Some(.UnknownAgent)
+    if is_over(agent.until, now) { return .Some(.AgentExpired) }
+    if d.action is .List { return .None }
+    if !(d.action is .Open) && !owns(s, d.agent, d.tab) { return .Some(.ForeignTab) }
+    // Leaving a page is always possible, also one that turned out to be blocked.
+    if d.action is .Close | .Handoff { return .None }
+    if d.touches.is_empty() { return .Some(.Malformed) }
+    for address in d.touches { if judge(s, agent, address) is .Some(why) { return .Some(why) } }
+    if agent.level is .ReadOnly && !is_reading(d.action) { return .Some(.ReadOnly) }
+    if d.target is .Some(t) {
+        if judge_target(s, agent, t) is .Some(why) { return .Some(why) }
+        if t.download && d.action is .Click { return .Some(.UseDownload) }
+    }
+    if d.action is .Script && !may_script(agent, d.touches, now) { return .Some(.ScriptOff) }
+    .None
+}
+
+/// Judges one call. Refusals come first, so no approval can lift one.
+pub fn call(move s: State, c: Call) -> Answer {
+    keep_asks(mut s, { a => is_live(a, c.now) })
+    if refuse(s, c.deed, c.now) is .Some(why) { return Answer { state: s, decision: .Deny(why) } }
+    let why = asks(c.deed) ?? return Answer { state: s, decision: .Allow }
+    if c.ask is .Some(id) {
+        for a in s.asks {
+            if a.id != id || a.deed.agent != c.deed.agent { continue }
+            if a.deed == c.deed && a.approved is .None { return Answer { state: s, decision: .Ask { id, why } } }
+            let same = a.deed == c.deed
+            // Used or spoiled, it is gone either way.
+            keep_asks(mut s, { a => a.id != id })
+            return Answer { state: s, decision: if same { .Allow } else { .Deny(.ApprovalVoid) } }
+        }
+        return Answer { state: s, decision: .Deny(.ApprovalVoid) }
+    }
+    let open: u64 = 0
+    for a in s.asks {
+        if a.deed == c.deed { return Answer { state: s, decision: .Ask { id: a.id, why } } }
+        if a.deed.agent == c.deed.agent { open += 1 }
+    }
+    if open >= MAX_ASKS { return Answer { state: s, decision: .Deny(.TooManyAsks) } }
+    let id = s.next_ask
+    s.next_ask += 1
+    s.asks.push(Ask { id, deed: c.deed.clone(), why: why.clone(), asked: c.now, approved: .None })
+    Answer { state: s, decision: .Ask { id, why } }
+}
+
+priv fn readable(sites: Vec<str>) -> bool {
+    for site in sites { if parse_site(site) is .None { return false } }
+    true
+}
+
+/// Records what the user or the browser did.
+pub fn change(move s: State, e: Event) -> Changed {
+    keep_asks(mut s, { a => is_live(a, e.now) })
+    let done = true
+    match e.change {
+        .Stop => {
+            s.stopped = true
+            s.asks = []
+        }
+        .Resume => { s.stopped = false }
+        .Approve(ask) => {
+            done = false
+            for a in mut s.asks {
+                if a.id == ask && a.approved is .None { a.approved = .Some(e.now); done = true }
+            }
+        }
+        .Reject(ask) => keep_asks(mut s, { a => a.id != ask })
+        .SetBlocked(sites) => if readable(sites) { s.blocked = sites.clone() } else { done = false }
+        .SetAgent(agent) => {
+            let sites: Vec<str> = if agent.scope is .Only(sites) { sites.clone() } else { [] }
+            for right in agent.script { sites.push(right.site.clone()) }
+            if readable(sites) && !agent.id.is_empty() {
+                let others: Vec<Agent> = []
+                for a in s.agents { if a.id != agent.id { others.push(a.clone()) } }
+                others.push(agent.clone())
+                s.agents = others
+            } else { done = false }
+        }
+        .RemoveAgent(id) => {
+            let agents: Vec<Agent> = []
+            for a in s.agents { if a.id != id { agents.push(a.clone()) } }
+            s.agents = agents
+            let tabs: Vec<Tab> = []
+            for t in s.tabs { if t.agent != id { tabs.push(t.clone()) } }
+            s.tabs = tabs
+            keep_asks(mut s, { a => a.deed.agent != id })
+        }
+        .TabOpened { tab, agent } => {
+            for t in s.tabs { if t.tab == tab { done = false } }
+            if tab == 0 || find_agent(s, agent) is .None { done = false }
+            if done { s.tabs.push(Tab { tab, agent: agent.clone() }) }
+        }
+        .TabGone(tab) => {
+            let tabs: Vec<Tab> = []
+            for t in s.tabs { if t.tab != tab { tabs.push(t.clone()) } }
+            s.tabs = tabs
+            keep_asks(mut s, { a => a.deed.tab != tab })
+        }
+    }
+    Changed { state: s, done }
 }

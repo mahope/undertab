@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc && cp manifest.json ../build/policy.wasm dist/"
+    "build": "tsc && cp manifest.json ../build/policy.wasm ../core/blocked-sites.json dist/"
   },
   "devDependencies": {
     "@types/chrome": "0.3.10",
