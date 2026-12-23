@@ -1,6 +1,6 @@
-# Backtab: the agent layer (step 1)
+# blood-browser: the agent layer (step 1)
 
-Status: **draft 2, awaiting approval.** Decided: we build our own extension and our own tab driving, MIT, open source. Still open: the final name (see [Open decisions](#open-decisions)), the default rights and the block list. Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
+Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Phase 2 and later need a new yes. blood-browser is a working name; the product name and part of the block list are [open](#open-decisions). Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Agents and the user share one browser, with the user's logins and extensions. Ag
 
 ## Release note, written first
 
-> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. You choose which sites each agent may use; your bank and password manager are off limits. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
+> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. Your bank and password manager are off limits, and you can close any other site. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
 
 ## What this gives that OpenCode Browse does not
 
@@ -35,7 +35,7 @@ agent on a server ── ssh, fixed command┘                                 �
 
 | Part | Language | Job |
 |---|---|---|
-| `backtab` (CLI, MCP over stdio, host) | Blood | One program. Carries requests to the extension. Decides nothing |
+| `blood-browser` (CLI, MCP over stdio, host) | Blood | One program. Carries requests to the extension. Decides nothing |
 | Policy core | Blood, compiled to WebAssembly | Pure function: state and request in, decision out. Runs inside the extension |
 | Extension (Manifest V3) | TypeScript | Tabs, page access, calling the policy core, the user's windows |
 | Page scripts | TypeScript | Page outline, filling, reading back |
@@ -61,14 +61,16 @@ The first two are designs, not measurements: in the prototype the in-page method
 
 | Action | Level | Notes |
 |---|---|---|
-| `open`, `close`, `list` | read | Own tabs only. Opening a site the agent has not been given asks first |
+| `open`, `close`, `list` | read | Own tabs only |
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked |
 | `fill`, `select`, `check`, `click` | write | |
 | `submit`, and clicks that buy, send, delete or publish | final | Always asks |
 | `handoff` | read | Gives the tab to the user: login, two-factor, payment |
 | `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
 
-**Default rights (proposed):** reading is allowed on every site that is not blocked. Writing asks once per agent, site and task, and the permission expires. Final actions ask every time.
+**Default rights (decided):** agents read and write without asking on every site that is not blocked. Final actions ask every time. The user can narrow this per agent: to reading only, or to a list of sites.
+
+This default puts the weight on two things: the block list, and recognising final actions. So the rule for clicks is strict. A click asks when it submits a form with changed content, when its label or target is on the list of final words, or when the button has no readable label. Search forms and plain links do not ask. Anything the classifier cannot place counts as final.
 
 ## Threat model
 
@@ -78,9 +80,9 @@ The first two are designs, not measurements: in the prototype the in-page method
 
 | Threat | Countermeasure | What remains |
 |---|---|---|
-| A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has |
+| A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has, and by default they are wide |
 | Agent opens the bank or password manager | Block list for all agents, checked before opening and against the live address before every action | A redirect loads the page once in the background; its content is not returned |
-| Data taken from one site to another | Writing is granted per site; `script` off | An agent that may read everywhere can carry text to any site it may write to, and can put text in an address it opens |
+| Data taken from one site to another | Block list; `script` off; sending asks; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
 | Purchase, sending, deletion, publishing | Final actions wait for the user. Unknown submit buttons count as final | Word lists miss things, so the rule is "ask unless known harmless" |
 | Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
 | Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
@@ -90,7 +92,7 @@ The first two are designs, not measurements: in the prototype the in-page method
 | A server is compromised | Its ssh key runs only the client, with that agent's rights, revocable alone | What that agent may do, until revoked |
 | Our own update is malicious or broken | Pinned dependencies, no remote code, signed releases, automatic updates off at first | |
 
-**Blocked from the start (proposed):** banks and payment providers, password managers, MitID and login pages, public self-service and health, and the browser's own settings and extension pages. Webmail is an open decision.
+**Blocked from the start:** banks and payment providers, password managers, MitID, and the browser's own settings and extension pages. Public self-service, health and webmail are an open decision. Test builds block them until it is made.
 
 **Stop:** refuses new calls, cancels running ones and detaches from every tab. It works without the agent's cooperation and stays on until the user lifts it.
 
@@ -122,6 +124,7 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 - [ ] React, AngularJS and current Angular register every fill
 - [ ] Cross-origin frames and shadow DOM can be read and filled
 - [ ] A 60 s call completes
+- [ ] On a fixed set of at least 60 buttons in Danish and English, every final action asks. The share of harmless ones that also ask is reported
 - [ ] Every countermeasure in the threat table has a test that fails when the rule is removed
 - [ ] The policy core is model-checked: no order of page events and agent calls gives a blocked site or an unapproved final action
 - [ ] A search of record and logs for test secrets finds nothing
@@ -147,7 +150,7 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 - **Blood is pre-alpha,** and its Windows support is experimental. If the host fails in phase 0, it is written in Rust, and the policy core stays in Blood.
 - **Open source before testing.** Flaws in a security layer become visible while it is new. The README says "not ready for use" until phase 3, and there is a private channel for reports.
 - **Chrome Web Store.** The permissions needed (`debugger`, all sites) may slow or stop the review. Until then the extension is installed by hand.
-- **Too many approvals** make people click yes without reading. We count them and adjust the rules.
+- **Wrongly classified clicks.** Too many approvals make people click yes without reading; too few let a purchase through. Phase 1 measures both on a fixed set of pages.
 
 ## Size
 
@@ -161,9 +164,8 @@ About twelve queued build jobs: one for phase 0, about seven for phase 1 (policy
 
 ## Open decisions
 
-1. **Name.** An extension called BackTab, also about tabs, is already in the Chrome Web Store, and there is one for Firefox.
-2. **Default rights,** as proposed above.
-3. **Block list,** especially webmail.
+1. **Product name.** It must not clash with an existing browser extension. The repository goes public when it is settled.
+2. **Block list:** public self-service, health and webmail.
 
 ## Step 2, for later
 
