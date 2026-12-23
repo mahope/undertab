@@ -1,0 +1,8 @@
+/// Everything that carries the working name of the program.
+namespace host
+
+pub const NAME: str = "blood-browser"
+/// The extension this program accepts, fixed by the `key` in the extension manifest.
+pub const EXTENSION_ORIGIN: str = "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/"
+/// Names a file the host writes its loopback port to.
+pub const PORT_FILE_ENV: str = "BLOOD_BROWSER_PORT_FILE"

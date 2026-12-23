@@ -1,0 +1,8 @@
+.blood/
+.tools/
+node_modules/
+build/
+extension/dist/
+*.exe
+*.obj
+*.o

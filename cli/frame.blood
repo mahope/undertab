@@ -1,0 +1,70 @@
+/// The browser's framing: a 32-bit length in machine byte order, then that many bytes of JSON.
+/// Every platform we build for is little-endian. Clients on loopback use the same framing.
+namespace host
+
+/// Largest message a browser accepts from a host.
+pub const TO_BROWSER_MAX: u64 = 1_048_576
+/// Largest message a browser sends to a host.
+pub const FROM_BROWSER_MAX: u64 = 67_108_864
+
+@derive(Eq, Show)
+pub enum Taken {
+    /// Not enough bytes yet.
+    Partial
+    Frame(Vec<u8>)
+    TooLarge(u64)
+}
+
+/// Removes one whole frame from the front of `buffer`.
+pub fn take_frame(mut buffer: std.bytes.Bytes, max: u64) -> Taken {
+    if buffer.len() < 4 { return .Partial }
+    let head = std.bytes.Reader.new(buffer.view_range(0, 4))
+    let .Some(size) = head.u32_le() else { return .Partial }
+    let n = size.to_u64()
+    if n > max { return .TooLarge(n) }
+    if buffer.len() < 4 + n { return .Partial }
+    let body: Vec<u8> = buffer.view_range(4, 4 + n).to_vec()
+    buffer.consume(4 + n)
+    .Frame(body)
+}
+
+pub fn push_frame(mut out: std.bytes.Bytes, body: [u8]) {
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body)
+}
+
+/// Whether `body` is exactly one JSON value in valid UTF-8. Client text is placed inside our own
+/// envelope, so anything looser would let a client write the envelope itself.
+pub fn is_json(body: [u8]) -> bool {
+    if !body.is_valid_utf8() { return false }
+    try {
+        let c = std.json.Cursor.new(body)
+        c.skip_value()?
+        c.at_end()
+    } catch { std.json.Bad { .. } => false }
+}
+
+pub fn wrap_request(client: u64, body: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(body.len() + 48)
+    out.push_str("{\"client\":")
+    out.push_u64(client)
+    out.push_str(",\"request\":")
+    out.push_bytes(body)
+    out.push_str("}")
+    out
+}
+
+pub struct Reply {
+    pub client: u64
+    pub body: Vec<u8>
+}
+
+/// Reads `{"client":N,"response":...}`.
+pub fn read_reply(body: [u8]) -> Option<Reply> {
+    try {
+        let c = std.json.Cursor.new(body)
+        let client = c.field("client")?.as_u64()?
+        let raw = c.field("response")?.raw()?
+        .Some(Reply { client, body: raw.to_vec() })
+    } catch { std.json.Bad { .. } => .None }
+}

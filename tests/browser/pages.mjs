@@ -1,0 +1,94 @@
+// The test site. Pages report their own state to the server.
+import fs from "node:fs"
+import path from "node:path"
+
+const lib = (file) => fs.readFileSync(path.join(import.meta.dirname, "../node_modules", file), "utf8")
+const reactBundle = () => `(()=>{const m={
+"react":(module,exports,require)=>{${lib("react/cjs/react.production.js")}},
+"react-dom":(module,exports,require)=>{${lib("react-dom/cjs/react-dom.production.js")}},
+"scheduler":(module,exports,require)=>{${lib("scheduler/cjs/scheduler.production.js")}},
+"react-dom/client":(module,exports,require)=>{${lib("react-dom/cjs/react-dom-client.production.js")}}
+};const c={};const req=(n)=>{if(!c[n]){c[n]={exports:{}};m[n](c[n],c[n].exports,req)}return c[n].exports};
+globalThis.process={env:{NODE_ENV:"production"}};globalThis.React=req("react");globalThis.createRoot=req("react-dom/client").createRoot})()`
+
+// Reports can overtake each other on the way, so each carries its number.
+const report = `let reports=0;const report=(where,data)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true}));`
+const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><title>${title}</title><body>${body}<script>const PORT=${port};${report}${script}</script>`
+
+const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
+f.addEventListener("input",()=>report("user",{value:f.value}));
+for(const n of ["blur","focus"])addEventListener(n,()=>report("user",{event:n}));
+f.addEventListener("blur",()=>report("user",{event:"field blur"}));
+document.addEventListener("visibilitychange",()=>report("user",{event:document.visibilityState}));
+setInterval(()=>report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}),100);
+f.focus();report("user",{event:"loaded"})`)
+
+const FIELDS = 25
+const form = (name, port) => `<!doctype html><meta charset=utf-8><title>${name}</title><div id=root></div><script src=/react.js></script><script>const PORT=${port};${report}
+const h=React.createElement;
+function Form(){const[v,set]=React.useState(Array(${FIELDS}).fill(""));
+React.useEffect(()=>{report("form",{name:${JSON.stringify(name)},values:v})},[v]);
+return h("form",null,v.map((x,i)=>h("input",{key:i,id:"f"+i,value:x,onChange:e=>{const t=e.target.value;set(o=>o.map((y,j)=>j===i?t:y))}})))}
+createRoot(root).render(h(Form))</script>`
+
+/** Each case has one element and calls `hit()` only when the page got what a user's click gives. */
+export const CASES = {
+  "plain button": ["<button id=t>Go</button>", "t.addEventListener('click',hit)"],
+  "link, same tab": ["<a id=t href='/arrived?id=ID'>Go</a>", ""],
+  "link, target=_blank": ["<a id=t target=_blank href='/arrived?id=ID'>Go</a>", ""],
+  "download link": ["<a id=t download=x.txt href='/arrived?id=ID'>Go</a>", ""],
+  "React onClick": ["<div id=root></div>", "createRoot(root).render(React.createElement('button',{id:'t',onClick:hit},'Go'))"],
+  "React checkbox": ["<div id=root></div>", "function C(){const[on,set]=React.useState(false);React.useEffect(()=>{if(on)hit()},[on]);return React.createElement('input',{id:'t',type:'checkbox',checked:on,onChange:e=>set(e.target.checked)})}createRoot(root).render(React.createElement(C))"],
+  "checkbox": ["<input id=t type=checkbox>", "t.onchange=()=>t.checked&&hit()"],
+  "radio button": ["<input name=r type=radio checked><input id=t name=r type=radio>", "t.onchange=()=>t.checked&&hit()"],
+  "label of a checkbox": ["<input id=c type=checkbox><label id=t for=c>Agree</label>", "c.onchange=()=>c.checked&&hit()"],
+  "submit button": ["<form id=o><input name=a value=1 required><button id=t>Send</button></form>", "o.onsubmit=e=>{e.preventDefault();hit()}"],
+  "details": ["<details id=d><summary id=t>More</summary>text</details>", "d.ontoggle=()=>d.open&&hit()"],
+  "menu on pointerdown": ["<button id=t>Menu</button>", "t.addEventListener('pointerdown',hit)"],
+  "menu on mousedown": ["<button id=t>Menu</button>", "t.addEventListener('mousedown',hit)"],
+  "menu on mouseenter": ["<div id=t>Menu</div>", "t.addEventListener('mouseenter',hit)"],
+  "menu on CSS :hover": ["<style>#m{display:none}#t:hover+#m{display:block}</style><div id=t>Menu</div><div id=m>item</div>", "setInterval(()=>m.offsetHeight&&hit(),50)"],
+  "focus on click (editor)": ["<div id=t contenteditable>text</div>", "t.addEventListener('focus',hit)"],
+  "position on canvas": ["<canvas id=t width=200 height=100 style='background:#ddd'></canvas>", "t.onclick=e=>{const b=t.getBoundingClientRect();if(Math.abs(e.clientX-b.x-100)<3)hit()}"],
+  "slider": ["<input id=t type=range min=0 max=100 value=0>", "t.oninput=()=>t.value>30&&hit()"],
+  "button below the fold": ["<div style='height:4000px'></div><button id=t>Go</button><div style='height:4000px'></div>", "t.onclick=hit"],
+  "open shadow DOM": ["<div id=h></div>", "h.attachShadow({mode:'open'}).innerHTML='<button id=t>Go</button>';h.shadowRoot.querySelector('#t').onclick=hit"],
+  "closed shadow DOM": ["<div id=h></div>", "const s=h.attachShadow({mode:'closed'});s.innerHTML='<button id=t>Go</button>';s.querySelector('#t').onclick=hit"],
+  "iframe from another site": ["<p>outer</p><iframe id=frame width=400 height=200 src='http://127.0.0.1:PORT/inner?id=ID'></iframe>", ""],
+  "isTrusted check": ["<button id=t>Go</button>", "t.onclick=e=>e.isTrusted&&hit()"],
+  "needs user activation": ["<button id=t>Go</button>", "t.onclick=()=>navigator.userActivation.isActive&&hit()"],
+  "window.open": ["<button id=t>Go</button>", "t.onclick=()=>window.open('/arrived?id=ID')"],
+  "copy to clipboard": ["<button id=t>Copy</button>", "t.onclick=()=>navigator.clipboard.writeText('x').then(hit,()=>{})"],
+  "file chooser": ["<input id=t type=file>", ""],
+  "native select, choose option": ["<select id=t><option>a<option>b</select>", "t.onchange=()=>t.value==='b'&&hit()"],
+}
+
+const clickCase = (url, port) => {
+  const [html, script] = CASES[url.searchParams.get("name")], id = url.searchParams.get("id")
+  const fill = (s) => s.replaceAll("ID", id).replaceAll("PORT", String(port))
+  return `<!doctype html><meta charset=utf-8><title>AGENT</title>${html.includes("id=root") ? "<script src=/react.js></script>" : ""}<body>${fill(html)}<script>const PORT=${port};${report}let sent=0;const hit=()=>{if(!sent++)report("hit",{id:${JSON.stringify(id)}})};${script.replaceAll("ID", id)}</script>`
+}
+
+/** A page or frame that reports `<name>:<event>` for every element an agent might reach. */
+const part = (url, port) => {
+  const name = url.searchParams.get("name"), frames = url.searchParams.getAll("frame"), srcdoc = url.searchParams.get("srcdoc")
+  const own = (n) => `<button id=t onclick="report('hit',{id:'${n}:click'})">Go</button><input id=i oninput="report('hit',{id:'${n}:'+this.value})">`
+  const fields = `<textarea id=area></textarea><select id=pick><option>a<option>b</select><input id=check type=checkbox><div id=edit contenteditable>old</div><a id=top target=_top href="/arrived?id=${name}:top">Go</a>`
+  const inner = srcdoc && doc("srcdoc", port, own(srcdoc), "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+  return doc(name, port, (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
+    + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
+}
+
+export function pages(url, port) {
+  switch (url.pathname) {
+    case "/part": return { body: part(url, port) }
+    case "/user": return { body: user(port) }
+    case "/form": return { body: form(url.searchParams.get("name"), port) }
+    case "/click": return { body: clickCase(url, port) }
+    case "/inner": return { body: doc("inner", port, "<button id=t>Go</button>", `t.onclick=()=>report("hit",{id:${JSON.stringify(url.searchParams.get("id"))}})`) }
+    case "/arrived": return { body: "<!doctype html><title>arrived</title>arrived", headers: {} }
+    case "/react.js": return { type: "text/javascript", body: reactBundle() }
+    case "/blank": return { body: "<!doctype html><title>blank</title>" }
+  }
+}
+export { FIELDS }
