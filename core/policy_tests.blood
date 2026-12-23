@@ -16,10 +16,10 @@ priv fn button(text: str) -> Target {
 }
 
 priv fn deed(action: Action) -> Deed {
-    Deed { agent: "a", action: action.clone(), tab: 1, document: "d", touches: ["https://shop.example/"], target: .None, page: "", detail: "" }
+    Deed { agent: "a", action, tab: 1, document: "d", touches: ["https://shop.example/"], target: .None, page: "", detail: "" }
 }
 
-priv fn decide(s: State, d: Deed) -> Decision { call(s.clone(), Call { deed: d.clone(), now: 0, ask: .None }).decision.clone() }
+priv fn decide(s: State, d: Deed) -> Decision { call(s.clone(), Call { deed: d.clone(), now: 0, ask: .None }).decision }
 
 priv fn told(s: State, e: Change, now: u64) -> State { change(s.clone(), Event { change: e.clone(), now }).state.clone() }
 

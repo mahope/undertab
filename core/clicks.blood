@@ -2,7 +2,7 @@
 /// report anything, so this catches mistakes and fooled agents, not a page that lies about itself.
 namespace policy
 
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Kind {
     Button
     /// Submits a form.
@@ -49,7 +49,7 @@ pub struct Target {
 }
 
 /// Why an action needs the user.
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Why {
     /// `submit`, `upload` and `download` always ask.
     AlwaysAsks

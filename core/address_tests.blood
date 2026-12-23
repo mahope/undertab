@@ -64,13 +64,13 @@ test "a damaged list blocks, and a damaged list of allowed sites allows nothing"
 
 priv fn some(mut t: std.Tape, from: str, most: u64) -> str {
     let out = ""
-    for _ in 0..t.pick(most + 1) { let i = t.pick(from.len()); out.push_byte(from.byte(i)) }
+    for _ in 0..t.pick(most + 1) { let i = t.pick(from.len()); out.push(from[i..i + 1]) }
     out
 }
 
 priv fn any_case(mut t: std.Tape, text: str) -> str {
     let out = ""
-    for i in 0..text.len() { out.push_byte(if t.pick(2) == 0 { text.byte(i) } else { std.text.ascii_upper(text.byte(i)) }) }
+    for i in 0..text.len() { out.push(if t.pick(2) == 0 { text[i..i + 1].clone() } else { std.text.ascii_upper_str(text[i..i + 1].clone()) }) }
     out
 }
 

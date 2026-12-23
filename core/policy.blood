@@ -8,7 +8,7 @@ pub const USE_MS: u64 = 30_000
 /// Questions one agent may have open, so a fooled agent cannot bury the user in them.
 pub const MAX_ASKS: u64 = 5
 
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Action {
     Open
     List
@@ -28,7 +28,7 @@ pub enum Action {
 }
 
 /// Not an `Option`: a missing limit must never read as no limit.
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Until {
     Forever
     Time { ms: u64 }
@@ -40,7 +40,7 @@ pub enum Scope {
     Only { sites: Vec<str> }
 }
 
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Level {
     ReadOnly
     ReadWrite
@@ -113,7 +113,7 @@ pub struct State {
     pub next_ask: u64
 }
 
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Refusal {
     Stopped
     UnknownAgent
@@ -133,7 +133,7 @@ pub enum Refusal {
     ApprovalVoid
 }
 
-@derive(Eq, Hash, Show, std.Json)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Decision {
     Allow
     Ask { id: u64, why: Why }
@@ -306,7 +306,7 @@ pub fn call(move s: State, c: Call) -> Answer {
     if open >= MAX_ASKS { return Answer { state: s, decision: .Deny(.TooManyAsks) } }
     let id = s.next_ask
     s.next_ask += 1
-    s.asks.push(Ask { id, deed: c.deed.clone(), why: why.clone(), asked: c.now, approved: .None })
+    s.asks.push(Ask { id, deed: c.deed.clone(), why, asked: c.now, approved: .None })
     Answer { state: s, decision: .Ask { id, why } }
 }
 

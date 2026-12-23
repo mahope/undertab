@@ -2,9 +2,11 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** Phase 0 is done: a spike that tested the design on empty profiles. The rules that will protect your accounts are not built yet, so do not install this in your own browser.
+**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so is the policy core that holds the rules. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, and agents have no keys. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
+- [docs/protocol.md](docs/protocol.md): how the parts talk to each other
+- [docs/research/policy-core.md](docs/research/policy-core.md): the rules, and the evidence for them
 - [docs/research/upstream-browse.md](docs/research/upstream-browse.md): what OpenCode Browse already does
 - [docs/research/measurements.md](docs/research/measurements.md): what we measured
 - [docs/research/phase-0.md](docs/research/phase-0.md): what the spike showed, and what it changes
@@ -15,18 +17,18 @@ A layer that lets AI agents work in background tabs of the browser you already u
 
 | Folder | What |
 |---|---|
-| `core/` | The policy core: a pure function in Blood |
+| `core/` | The policy core: a pure function in Blood, its model check, and the list of blocked sites |
 | `wasm/` | The core as a WebAssembly module for the extension |
 | `cli/` | The program the browser starts as its native messaging host |
 | `extension/` | The extension (Manifest V3, TypeScript) |
-| `tests/` | Host and policy tests; `tests/browser/` needs real browsers |
+| `tests/` | Host, policy and key tests, the button collection, and `mutants.mjs`, which removes one rule at a time; `tests/browser/` needs real browsers |
 
 ## Build and test
 
 Needs Linux on x86-64, Node 22 or newer, and Clang and LLD 19 (`clang-19`, `lld-19`). The Blood compiler is downloaded at a pinned version and checked.
 
 ```sh
-scripts/check.sh                    # check, lint, build and every test that needs no browser
+scripts/check.sh                    # check, lint, build and every test that needs no browser; one to two minutes
 scripts/build-windows-objects.sh    # compile the host for Windows, without linking
 tests/browser/run-all.sh            # the browser measurements and frame tests; disposable machine only
 ```
