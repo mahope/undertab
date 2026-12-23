@@ -1,0 +1,7 @@
+/// The program the browser starts as its native messaging host.
+Package {
+    name: "host"
+    src: "."
+    entry: "host.main"
+    caps: [.Env, .Fs, .Net, .Stdio, .Scheduler]
+}

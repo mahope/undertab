@@ -1,0 +1,45 @@
+namespace host
+
+priv fn buffer_of(body: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    push_frame(mut b, body)
+    b
+}
+
+test "a frame is a little-endian length and the bytes" {
+    let b = buffer_of(b"{}")
+    assert b.view_of() == b"\x02\x00\x00\x00{}"
+}
+
+test "a frame comes out whole however it is split" {
+    let whole = buffer_of("\"æøå 🦊\"")
+    let b = std.bytes.Bytes.new()
+    for i in 0..whole.len() {
+        assert take_frame(mut b, 100) == .Partial
+        b.push_byte(whole.view_of()[i])
+    }
+    b.push_byte(9)
+    let .Frame(body) = take_frame(mut b, 100) else { assert false; return }
+    assert body.view_of() == std.bytes.of_str("\"æøå 🦊\"").view_of()
+    assert b.len() == 1
+}
+
+test "a length above the limit is refused before its bytes arrive" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(101)
+    assert take_frame(mut b, 100) == .TooLarge(101)
+}
+
+test "only one complete JSON value is accepted" {
+    assert is_json(b"1")
+    assert is_json("\"æøå 🦊\"")
+    for bad in ["", "{", "1}", "1,\"client\":2", "nul"] { assert !is_json(bad) }
+    assert !is_json(b"\"\xff\"")
+}
+
+test "a reply names its client and keeps the body as sent" {
+    let .Some(r) = read_reply("{\"client\":7,\"response\":{\"a\": [1, \"ø\"]}}") else { assert false; return }
+    assert r.client == 7
+    assert r.body.view_of() == std.bytes.of_str("{\"a\": [1, \"ø\"]}").view_of()
+    assert read_reply(b"{\"response\":1}") is .None
+}

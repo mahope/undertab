@@ -1,0 +1,43 @@
+namespace policy
+
+const BLOCKED: [u8; 24] = b"bank.example\nvault.test\n"
+
+priv fn ask(action: Action) -> Request {
+    Request { action, owns_tab: true, stopped: false, approved: false }
+}
+
+test "read and write are allowed and a final action asks" {
+    assert decide(ask(.Read), b"shop.test", BLOCKED) == .Allow
+    assert decide(ask(.Write), b"shop.test", BLOCKED) == .Allow
+    assert decide(ask(.Final), b"shop.test", BLOCKED) == .Ask
+    assert decide(Request { approved: true, ..ask(.Final) }, b"shop.test", BLOCKED) == .Allow
+}
+
+test "a blocked site covers its subdomains, any case and a trailing dot" {
+    for host in ["bank.example", "www.bank.example", "WWW.Bank.Example", "bank.example.", "a.b.vault.test"] {
+        assert decide(ask(.Read), host, BLOCKED) == .DenyBlockedSite
+    }
+}
+
+test "look-alike names are not blocked" {
+    for host in ["mybank.example", "bank.example.evil.test", "example", "ank.example"] {
+        assert decide(ask(.Read), host, BLOCKED) == .Allow
+    }
+}
+
+test "approval never lifts a refusal" {
+    let r = Request { approved: true, ..ask(.Final) }
+    assert decide(r, b"bank.example", BLOCKED) == .DenyBlockedSite
+    assert decide(Request { stopped: true, ..r }, b"shop.test", BLOCKED) == .DenyStopped
+    assert decide(Request { owns_tab: false, ..r }, b"shop.test", BLOCKED) == .DenyForeignTab
+}
+
+test "a host that is not a plain ASCII name is refused" {
+    for host in ["", ".", "a b.test", "user@bank.example", "bank.example/x", "bänk.example"] {
+        assert decide(ask(.Read), host, BLOCKED) == .DenyMalformed
+    }
+}
+
+test "empty entries in the block list block nothing" {
+    assert !is_blocked(b"shop.test", b"\n\n.\n")
+}

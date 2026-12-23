@@ -1,0 +1,81 @@
+/// The policy core: a pure function from a request and the current state to a decision.
+/// Phase 0 holds just enough rules to prove the core runs inside the extension.
+namespace policy
+
+@derive(Eq, Show, Copy)
+pub enum Action {
+    Read
+    Write
+    Final
+}
+
+@derive(Eq, Show, Copy)
+pub enum Decision {
+    Allow
+    Ask
+    DenyStopped
+    DenyForeignTab
+    DenyBlockedSite
+    DenyMalformed
+}
+
+@derive(Eq, Show, Copy)
+pub struct Request {
+    pub action: Action
+    pub owns_tab: bool
+    pub stopped: bool
+    pub approved: bool
+}
+
+/// ASCII letter to lower case; every other byte unchanged.
+priv fn lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+/// `host` without the one trailing dot a fully qualified name may carry.
+priv fn host_len(host: [u8]) -> u64 {
+    let n = host.len()
+    if n > 0 && host[n - 1] == '.' { n - 1 } else { n }
+}
+
+/// Whether `host` is `site` or a subdomain of it. Compares whole labels, ignoring ASCII case.
+pub fn host_matches(host: [u8], site: [u8]) -> bool {
+    let h = host_len(host)
+    let s = host_len(site)
+    if s == 0 || h < s { return false }
+    let shift = h - s
+    for i in 0..s {
+        if lower(host[shift + i]) != lower(site[i]) { return false }
+    }
+    shift == 0 || host[shift - 1] == '.'
+}
+
+/// Whether any newline-separated entry of `blocked` covers `host`.
+pub fn is_blocked(host: [u8], blocked: [u8]) -> bool {
+    let at: u64 = 0
+    while at < blocked.len() {
+        let end = blocked.find_byte(at, blocked.len(), '\n')
+        if host_matches(host, blocked[at..end]) { return true }
+        at = end + 1
+    }
+    false
+}
+
+/// Host names reach us in their ASCII form, so anything else is refused rather than guessed at.
+priv fn well_formed(host: [u8]) -> bool {
+    if host_len(host) == 0 { return false }
+    for c in host {
+        if c <= 32 || c >= 127 || c == '/' || c == '@' { return false }
+    }
+    true
+}
+
+/// Refusals come first, so an approval can never lift one.
+pub fn decide(r: Request, host: [u8], blocked: [u8]) -> Decision {
+    if r.stopped { return .DenyStopped }
+    if !r.owns_tab { return .DenyForeignTab }
+    if !well_formed(host) { return .DenyMalformed }
+    if is_blocked(host, blocked) { return .DenyBlockedSite }
+    if r.action is .Final && !r.approved { return .Ask }
+    .Allow
+}

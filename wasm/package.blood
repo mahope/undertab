@@ -1,0 +1,8 @@
+/// The policy core as a WebAssembly module with no imports.
+Package {
+    name: "policy_wasm"
+    src: "."
+    deps: [Dep { name: "policy" }]
+    caps: []
+    ffi: Ffi { symbols: ["policy_decide"] }
+}

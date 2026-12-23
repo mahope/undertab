@@ -1,0 +1,6 @@
+/// Rules only. No capabilities: a decision depends on nothing but its arguments.
+Package {
+    name: "policy"
+    src: "."
+    caps: []
+}
