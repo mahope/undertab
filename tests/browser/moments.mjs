@@ -23,6 +23,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     for (const wait of [between, 0]) { await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y); await sleep(wait) }
     await sleep(500)
     ends.push(await stopped())
+    if (!ends.at(-1)) continue
     await panel.until(resume); await panel.press("Let agents go on")
     await until(async () => !(await stopped()), "agents to be let go")
   }
@@ -32,9 +33,9 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const enter = async () => { for (const type of ["keyDown", "keyUp"]) await panel.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) }) }
   await enter(); await until(stopped, "the stop"); await enter(); await sleep(400)
   const still = await stopped()
-  await panel.until(resume)
+  if (still) await panel.until(resume)
   same("so are two on Enter, and the keyboard is still at the button afterwards", [still, await panel.run("return document.activeElement===document.querySelector('header button')")], [true, true])
-  await enter()
+  if (still) await enter()
   await until(async () => !(await stopped()), "agents to be let go with the keyboard")
 
   // A name that begins like a site the user knows. Its end says whose it is.

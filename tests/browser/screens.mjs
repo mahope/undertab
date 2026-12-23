@@ -184,11 +184,6 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await panel.until(`document.querySelector('.asks')?.innerText.includes('cannot be undone')&&${armed}`)
   await look(panel, "panel-question-in-a-dialog", 400)
   await us.tell("answer", { ask: next.ask, yes: false }); await second
-  // A name that begins like a site the user knows, and is too long for one line.
-  const far = (await shopper.must({ do: "open", url: url("accounts.shop.test.login-session.attacker-site.test", "/shop?quiet") })).tab, third = shopper.ask({ do: "click", tab: far, selector: "#buy" }), last = await question(us, "shopping-helper", next.ask)
-  await panel.until(`document.querySelector('.ear')?.innerText.includes('attacker-site.test')&&${armed}`)
-  await look(panel, "panel-question-long-site", 400, false)
-  await us.tell("answer", { ask: last.ask, yes: false }); await third
   const waiting = planner.ask({ do: "handoff", tab: trip, message: "The rail site asks for your password. Please log in and press Continue." })
   await panel.until("document.querySelector('figure')&&!document.querySelector('[data-key$=continue]').disabled")
   await look(panel, "panel-handover", 400)
@@ -196,6 +191,11 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await panel.until("document.documentElement.lang==='en'&&document.querySelector('figure')&&!document.querySelector('[data-key$=continue]').disabled")
   await keys(panel, "the small window")
   await panel.press("Continue"); await waiting
+  // A name that begins like a site the user knows, and is too long for one line.
+  const far = (await shopper.must({ do: "open", url: url("accounts.shop.test.login-session.attacker-site.test", "/shop?quiet") })).tab, third = shopper.ask({ do: "click", tab: far, selector: "#buy" }), last = await question(us, "shopping-helper", next.ask)
+  await panel.until(`document.querySelector('.ear')?.innerText.includes('attacker-site.test')&&${armed}`)
+  await look(panel, "panel-question-long-site", 400)
+  await us.tell("answer", { ask: last.ask, yes: false }); await third
   await us.tell("stop")
   await panel.until("document.querySelector('header').innerText.includes('stopped')&&!document.querySelector('header button').disabled")
   await look(panel, "panel-stopped", 400)

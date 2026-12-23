@@ -103,7 +103,7 @@ const M = [
   ["calls with the old key go on after a new one", "windows", [], "windows.js", /own\.renewed\(id\);/, ""],
   ["a closed group stays open", "windows", [], "rules.js", /!this\.change\(\{ SetBlocked: \{ sites: blockedSites\(this\.list, choices\) \} \}\)/, "false"],
   ["the key before the command", "windows", [], "settings-page.js", /(h\("li", \{\}, h\("strong", \{\}, w\.stepRun\)[^]*?), (h\("li", \{\}, h\("strong", \{\}, w\.stepKey\)[^]*?), (?=h\("li", \{\}, h\("strong", \{\}, w\.stepTry\))/, (_, run, key) => `${key}, ${run}, `],
-  ["a site under a closed one told to be open", "windows", [], "windows.js", /shut\.has\(at\)/, "at === site && shut.has(at)"],
+  ["a site under a closed one told to be open", "windows", [], "windows.js", /shut\.has\(at\)/, "at === site && shut.has(at)", "the site above to open"],
   ["final actions not marked", "alone", [], "acts.js", /note\.decision = how;/, ""],
   ["text of the browser's own size", "screens", ["panel"], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
   ["what others wrote looks like ours", "screens", ["panel"], "ui.css", /background: var\(--theirs\);/, ""],
