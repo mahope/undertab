@@ -1,5 +1,6 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
 // node broken.mjs <0 to 5>: a sixth of them each, about a minute and a half, so that they can run side by side.
+// Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -28,13 +29,14 @@ const M = [
   ["place not found again", "press", [], "tabs.js", /let at = await pointOf[^]*?at = now;\s*\}/, "const at = { x: 120, y: 40 };"], // Where it was before.
   ["press not guarded", "press", [], "page-click.js", /guard\.missed = [^\n]*/, "guard.missed = false;"],
   ["end of a long row ignored", "press", [], "page-dom.js", /print: Page\.hash\(text\)/, "print: Page.hash(text.slice(0, 1000))"],
-  ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, "("],
+  ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, ""],
   ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],
   ["frame's own place forgotten", "frames", [], "tabs.js", /while \(!problem && path\.length\)/, "while (false)"],
 ]
-const root = path.resolve(import.meta.dirname, "../.."), part = Number(process.argv[2])
-if (!(part >= 0 && part < 6)) throw new Error("which part? 0 to 5")
-for (const [name, test, args, file, from, to] of M.filter((_, i) => i % 6 === part)) {
+const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
+const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % 6 === part))
+if (!chosen.length) throw new Error("which part? 0 to 5, or words from a name")
+for (const [name, test, args, file, from, to] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)

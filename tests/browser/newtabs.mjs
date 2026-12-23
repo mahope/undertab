@@ -11,10 +11,11 @@ const out = await withLab(kind, {}, async (lab) => {
   for (const name of tabCases) {
     const id = name.replace(/\W+/g, "-"), { tab } = await a.must({ do: "open", url: `${site.url}/tabs?name=${encodeURIComponent(name)}&id=${id}` })
     // Every case starts with the user's tab in front and the caret in its field.
-    for (let i = 0; !site.user.focused; i++) {
-      if (i === 5) throw new Error("the user's field does not get focus")
+    for (let i = 0; !site.user.focused && i < 5; i++) {
       await a.must({ do: "show", tab: userTab }); lab.x("mousemove", ...lab.field, "click", "1"); await sleep(300)
     }
+    // Something an earlier case opened is in the way, and the cases after it would say nothing.
+    if (!site.user.focused) { cases[name] = { pass: false, error: "the user's field does not get focus" }; break }
     await sleep(150)
     const seen = site.user.times.length
     const r = await a.ask({ do: method, tab, selector: "#t" })

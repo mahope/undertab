@@ -6,7 +6,7 @@ Measured 2026-12-23 in Vivaldi 8.3.4191.64 and Chrome for Testing 159.0.8154.112
 |---|---|
 | Do React, Vue, AngularJS and Angular register every fill? | **Yes**, all 44 cases in each browser |
 | Can rich text editors be filled in the background without the debugger? | **Yes**: ProseMirror, Lexical, Quill and a plain `contenteditable`. An editor that refuses is reported as refusing |
-| Can a page lie about its buttons? | **Not in the ways we tried**, 14 checks on one page |
+| Can a page lie about its buttons? | **Not in the ways we tried**, 23 checks on one page |
 | Can a click in the page put another tab in front? | **No**, in none of ten cases |
 | Can a debugger click? | **Yes, for a moment.** In Chrome only if the page opens the tab later. In Vivaldi often, and it takes the user's focus every time |
 | What does `read` cost? | About 0.1 s for 20,000 characters, and up to 0.7 s the first time on a page with 57,000 elements |
@@ -23,9 +23,16 @@ Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
 [k3m9xa-10] button "Read more" (also "Pay now")
 ```
 
-**References.** The first part names the document and is random, so a reference from an earlier page cannot match. Before each use the element is compared with what it was when it was read: its labels, type, target, and the text of its row or card. If one of them differs, the answer is "the page has changed since this reference was read; read it again". The row matters because lists reuse their elements as they scroll: the same "Delete" button belongs to another invoice a moment later. The price is that a row holding a running clock needs a new `read` before each click.
+**References.** The first part names the document and is random, so a reference from an earlier page cannot match. Before each use the element is compared with what it was when it was read: its labels, type, target, and the text of its row or card. The whole text of the row counts, however long it is. If one of them differs, the answer is "the page has changed since this reference was read; read it again". The row matters because lists reuse their elements as they scroll: the same "Delete" button belongs to another invoice a moment later. The price is that a row holding a running clock needs a new `read` before each click.
 
-**Left out:** text that is not displayed, is transparent, has no size, is clipped to a pixel or lies outside the page. A page can use such text to speak to an agent behind the user's back. Text in the background's own colour is not detected. Blocked frames are counted and never read.
+**Left out:** text a user cannot see. A page can use such text to speak to an agent behind the user's back. These ways to hide are recognised:
+
+- not displayed, `visibility`, a font size of 0, or opacity under 0.05
+- a box without width or height that cuts off its content, such as a closed menu, wherever it is placed. What is placed by something outside the box still shows, and so does a checkbox whose label lies outside it
+- scaled to nothing, or a `clip-path` with `inset` of half or more, or a circle or ellipse of 0
+- the old `clip` to a pixel, or lying above or to the left of the page
+
+These are not: text in the background's own colour, text behind another element, other shapes of `clip-path`, masks and filters, and boxes a few pixels high. Blocked frames are counted and never read.
 
 **Never shown:** the value of password fields, also after "show password" if the field was read as a password before; card number, security code and one-time code fields, found by their autofill type, by Danish and English names, by a value that is a valid card number, or by being one of several single-digit boxes. A secret the page writes as plain text is shown.
 
@@ -38,7 +45,7 @@ Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
 | 57,000 elements, first part | 19,973 | 727 / 107 ms | 346 / 100 ms |
 | 57,000 elements, all of it | 596,624 | 2.7 / 2.7 s | 3.6 / 3.6 s |
 
-Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button.
+Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button. The review's changes made `read` 10 to 20 % slower than in the table, measured side by side in Chrome: 55 against 47 ms for the first part of 300 rows, and 2.0 against 1.8 s for all of the large page.
 
 ## Filling
 
@@ -54,7 +61,9 @@ Four agents with 25 React fields each: 0 of 100 wrong in both browsers. The cont
 
 ## Clicking
 
-A click is refused if the element is covered (the answer says by what), disabled, a download link, a file field or a `select`. Otherwise it is sent, and the answer lists what was seen to change: content, address, a value, focus, or that the page went away. An empty list means that nothing was seen within a second, not that nothing happened. A page that changes by itself also gives a change.
+A click is refused if the element is covered (the answer says by what). Something clickable inside it covers it too, unless it has the same name and the browser does the same with a click on it. A click is also refused if the element is disabled, a download link, a file field or a `select`. Otherwise it is sent, and the answer lists what was seen to change: content, address, a value, focus, or that the page went away. An empty list means that nothing was seen within a second, not that nothing happened. A page that changes by itself also gives a change.
+
+**Debugger clicks go to a point, and the page can move things.** It can notice the debugger, the drawing and the pointer. So the place is found again with the pointer already on it, up to three times, and an element that does not hold still is refused. A page can still be faster than that. The page scripts therefore stop a press that lands on anything else, before the page's elements hear of it. In 15 tries with two buttons that changed places 4 to 60 ms after the pointer came, two presses were stopped this way, and the wrong button was never pressed. The guard covers the frame the element is in, not a frame that is moved over it at the last moment.
 
 The share of the 28 elements from phase 0 is **19 in both browsers** for a click in the page. The editor that reacts to focus now works; the download link is now refused on purpose. Debugger clicks: 25 in both.
 
@@ -69,7 +78,7 @@ The share of the 28 elements from phase 0 is **19 in both browsers** for a click
 | `kind`, `type` | Such as `button` and `submit` |
 | `labels` | Every text on it: label, visible text, `value`, `title`, image names, text drawn by a style |
 | `unnamedImage` | It shows an image that nothing describes, so the labels may not be the whole truth |
-| `target`, `newTab`, `download` | Where it leads, for links and submit buttons |
+| `target`, `newTab`, `download` | Where it leads, for links and submit buttons, also when they lie around what is clicked |
 | `form` | Whether it submits, the method, whether anything has changed or is filled in, whether it is a search form or holds a secret |
 | `looseChanges` | A field outside every form was changed. Many pages send without a form |
 | `row` | The row or card it is in, for the approval window |
@@ -81,6 +90,8 @@ The share of the 28 elements from phase 0 is **19 in both browsers** for a click
 A click that carries a `token` is refused if anything behind it has changed since. The labels, type and target are compared again between the press and the click itself, because a page can change its button when it is pressed.
 
 **Pages that lie.** The scripts run in the extension's isolated world, so replaced functions do not reach them. Elements are shared, though: `<input name=action>` hides the form's real address from any script that asks for `form.action`, and `<img name=querySelectorAll>` does the same to the document. The scripts therefore take every such property from the browser's own prototypes. The test page does both, and more.
+
+**Buttons in buttons.** A click rises, so a page needs no tricks with functions to hide where it leads: `<a href="…"><span role=button>Read</span></a>` is a button that follows a link. The scripts follow the click outwards, through labels and slots, also in closed shadow roots, to the link or submit button that takes it. They report its address, form and names together with the element's own. Tried out in Chrome: a link around a plain button or a text field is followed, one around a checkbox, a `summary` or a reset button is not, and a submit button wins over a link around it. `deed.target.kind` is then `Link` or `Submit`, since the core judges the address of links only.
 
 **What this cannot tell:** what the page's code does with a click. A "Read more" button can delete an account. Nor can a frame tell that the page around it has covered it, when clicked in the page.
 
@@ -99,7 +110,7 @@ Ten ways to open a tab, with the user typing.
 | Hold Ctrl during the click, and put back what still comes in front | **Nine of ten cases not noticed.** A tab opened a second later: away 41 to 59 ms | Links open behind. Others: away 26 to 248 ms |
 | Refuse | Nothing happens to the user | Nothing happens to the user |
 
-The third way is built. The page can see that Ctrl is held, so it is used for buttons and for what opens a new tab, not for plain links or lists. The user's tab ended in front in every case. A tab that opens this way belongs to the agent that clicked.
+The third way is built. The page can see that Ctrl is held, so it is used for buttons and for what opens a new tab, not for plain links or lists. The user's tab ended in front in every case in Chrome. In Vivaldi it stayed behind in 3 of 180 cases on a busy machine, once before and twice after the changes from the review: twice for a page that opens a window of its own, once for a link the page clicked itself. The cause is not known. A tab that opens this way belongs to the agent that clicked.
 
 In Vivaldi every debugger click takes the keyboard focus from the user's page, with or without a new tab, and it stays away until the user clicks. Activating the user's tab and window again did not bring it back.
 
@@ -113,7 +124,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 ## Do the tests notice?
 
-`tests/browser/broken.mjs` breaks 16 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+`tests/browser/broken.mjs` breaks 24 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
 
 ## Proposed changes to the spec
 

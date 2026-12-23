@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every browser test and measurement, about seven minutes. Run it in tests/browser/sandbox/run.sh or on
+# Every browser test and measurement, about eight minutes. Run it in tests/browser/sandbox/run.sh or on
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
 # Names: messaging frames typing clicks outline fill press hostile newtabs. Without any, all of them.

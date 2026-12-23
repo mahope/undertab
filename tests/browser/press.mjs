@@ -84,7 +84,7 @@ const out = await withLab(kind, {}, async (lab) => {
     await check("debugger_click: a form that changed after it was allowed", tab, { do: "debugger_click", selector: "#pay", token: pay.token }, "the element or its form has changed since the click was allowed", [])
     await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "a download link is not clicked; use download", [])
     await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'the element is covered by div "Cookies"', [])
-    same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changed.includes("content"), true)
+    same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changed?.includes("content"), true)
     let moving = await open("/swap?on=start")
     /** Luck decides whether the good one can be pressed at all, but never the other one. */
     const race = async (on) => {

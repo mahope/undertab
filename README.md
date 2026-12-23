@@ -35,7 +35,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press newtabs`. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs`. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
 
