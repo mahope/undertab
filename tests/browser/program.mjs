@@ -48,7 +48,7 @@ export function asProgram(lab, agent) {
         const m = await ask("tools/call", { name, arguments: args })
         if (!m.result) throw new Error(`${name}: ${JSON.stringify(m.error)}`)
         const text = m.result.content.map((c) => c.text ?? "").join("\n"), error = m.result.isError ? /^error: (\w+)/m.exec(text)?.[1] ?? "unknown" : undefined
-        return { text, ...(error && { error }) }
+        return { text, content: m.result.content, ...(error && { error }) }
       }
       return { tool, stop: () => child.stdin.end() }
     },

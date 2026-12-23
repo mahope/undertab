@@ -3,14 +3,14 @@
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
 # Names: messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain
-#   alone windows screens picture upload download script attack secrets. Without any, all of them.
+#   alone windows screens picture upload download script through attack secrets. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
 # Each script takes about a minute at most.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens picture upload download script attack secrets} "
+names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens picture upload download script through attack secrets} "
 [ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -f build/policy.wasm ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
@@ -32,7 +32,7 @@ browser() {
   want chain && { one "$kind-chain-seen" chain "$kind" seen mcp || failed=1; one "$kind-chain-held-out" chain "$kind" held-out cli || failed=1; }
   want download && for m in get refuse led asks; do one "$kind-download-$m" download "$kind" "$m" || failed=1; done
   want attack && { one "$kind-attack-host" attack-host "$kind" || failed=1; one "$kind-attack-agents" attack-agents "$kind" || failed=1; for m in words reach; do one "$kind-attack-page-$m" attack-page "$kind" "$m" || failed=1; done; }
-  for n in frames outline fill press hostile open calls price ask handoff alone windows screens picture upload script secrets; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
+  for n in frames outline fill press hostile open calls price ask handoff alone windows screens picture upload script through secrets; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed
 }
 browser chrome & a=$!
