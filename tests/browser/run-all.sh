@@ -4,7 +4,8 @@
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
 # Names: messaging frames typing clicks outline fill press hostile newtabs calls nested price. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
-# by side, never two of one kind. Each script takes about a minute at most.
+# by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
+# Each script takes about a minute at most.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
