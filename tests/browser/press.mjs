@@ -54,8 +54,9 @@ const out = await withLab(kind, {}, async (lab) => {
 
   const form = await a.must({ do: "inspect", tab, selector: "#pay" })
   same("an untouched form", [form.form.changed, form.form.filled, form.form.submits], [false, true, true])
+  // The clicks above have changed fields outside the form.
   same("what the policy core is told about a button", (({ element, ...rest }) => [/^[a-z0-9]{6}\/\d+$/.test(element), rest])(form.deed.target), [true, {
-    kind: "Submit", text: "Pay", name: "", href: "", download: false, context: "", form: { Form: { method: "get", address: `${site.url}/press/two`, changed: false, search: false, password: false } } }])
+    kind: "Submit", text: "Pay", name: "", href: "", download: false, context: "", form: { Form: { method: "get", address: `${site.url}/press/two`, changed: false, search: false, password: false } }, unnamed_image: false, loose_changes: true }])
   const yes = (await a.must({ do: "inspect", tab, selector: "#yes" })).deed.target
   same("what it is told about a button in a dialog", [yes.kind, yes.text, yes.name, yes.context, yes.form], ["Button", "Yes", "Confirm", "This cancels your order. Yes", "NoForm"])
   same("two looks at the same form give the same digest", (await a.must({ do: "inspect", tab, selector: "#pay" })).deed.page, form.deed.page)

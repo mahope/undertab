@@ -110,7 +110,7 @@ priv fn deed_of(s: Seen) -> Deed {
     let target: Option<Target> = if clicks {
         .Some(Target {
             kind: .Button, element: if s.what is .First { "e1" } else { "e2" }, text: if s.page.final { "Slet" } else { "Vis" }
-            name: "", href: "", download: false, context: "", form: .NoForm
+            name: "", href: "", download: false, context: "", form: .NoForm, unnamed_image: false, loose_changes: false
         })
     } else { .None }
     Deed {

@@ -1,7 +1,7 @@
 namespace policy
 
 priv fn plain(text: str) -> Target {
-    Target { kind: .Button, element: "e", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm }
+    Target { kind: .Button, element: "e", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm, unnamed_image: false, loose_changes: false }
 }
 
 priv fn form_to(address: str, changed: bool) -> Form { .Form { method: "post", address: address.clone(), changed, search: false, password: false } }
@@ -197,4 +197,24 @@ test "a cookie dialog is known by what it may say" {
     ] {
         for text in ["Accept all", "Accepter alle", "No thanks", "Nej tak"] { expect(click_asks(Target { context: context.clone(), ..plain(text) }) is .None, "$text / $context") }
     }
+}
+
+test "a picture without a name asks, whatever the words are" {
+    let link = Target { kind: .Link, href: "https://shop.example/a", ..plain("Vis") }
+    for t in [plain("Vis"), link, Target { kind: .Toggle, ..plain("Vis") }, Target { kind: .Tab, ..plain("Vis") }] {
+        assert click_asks(t) is .None
+        assert click_asks(Target { unnamed_image: true, ..t.clone() }) == .Some(.UnnamedImage)
+    }
+    // A text field only gets the caret.
+    assert click_asks(Target { kind: .Field, unnamed_image: true, ..plain("") }) is .None
+    // The words give the better reason.
+    assert click_asks(Target { unnamed_image: true, ..plain("Slet") }) == .Some(.FinalWord)
+}
+
+test "a changed field outside every form asks" {
+    for t in [plain("Vis"), plain("Luk"), Target { kind: .Link, href: "https://shop.example/a", ..plain("Vis") }] {
+        assert click_asks(t) is .None
+        assert click_asks(Target { loose_changes: true, ..t.clone() }) == .Some(.LooseChanges)
+    }
+    assert click_asks(Target { kind: .Field, loose_changes: true, ..plain("") }) is .None
 }

@@ -12,7 +12,7 @@ priv fn ready() -> State {
 }
 
 priv fn button(text: str) -> Target {
-    Target { kind: .Button, element: "e1", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm }
+    Target { kind: .Button, element: "e1", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm, unnamed_image: false, loose_changes: false }
 }
 
 priv fn deed(action: Action) -> Deed {

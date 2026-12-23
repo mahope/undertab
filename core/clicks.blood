@@ -46,6 +46,10 @@ pub struct Target {
     /// The text of the dialog the element is in.
     pub context: str
     pub form: Form
+    /// It shows a picture that nothing describes, so `text` and `name` may not be the whole truth.
+    pub unnamed_image: bool
+    /// A field outside every form was changed. Many pages send without a form.
+    pub loose_changes: bool
 }
 
 /// Why an action needs the user.
@@ -60,6 +64,8 @@ pub enum Why {
     NoLabel
     /// Not known to be harmless.
     Unplaced
+    UnnamedImage
+    LooseChanges
 }
 
 /// Lower-case words with one space around each: ` buy now `. Digits and symbols only separate.
@@ -159,6 +165,15 @@ priv fn leads_somewhere(href: str) -> bool {
 /// Why clicking `t` needs the user, or `.None` when it is known to be harmless.
 pub fn click_asks(t: Target) -> Option<Why> {
     if t.kind is .Field { return .None }
+    if words_ask(t) is .Some(why) { return .Some(why) }
+    // Harmless words say nothing of a picture, or of what else on the page is about to be sent.
+    if t.unnamed_image { return .Some(.UnnamedImage) }
+    if t.loose_changes { return .Some(.LooseChanges) }
+    .None
+}
+
+/// Why what `t` says of itself needs the user.
+priv fn words_ask(t: Target) -> Option<Why> {
     let context = words(t.context)
     // The text and the accessible name. What is said of a harmless label must hold for both.
     let labels: Vec<str> = []

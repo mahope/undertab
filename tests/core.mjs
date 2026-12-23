@@ -13,7 +13,7 @@ export const newPolicy = (blocked = blockedSites(siteList, { opened: [], closed:
 export const agent = (id, more = {}) => ({ id, level: "ReadWrite", scope: "Everywhere", script: [], until: "Forever", ...more })
 export const deed = (more = {}) => ({ agent: "a", action: "Read", tab: 1, document: "d1", touches: ["https://shop.example/"], target: null, page: "", detail: "", ...more })
 
-export const button = { kind: "Button", element: "e1", text: "Send", name: "", href: "", download: false, context: "", form: "NoForm" }
+export const button = { kind: "Button", element: "e1", text: "Send", name: "", href: "", download: false, context: "", form: "NoForm", unnamed_image: false, loose_changes: false }
 
 /** A policy with agent `a` owning tab 1. */
 export function withAgent(blocked) {
@@ -25,5 +25,5 @@ export function withAgent(blocked) {
 /** An entry of the button collection as the core wants it. */
 export function target(entry) {
   const { kind, form, ...rest } = entry.target
-  return { ...rest, kind: kind[0].toUpperCase() + kind.slice(1), element: entry.id, form: form ? { Form: form } : "NoForm" }
+  return { ...rest, kind: kind[0].toUpperCase() + kind.slice(1), element: entry.id, form: form ? { Form: form } : "NoForm", unnamed_image: false, loose_changes: false }
 }

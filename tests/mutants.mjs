@@ -77,6 +77,8 @@ const OTHER = [
   ["only the text has to be harmless", "clicks.blood", "    for label in labels { if !holds(label) { return false } }", "    if !labels.is_empty() { return holds(labels[0]) }", "excuse the accessible name"],
   ["clearing is harmless", "words.blood", "\nclear\n", "\n", "clearing or resetting"],
   ["harmless names are taken out before the exemptions", "clicks.blood", "{ labels.push(label.clone()) }", "{ labels.push(without(label, NOT_FINAL)) }", "turn the rest into a cookie button"],
+  ["a picture nobody describes says nothing", "clicks.blood", "if t.unnamed_image { return .Some(.UnnamedImage) }", "", "picture without a name"],
+  ["fields outside forms say nothing", "clicks.blood", "if t.loose_changes { return .Some(.LooseChanges) }", "", "changed field outside"],
   ["a missing label is harmless", "clicks.blood", "if labels.is_empty() { return .Some(.NoLabel) }", "if labels.is_empty() { return .None }", "without words"],
   ["unknown words are harmless", "clicks.blood", "{ .None } else { .Some(.Unplaced) }", "{ .None } else { .None }", "judged as a button"],
   ["invisible characters are ignored", "clicks.blood", "if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }", "", "invisible"],

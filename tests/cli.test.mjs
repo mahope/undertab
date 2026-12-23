@@ -73,7 +73,7 @@ test("a command that is written wrong is not sent", limit, async () => {
   const wrong = [
     [], ["fly"], ["open"], ["close", "x"], ["click", "12"], ["click", "12", "--ref", "e1", "--selector", "#a"], ["click", "12", "--ref", "e1", "--frame", "f1"], ["click", "12", "--ref", "e1", "--position", "1"],
     ["fill", "12", "--ref", "e1"], ["fill", "12", "--ref", "e1", "a", "--stdin"], ["select", "12", "--ref", "e1"], ["upload", "12", "--ref", "e1"], ["download", "12"], ["download", "12", "--ref", "e1", "--url", "https://shop.example/"],
-    ["wait", "12", "--frame", "f1"], ["wait", "12", "--text", "a", "--selector", "b"], ["screenshot", "12", "--out", "a.bmp"], ["--timeout", "0", "list"], ["--timeout", "601", "list"], ["--id", "", "list"], ["--agent", "Not A Name", "list"],
+    ["read", "12", "--ref", "e1", "--selector", "#a"], ["read", "12", "--limit", "499"], ["wait", "12", "--frame", "f1"], ["wait", "12", "--text", "a", "--selector", "b"], ["screenshot", "12", "--out", "a.bmp"], ["--timeout", "0", "list"], ["--timeout", "601", "list"], ["--id", "", "list"], ["--agent", "Not A Name", "list"],
     ["--key-file", "-", "fill", "12", "--ref", "e1", "--stdin"],
   ]
   await Promise.all(wrong.map(async (args) => assert.deepEqual([(await b.cli(args)).code, args], [2, args])))

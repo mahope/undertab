@@ -345,6 +345,8 @@ namespace Page {
     download: boolean
     context: string
     form: "NoForm" | { Form: { method: string; address: string; changed: boolean; search: boolean; password: boolean } }
+    unnamed_image: boolean
+    loose_changes: boolean
   }
   const KINDS: Record<string, Target["kind"]> = {
     button: "Button", link: "Link", checkbox: "Toggle", radio: "Toggle", switch: "Toggle", menuitemcheckbox: "Toggle", menuitemradio: "Toggle", tab: "Tab", summary: "Summary",
@@ -511,6 +513,7 @@ namespace Page {
       kind: submits ? "Submit" : link ? "Link" : KINDS[facts.kind] ?? (takesText(on) ? "Field" : "Other"), element: idOf(on),
       text, name: labels.filter((l) => l !== text).join(" / "), href: link ? target ?? "" : "", download: facts.download, context: contextOf(on),
       form: facts.form && form ? { Form: { method: facts.form.method, address: sentTo, changed: facts.form.changed, search: facts.form.search, password: texts.some((f) => f.type === "password") } } : "NoForm",
+      unnamed_image: facts.unnamedImage, loose_changes: facts.looseChanges,
     } }
     return { ...facts, deed, token: sha256(state.salt + JSON.stringify([deed, labels, type, target, facts.newTab])) }
   }

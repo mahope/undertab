@@ -20,6 +20,8 @@ export interface Target {
   download: boolean
   context: string
   form: "NoForm" | { Form: { method: string; address: string; changed: boolean; search: boolean; password: boolean } }
+  unnamed_image: boolean
+  loose_changes: boolean
 }
 /** Everything an approval is tied to. See `docs/protocol.md` for what each field must hold. */
 export interface Deed {
@@ -32,7 +34,7 @@ export interface Deed {
   page: string
   detail: string
 }
-export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced"
+export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
   | "Stopped" | "UnknownAgent" | "AgentExpired" | "ForeignTab" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
   | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid"
