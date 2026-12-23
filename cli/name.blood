@@ -2,7 +2,11 @@
 namespace host
 
 pub const NAME: str = "undertab"
+/// What the browser calls the host, and the name of the manifest it looks for.
+pub const HOST_NAME: str = "undertab.host"
 /// The extension this program accepts, fixed by the `key` in the extension manifest.
 pub const EXTENSION_ORIGIN: str = "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/"
-/// Names a file the host writes its loopback port to.
+/// Names the file the host writes its loopback port to, instead of the usual one.
 pub const PORT_FILE_ENV: str = "UNDERTAB_PORT_FILE"
+/// First line of everything an agent signs. Changing it makes every old client a stranger.
+pub const SIGNED_AS: str = "undertab-call-1"

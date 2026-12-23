@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import net from "node:net"
+import os from "node:os"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "..")
@@ -37,14 +38,19 @@ export function reader(stream) {
   return { next: () => (ready.length ? Promise.resolve(ready.shift()) : new Promise((r) => waiting.push(r))) }
 }
 
-export async function startHost(args = [ORIGIN]) {
-  const child = spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"] })
+/** Without this a host would put its port where the user's own is. */
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "undertab-test-"))
+process.on("exit", () => fs.rmSync(scratch, { recursive: true, force: true }))
+let hosts = 0
+
+export async function startHost(args = [ORIGIN], portFile = path.join(scratch, `port-${++hosts}`)) {
+  const child = spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, UNDERTAB_PORT_FILE: portFile } })
   let stderr = ""
   child.stderr.on("data", (d) => (stderr += d))
   child.stdin.on("error", () => {})
   const exit = new Promise((r) => child.on("close", (code) => r({ code, stderr })))
   const browser = reader(child.stdout)
-  return { child, exit, browser, send: (body) => child.stdin.write(frame(body)) }
+  return { child, exit, browser, portFile, send: (body) => child.stdin.write(frame(body)) }
 }
 
 export async function connect(port) {

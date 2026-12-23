@@ -1,8 +1,9 @@
 /**
  * Which agent is calling. Each agent shares a secret with the extension that the host never sees, and
  * signs every call with it: HMAC-SHA-256, done by the browser. See `docs/protocol.md`, "Keys".
- * Not wired into the worker yet.
  */
+import type { Agent } from "./policy.js"
+
 export interface SignedCall {
   agent: string
   /** The challenge this connection was given. */
@@ -70,3 +71,25 @@ export class Session {
     return { agent, body }
   }
 }
+
+/** An agent the user has let in: what it may do, and the key that checks its calls. */
+export interface Known { rights: Agent; key: CryptoKey }
+
+function store<T>(mode: IDBTransactionMode, use: (agents: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((ok, no) => {
+    const opening = indexedDB.open("agents", 1)
+    opening.onupgradeneeded = () => opening.result.createObjectStore("agents", { keyPath: "rights.id" })
+    opening.onerror = () => no(opening.error)
+    opening.onsuccess = () => {
+      const db = opening.result, change = db.transaction("agents", mode), asked = use(change.objectStore("agents"))
+      change.oncomplete = () => { db.close(); ok(asked.result) }
+      change.onabort = () => { db.close(); no(change.error) }
+    }
+  })
+}
+
+export const knownAgents = () => store<Known[]>("readonly", (s) => s.getAll())
+export const saveAgent = (agent: Known) => store("readwrite", (s) => s.put(agent)).then(() => {})
+export const removeAgent = (id: string) => store("readwrite", (s) => s.delete(id)).then(() => {})
+/** Read for every call, so that a removed agent or a new secret counts at once. */
+export const keyOf = (id: string) => store<Known | undefined>("readonly", (s) => s.get(id)).then((a) => a?.key)

@@ -1,0 +1,53 @@
+/// Where the program keeps its few files.
+namespace host
+
+pub fn join(base: str, leaf: str) -> str { std.path.join_in(std.path.host_flavor(), base, leaf) }
+
+/// A file of ours that may be lost, such as the port: `~/.local/state/undertab` or `%LOCALAPPDATA%\undertab`.
+pub fn state_file(leaf: str) -> Option<str> needs { std.sys.Env } {
+    .Some(join(join(std.sys.state_dir()?, NAME), leaf))
+}
+
+/// Where the host leaves its port for clients.
+pub fn port_file() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var(PORT_FILE_ENV) is .Some(path) && !path.is_empty() { return .Some(path) }
+    state_file("port")
+}
+
+/// An agent's secret: `~/.config/undertab/NAME.key` or `%APPDATA%\undertab\NAME.key`.
+pub fn key_file(agent: str) -> Option<str> needs { std.sys.Env } {
+    .Some(join(join(std.sys.config_dir()?, NAME), "$agent.key"))
+}
+
+/// Makes the folder `path` is in, and those above it, readable by this user only. Returns the new
+/// ones, outermost first.
+pub fn make_folders(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let made = missing_folders(path)?
+    for folder in made { std.sys.Fs.create_dir_mode(folder, 0o700)? }
+    made
+}
+
+pub fn missing_folders(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let missing: Vec<str> = []
+    let at = path.clone()
+    while (try std.path.parent_in(std.path.host_flavor(), at)) is .Ok(folder) {
+        if folder.is_empty() || std.sys.Fs.exists(folder)? { break }
+        missing.push(folder.clone())
+        at = folder
+    }
+    missing.reverse()
+    missing
+}
+
+/// In words, without what the operating system calls it.
+pub fn trouble(e: std.sys.IoError) -> str {
+    let what = match e.kind {
+        .NotFound => "is not there"
+        .Denied => "may not be used by this user"
+        .Exists => "is there already"
+        .NotDir => "is not a folder"
+        .IsDir => "is a folder"
+        _ => "cannot be used (${e.kind})"
+    }
+    if e.path.is_empty() { "a file $what" } else { "${e.path} $what" }
+}

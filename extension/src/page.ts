@@ -4,7 +4,7 @@
  * says whether the element is in this frame and which host the frame belongs to.
  */
 export type PageAction = "find" | "fill" | "select" | "click" | "click_events" | "rect"
-export interface PageResult { ok: boolean; host?: string; problem?: string; rect?: { x: number; y: number } }
+export interface PageResult { ok: boolean; host?: string; problem?: string; code?: "not_found" | "not_supported" | "not_kept"; rect?: { x: number; y: number } }
 
 export async function act(action: PageAction, selector: string, value: string): Promise<PageResult> {
   const find = (root: Document | ShadowRoot): HTMLElement | null => {
@@ -24,7 +24,7 @@ export async function act(action: PageAction, selector: string, value: string): 
     const web = /^https?:$/.test(location.protocol)
     return { ok: !!el, host: web ? location.hostname : origin === "null" ? "" : new URL(origin).hostname }
   }
-  if (!el) return { ok: false, problem: "element not found" }
+  if (!el) return { ok: false, code: "not_found", problem: "element not found" }
   // Lets the page's own handlers and rendering run. Timers fire once a second in a background tab;
   // messages are not held back.
   const settle = () => new Promise((r) => {
@@ -38,7 +38,7 @@ export async function act(action: PageAction, selector: string, value: string): 
     // On anything else `value` is just a new property: it reads back fine and the page never sees it.
     const noText = ["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]
     if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !noText.includes(el.type))))
-      return { ok: false, problem: "the element does not take text" }
+      return { ok: false, code: "not_supported", problem: "the element does not take text" }
     const field = el
     // From the isolated world this reaches the native setter, so a framework that tracks the
     // value on its own side sees that it changed.
@@ -46,7 +46,7 @@ export async function act(action: PageAction, selector: string, value: string): 
     field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: value, inputType: "insertText" }))
     field.dispatchEvent(new Event("change", { bubbles: true }))
     await settle()
-    return field.value === value ? { ok: true } : { ok: false, problem: "the field did not keep the value" }
+    return field.value === value ? { ok: true } : { ok: false, code: "not_kept", problem: "the field did not keep the value" }
   }
 
   el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })

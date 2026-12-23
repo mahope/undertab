@@ -183,7 +183,11 @@ støt
 indløs
 sælg
 invester
-clear history
+clear
+reset
+forget
+nulstil
+glem
 """
 
 /// Phrases that hold one of the words above and mean nothing of the kind.
@@ -627,80 +631,333 @@ forsikring
 kontrakt
 """
 
-/// Beginnings of questions where `No` is the answer that ends or deletes something.
+/// Beginnings of what a dialog says when it asks whether something should go on, so that `No` is the
+/// answer that ends or deletes something.
 const KEEPING: str = """
 keep
-stay a
-stay with
-stay subscribed
+stay
 remain
-still want
-still need
-continue your
-continue with your
+retain
+maintain
+still
+continu
+carry on
+go on
+extend
 renew
 behold
 bevar
+bibehold
 forbliv
-blive
+bliv
 stadig
-fortsætte dit
-fortsætte din
-fortsætte med dit
-fortsætte med din
+fortsæt
+fortsat
+forlæng
+opretholde
 forny
 """
 
-/// What else a dialog that mentions cookies may ask the user to agree to, on top of `FINAL_STEMS`
-/// and `AGREEMENTS`.
-const COMMITMENTS: str = """
-terms
-loan
-credit
-price
-offer
-sell
-sold
-sale
-install
-invest
-account
-sign up
-vilkår
-betingelser
-lån
-kredit
-pris
-tilbud
-sælg
-salg
-installer
-konto
-gebyr
+/// Words of an answer that may end what a dialog asks to keep. They matter for what would otherwise
+/// pass there: labels that begin by showing something (`See you later`), tabs and switches.
+const WAYS_OUT: str = """
+no
+nope
+not
+stop
+end
+quit
+exit
+skip
+back
+dismiss
+close
+cancel
+later
+leave
+hide
+collapse
+without
+nej
+ikke
+stop
+afslut
+afbryd
+spring over
+tilbage
+annuller
+fortryd
+luk
+senere
+forlad
+skjul
+uden
 """
 
-/// Currencies, as whole words.
-const MONEY: str = """
-kr
-dkk
-eur
-usd
-gbp
-sek
-nok
-euro
-dollars
-pounds
-kroner
-"""
-
-/// What a cookie banner says about itself that would otherwise look like one of those.
+/// Every word a dialog about cookies and nothing else may hold, besides `COOKIES`, phrases first. A dialog with any
+/// other word may be asking for something else as well. Leave out what could name a purchase, an
+/// agreement or anything of the user's that can be lost.
 const COOKIE_TALK: str = """
 in order to
-share information
-share data
-sharing
+third party
+third parties
 withdraw your consent
+a
+about
+access
+ads
+advertisements
+advertising
+agree
+analyse
+analytical
+analytics
+analyze
+and
+anonymous
+any
+are
+as
+at
+be
+best
+better
+browse
+browser
+browsing
+by
+can
+change
+click
+clicking
+collect
+consent
+content
+continue
+continuing
+data
+deliver
+device
+ensure
+experience
+features
+for
+from
+function
+functional
+functionality
+functions
+get
+give
+have
+help
+how
+identifiers
+if
+improve
+in
+information
+interests
+is
+it
+learn
+like
+manage
+marketing
+may
+measure
+media
+more
+need
+of
+on
+optional
+or
+our
+out
+partners
+performance
+personal
+personalise
+personalised
+personalize
+personalized
+policy
+preferences
+privacy
+process
+provide
+purposes
+read
+relevant
+remember
+see
+settings
+share
+sharing
+similar
+site
+sites
+social
+some
+statistical
+statistics
+store
+strictly
+technologies
+that
+the
+their
+these
+they
+this
+time
+to
+traffic
+understand
+us
+use
+used
+uses
+using
+visit
+visitors
+we
+website
+when
+which
+with
+work
+works
+you
+your
+accepterer
+adgang
+analysere
+annoncer
+annoncering
+anonym
+at
+besøg
+besøgende
+bedre
+bedste
+behandle
+behandler
+bruge
+brug
+bruger
+brugen
+brugeroplevelse
+cookiepolitik
+data
+de
+dem
+den
+denne
+der
+deres
+det
+dette
+dig
+din
+dine
+dit
+du
+eller
+en
+enhed
+enheden
+er
+et
+foretrukne
+fortsætte
+fortsætter
+for
+forbedre
+formål
+fra
+funktionelle
+funktioner
+få
+gemme
+gemmer
+give
+giver
+hjemmeside
+hjemmesiden
+hjælper
+hvilke
+hvordan
+huske
+husker
+i
+indhold
+indsamle
+indsamler
+indstillinger
+information
+kan
+klikke
+klikker
+kunne
+lagre
+lære
+læs
+læse
+markedsføring
+med
+mere
+målrettede
+måle
+måler
+når
+og
+om
+oplevelse
+oplysninger
+os
+partnere
+personlige
+personoplysninger
+persondatapolitik
+præferencer
+privatlivspolitik
+på
+relevant
+relevante
+samarbejdspartnere
+samtykke
+samtykker
+sammen
+se
+sikre
+sociale
+medier
+som
+statistik
+statistiske
+så
+teknologier
+tidspunkt
+til
+tilpasse
+tilpasset
+trafik
+trafikken
+tredjepart
+tredjeparter
+trække
+tilbage
+altid
+hver
+vi
+vise
+viser
+vores
+website
+websitet
+ændre
 """
 
 /// The buttons of a cookie banner.
