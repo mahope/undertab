@@ -59,6 +59,8 @@ export async function loaded(tab: number, signal: AbortSignal): Promise<void> {
   chrome.tabs.onUpdated.addListener(seen)
   chrome.tabs.onRemoved.addListener(closed)
   try {
+    // An event that has already been does not come again.
+    signal.throwIfAborted()
     if ((await chrome.tabs.get(tab)).status === "complete") resolve()
     await promise
   } finally {

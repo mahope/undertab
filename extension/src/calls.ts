@@ -164,7 +164,8 @@ export class Calls {
     if (changes) {
       // Not longer than the call itself, or a page that hangs would lock the agent out of closing it.
       const ended = new Promise((r) => stop.signal.addEventListener("abort", r))
-      const tail = Promise.race([doing.catch(() => {}), ended]).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })
+      // The one before comes first: a call that is given up while it waits must not let the next one past.
+      const tail = Promise.resolve(before).then(() => Promise.race([doing.catch(() => {}), ended])).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })
       this.tails.set(fields.tab, tail)
     }
     try {

@@ -144,6 +144,25 @@ test("calls that change one tab run one at a time, in order; others do not wait"
   s.calls.end()
 })
 
+test("a waiting call that is given up does not let the next one pass the one that runs", async () => {
+  const log = [], go = {}
+  const s = start(async ({ fields }) => { log.push(fields.text); await new Promise((r) => { go[fields.text] = r }) }), session = await s.hello()
+  let seq = 0
+  const send = (body) => void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: ++seq, body }) })
+  const fill = (id, more) => send({ id, do: "fill", tab: 1, ref: "e1", text: id, ...more })
+  fill("A"); fill("B"); fill("late", { timeoutMs: 1000 }); await turn()
+  send({ id: "x", do: "cancel", call: "B" }); await turn()
+  fill("C"); await new Promise((r) => setTimeout(r, 1100))
+  assert.deepEqual(s.answers.slice(1).map((m) => [m.id, code(m)]), [["B", "cancelled"], ["x", undefined], ["late", "timeout"]])
+  assert.deepEqual(log, ["A"])
+  go.A(); await turn()
+  assert.deepEqual(log, ["A", "C"])
+  // One that runs and is given up does let go, or a page that hangs would hold the tab.
+  fill("D"); send({ id: "y", do: "cancel", call: "C" }); await turn()
+  assert.deepEqual(log, ["A", "C", "D"])
+  s.calls.end()
+})
+
 test("errors have a code, also those nobody thought of and answers that are too large", async () => {
   const s = start(async ({ fields }) => { if (fields.url === "a") throw new Failure("not_found", "no such thing"); if (fields.url === "b") throw new TypeError("oops"); return "x".repeat(2e6) }), session = await s.hello()
   const codes = []

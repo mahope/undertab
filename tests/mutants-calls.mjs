@@ -21,6 +21,7 @@ const MUTANTS = [
   ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],
   ["what was cancelled begins anyway", "calls.js", /begin: \(\) => \{ stop\.signal\.throwIfAborted\(\);/, "begin: () => {", "a client that leaves"],
   ["calls on one tab overlap", "calls.js", "await before;", "", "calls that change one tab"],
+  ["a waiting call that is given up lets the next one past", "calls.js", "Promise.resolve(before).then(() => Promise.race([doing.catch(() => { }), ended]))", "Promise.race([doing.catch(() => { }), ended])", "a waiting call"],
   ["nobody says that a call had begun", "calls.js", "sent = true;", "", "a call that takes too long"],
 ]
 

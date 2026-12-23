@@ -2,7 +2,7 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest. Of the values under "Actions", `click` gives only `sent` so far, not `changed` and `opened`.
 
 **Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
 
@@ -76,7 +76,7 @@ The session is a random challenge for this connection. It ends with the connecti
 | `timeoutMs` | Optional, 1,000 to 600,000. Default 60,000. Time spent waiting for the user does not count |
 | The rest | Depends on the action, below |
 
-Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came.
+Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came, also when one that waits is given up.
 
 ## Keys
 
@@ -152,7 +152,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 { "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
-`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so. `unsupported_version` also has `"supported": [1]` in `error`.
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. `unsupported_version` also has `"supported": [1]` in `error`.
 
 A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
 
