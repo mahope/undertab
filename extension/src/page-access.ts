@@ -89,10 +89,12 @@ async function limited<T>({ signal }: Target, limitMs: number, work: () => Promi
 }
 
 /**
- * Page scripts that have been asked to act and have not begun. A busy page runs its script when it has
- * time, and by then the call may have been cancelled. So the script asks here right before it acts, and
- * a question about a call that has ended gets no for an answer.
+ * Page scripts that have been asked to act. A busy page runs its script when it has time, and by then
+ * the call may have been cancelled. So the script asks here right before it acts. The answer is until
+ * when it may, or 0 when the call has ended. It is short, since the page can be busy again before the
+ * answer comes, and the script then asks once more.
  */
+const GOOD_FOR_MS = 200
 const acting = new Map<string, { document: string; begin: () => void }>()
 const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click"])
 
@@ -102,10 +104,9 @@ export function answerPages(): void {
     const id = message?.begin
     if (typeof id !== "string" || sender.id !== chrome.runtime.id) return
     const act = acting.get(id)
-    acting.delete(id)
-    let yes = false
-    if (act && act.document === sender.documentId) try { act.begin(); yes = true } catch { /* The call has ended. */ }
-    reply(yes)
+    let until = 0
+    if (act && act.document === sender.documentId) try { act.begin(); until = Date.now() + GOOD_FOR_MS } catch { /* The call has ended. */ }
+    reply(until)
   })
 }
 

@@ -38,7 +38,8 @@ const M = [
   ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, ""],
   ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],
   ["frame's own place forgotten", "frames", [], "tabs.js", /while \(path\.length\)/, "while (false)"],
-  ["a call that has ended acts anyway", "calls", [], "page.js", /\) !== true\)/, ") === 0)"],
+  ["a call that has ended acts anyway", "calls", [], "page-access.js", /let until = 0/, "let until = Date.now() + 200"],
+  ["an old yes still counts", "calls", [], "page.js", /Date\.now\(\) >= until/, "!until"],
   ["position ignored", "calls", [], "page-click.js", /if \(position\)/, "if (false)"],
   ["any frame for a named one", "outline", [], "page-access.js", /!only \|\| f\.document === only\.document/, "true"],
 ]

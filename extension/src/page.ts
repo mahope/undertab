@@ -46,8 +46,11 @@ namespace Page {
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
     if (!(el instanceof Element)) return ask.do === "checked" ? no("failed", "the choice was made, but the page replaced the element, so the outcome is unknown; read it again") : el
     const go: Go = async () => {
-      // No answer means that the worker is gone, and the call with it.
-      if (!ask.permit || (await chrome.runtime.sendMessage({ begin: ask.permit }).catch(() => false)) !== true) return no("cancelled", "the call ended before anything was done")
+      for (let until = 0; Date.now() >= until; ) {
+        // No answer means that the worker is gone, and the call with it.
+        until = ask.permit ? ((await chrome.runtime.sendMessage({ begin: ask.permit }).catch(() => 0)) as number) : 0
+        if (!until) return no("cancelled", "the call ended before anything was done")
+      }
       const now = find(ask)
       return now === el ? null : now instanceof Element ? STALE : now
     }

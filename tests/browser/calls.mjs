@@ -49,6 +49,21 @@ const out = await withLab(kind, {}, async (lab) => {
     await a.must({ do: "cancel", call: "stop-me" })
     return click
   })
+  // Busy in bursts, so that the call ends while another of its steps waits for the page each time.
+  const bursts = []
+  for (let timeoutMs = 1000; timeoutMs <= 2500; timeoutMs += 300) {
+    const ref = (await a.must({ do: "read", tab })).outline.match(/\[(\S+)\] button "Add"/)[1]
+    await inPage("{const c=new MessageChannel();let n=6;c.port1.onmessage=()=>{const end=Date.now()+600;while(Date.now()<end);if(--n)c.port2.postMessage(0)};c.port2.postMessage(0)}")
+    site.hits.clear()
+    const r = await a.ask({ do: "click", tab, ...(timeoutMs % 200 ? { ref } : { selector: "#plain" }), timeoutMs })
+    // A click that was already on its way may come, but soon.
+    await sleep(400)
+    const soon = site.hits.has("plain")
+    await sleep(3600 - timeoutMs)
+    const hit = site.hits.has("plain")
+    bursts.push({ pass: r.error ? hit === soon && (r.sent || !hit) : hit, timeoutMs, answer: r.error ?? "ok", sent: r.sent, soon, hit })
+  }
+  cases["click out of time at any step: nothing was sent, and nothing comes"] = { pass: bursts.every((b) => b.pass) && bursts.some((b) => b.answer === "timeout"), bursts }
   await a.must({ do: "close", tab })
   const b = await lab.agent()
   tab = (await b.must({ do: "open", url: `${site.url}/press` })).tab
