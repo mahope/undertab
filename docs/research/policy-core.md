@@ -5,7 +5,7 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 | Question | Answer |
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 431,776 states and 6,494,272 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 43 more were caught by other tests |
+| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 47 more were caught by other tests |
 | Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
 | Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
@@ -69,13 +69,15 @@ A review then found final buttons that did not ask: links such as `Accept terms`
 
 A second round closed five more gaps:
 
-- In a dialog that asks whether something should go on, such as `Continue subscription?` or `Do you want to stay?`, any button or link asks unless its label begins by showing or explaining something (`See details`, and for links `How it works`). At first only `No` and `Close` on buttons asked, and a review found that links and labels such as `Stop`, `Skip` and `Close window` did not. `Next` and `Got it` ask there too, because nobody can tell which way they lead. Tabs and switches ask there only if the label holds a word that leads out. What makes a dialog such a one is a list of words, and a question put in other words slips through.
+- In a dialog that asks whether something should go on, such as `Continue subscription?` or `Do you want to stay?`, everything but a text field asks, unless its whole label is on a list of 30 that explain the thing or keep somebody logged in (`See details`, `How it works`, `Keep me logged in`). See below for how it got there. What makes a dialog such a one is a list of words, and a question put in other words slips through.
 - What is said of a harmless label must hold for both the text and the accessible name. `Cancel` named `Cancel subscription` used to pass.
 - `Clear`, `Reset` and `Forget` count as final words, in Danish too, so a link such as `Clear browsing history` asks.
 - The exemptions look at the whole label. Before, harmless phrases were taken out first, and `Refund policy accept` looked like `accept` in a cookie banner.
 - A cookie dialog is known by what it may say, no longer by what it may not. Every word must be on a list of about 260, and there may be no currency sign. The old way let through `We use cookies. Your parcel goes out today.` A banner with one unknown word, such as the name of the site, asks. The collection has only three such dialogs in use, so the price of this on real sites is not known.
 
-The table below was the same before and after the second round, and after the review of it, for both parts of the collection.
+**Dialogs about staying took four tries.** First only `No` and `Close` on buttons asked. Then a review found links and labels such as `Stop` and `Skip`, and the rule became "ask unless the label begins by showing or explaining something". That let through `See you`, `Show me out`, and links such as `What? No`, while tabs and switches such as `Never` and `Off` were never looked at. An exemption by first word fails because a goodbye can begin with any word, so there is none left: the label is known whole, or the click asks. The price is that every tab and switch in a dialog that says `keep`, `still` or `continue` now asks, also in an ordinary settings dialog. The collection has nothing of the kind, so it does not show how often that happens.
+
+The table below was the same before and after the second round, after the review of it, and after the fourth try, for both parts of the collection.
 
 | | Final that ask | Harmless that also ask |
 |---|---|---|
