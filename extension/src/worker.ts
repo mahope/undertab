@@ -1,0 +1,114 @@
+/** The service worker: receives requests from the host, asks the policy core, drives the tabs. */
+import { NATIVE_HOST } from "./name.js"
+import { Policy, type LEVEL } from "./policy.js"
+import { debuggerClick, debuggerType, inPage, loaded } from "./tabs.js"
+
+interface Request {
+  do: string
+  tab?: number
+  url?: string
+  selector?: string
+  value?: string
+  frame?: string
+  size?: number
+}
+
+const started = performance.timeOrigin
+const loading = performance.now()
+/** Fictional sites. The real list is part of phase 1. */
+const policy = Policy.load(["blocked.test", "bank.example"])
+let policyLoadMs = 0
+void policy.then(() => { policyLoadMs = performance.now() - loading })
+
+const owner = new Map<number, number>()
+chrome.tabs.onRemoved.addListener((tab) => owner.delete(tab))
+
+const levels: Record<string, keyof typeof LEVEL> = {
+  close: "read", fill: "write", select: "write", click: "write", click_events: "write", debugger_click: "write", debugger_type: "write",
+}
+
+/** Checks the tab's live address, not the one it was opened with. */
+async function allow(client: number, request: Request): Promise<number> {
+  const tab = request.tab ?? -1
+  const ownsTab = owner.get(tab) === client
+  const host = ownsTab ? new URL((await chrome.tabs.get(tab)).url ?? "").hostname : "unknown.invalid"
+  const decision = (await policy).decide(levels[request.do] ?? "final", host, { ownsTab, stopped: false, approved: false })
+  if (decision !== "allow") throw new Error(`refused: ${decision}`)
+  return tab
+}
+
+async function handle(client: number, request: Request): Promise<unknown> {
+  const { selector = "", value = "" } = request
+  switch (request.do) {
+    case "open": {
+      const url = new URL(request.url ?? "")
+      const decision = (await policy).decide("read", url.hostname, { ownsTab: true, stopped: false, approved: false })
+      if (decision !== "allow") throw new Error(`refused: ${decision}`)
+      const tab = await chrome.tabs.create({ url: url.href, active: false })
+      owner.set(tab.id!, client)
+      await loaded(tab.id!)
+      return { tab: tab.id }
+    }
+    case "close":
+      await chrome.tabs.remove(await allow(client, request))
+      return {}
+    case "fill": case "select": {
+      const result = await inPage(await allow(client, request), request.do, selector, value)
+      if (!result.ok) throw new Error("the field did not keep the value")
+      return {}
+    }
+    case "click": case "click_events":
+      return inPage(await allow(client, request), request.do, selector)
+    case "debugger_click":
+      await debuggerClick(await allow(client, request), selector, request.frame)
+      return {}
+    case "debugger_type":
+      await debuggerType(await allow(client, request), selector, value)
+      return {}
+    default:
+      return measure(request)
+  }
+}
+
+/** What only the phase 0 tests need. None of it survives into phase 1. */
+async function measure(request: Request): Promise<unknown> {
+  switch (request.do) {
+    case "echo": return { value: request.value }
+    case "blob": return { value: "x".repeat(request.size ?? 0) }
+    case "worker": return { started }
+    case "policy": {
+      const p = await policy, n = 200_000, hosts = ["shop.test", "www.shop.test", "blocked.test", "a.b.bank.example"]
+      const facts = { ownsTab: true, stopped: false, approved: false }
+      const decisions = hosts.map((h) => p.decide("write", h, facts))
+      const from = performance.now()
+      for (let i = 0; i < n; i++) p.decide("write", hosts[i & 3]!, facts)
+      return { loadMs: policyLoadMs, perCallUs: ((performance.now() - from) * 1000) / n, decisions }
+    }
+    case "only_user_tab": {
+      const [user, ...rest] = await chrome.tabs.query({}).then((all) => all.sort((a, b) => a.id! - b.id!))
+      await chrome.tabs.remove(rest.map((t) => t.id!))
+      await chrome.tabs.update(user!.id!, { active: true })
+      return { closed: rest.length }
+    }
+    case "show":
+      await chrome.tabs.update(request.tab!, { active: true })
+      return {}
+    case "eval_blocked":
+      try { return { allowed: new Function("return 1")() === 1 } } catch (e) { return { allowed: false, error: String(e) } }
+    case "raw_host": return new Promise((done) => {
+      const port = chrome.runtime.connectNative(`${NATIVE_HOST}.limit_${request.size}`)
+      port.onMessage.addListener((m: unknown) => { done({ received: JSON.stringify(m).length }); port.disconnect() })
+      port.onDisconnect.addListener(() => done({ error: chrome.runtime.lastError?.message ?? "closed" }))
+    })
+    default: throw new Error("unknown action")
+  }
+}
+
+const port = chrome.runtime.connectNative(NATIVE_HOST)
+port.onMessage.addListener(async (message: { client?: number; request?: Request }) => {
+  const { client, request } = message
+  if (client === undefined || !request) return
+  const answer = await handle(client, request).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }))
+  port.postMessage({ client, response: answer })
+})
+port.onDisconnect.addListener(() => console.error("host is gone:", chrome.runtime.lastError?.message))

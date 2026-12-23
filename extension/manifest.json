@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "blood-browser (test build)",
+  "version": "0.0.1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0dkeXvpvcUAqmbaPKTsYgIE9W7anRYBTOv0hYpLG9m1TuFz/ETeo7DcVjx90IYBK7kxhlKRuex4BWQtgjDZ+KxG8OJ+mBlk6Fdm0tq1CPyppT+XSiWkwSb/Z0x4Y82uKC3D+9fMNGUkobhoLrhmcF1vI7F5r3tGIa3c2pfMJmV0sS+giWuPJnndJTrmG1NI4znO26d1dng0Ju/WMuoNcAHxqlUfpEB2EwXApVA/72LC2cA7H8z5AVx1CQIzjoUZYAzyqeGUe1X/fOek6hugdPdnYrT6em22nspYI7lGU6lLTrykVnKesyYe+Dh4cKua1HU/Be9EdZVbSF/GGZriRkwIDAQAB",
+  "minimum_chrome_version": "120",
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "debugger",
+    "nativeMessaging",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
