@@ -1,5 +1,6 @@
 // The host against a fake browser. Needs no browser, so it runs in CI and on Windows.
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import test from "node:test"
 import { ORIGIN, connect, frame, startHost } from "./host.mjs"
 
@@ -9,8 +10,18 @@ const limit = { timeout: 20_000 }
 async function ready() {
   const host = await startHost()
   const first = JSON.parse(await host.browser.next())
-  return { ...host, port: first.ready.port }
+  /** The next request. What is said about clients that have left is kept apart. */
+  const gone = []
+  const next = async () => {
+    for (;;) {
+      const seen = await host.browser.next(), left = seen && /^\{"gone":(\d+)\}$/.exec(seen.toString("latin1"))
+      if (!left) return seen
+      gone.push(Number(left[1]))
+    }
+  }
+  return { ...host, browser: { next }, all: host.browser, gone, port: first.ready.port }
 }
+const refusal = async (client) => { const m = JSON.parse(await client.replies.next()); assert.deepEqual([m.v, m.type, m.ok, m.error.sent, typeof m.error.message], [1, "result", false, false, "string"]); return m.error.code }
 const stop = async (host) => { host.child.stdin.end(); return host.exit }
 
 /** Sends `body` from a client, answers it unchanged as the browser would, returns the reply. */
@@ -44,10 +55,10 @@ test("exactly 1 MiB reaches the browser and one byte more is refused", limit, as
   client.send(fits)
   assert.equal((await host.browser.next()).length, MIB)
   client.send(JSON.stringify("x".repeat(MIB - envelope - 1)))
-  assert.deepEqual(JSON.parse(await client.replies.next()), { error: "request_too_large" })
+  assert.equal(await refusal(client), "request_too_large")
   assert.equal(await echo(host, client, "2"), "2")
   client.send(Buffer.alloc(MIB + 1, 0x20))
-  assert.deepEqual(JSON.parse(await client.replies.next()), { error: "request_too_large" })
+  assert.equal(await refusal(client), "request_too_large")
   assert.equal(await client.replies.next(), null)
   assert.equal((await stop(host)).code, 0)
 })
@@ -91,7 +102,7 @@ test("a client cannot write the envelope and broken JSON never reaches the brows
   const host = await ready(), client = await connect(host.port)
   for (const bad of ['1,"client":2', "1}", "{", "", Buffer.from([0x22, 0xff, 0x22])]) {
     client.send(bad)
-    assert.deepEqual(JSON.parse(await client.replies.next()), { error: "invalid_json" })
+    assert.equal(await refusal(client), "invalid_json")
   }
   assert.equal(await echo(host, client, "1"), "1")
   assert.equal((await stop(host)).code, 0)
@@ -106,6 +117,28 @@ test("a client that leaves mid-message or before its answer does no harm", limit
   host.send(`{"client":${id},"response":1}`)
   assert.equal(await echo(host, stays, "2"), "2")
   assert.equal((await stop(host)).code, 0)
+})
+
+test("the extension hears that a client has left, after everything it asked for", limit, async () => {
+  const host = await ready(), stays = await connect(host.port), leaves = await connect(host.port)
+  leaves.send("1"); leaves.send("2")
+  leaves.socket.end()
+  const seen = []
+  for (let i = 0; i < 3; i++) seen.push((await host.all.next()).toString())
+  assert.deepEqual(seen, ['{"client":2,"request":1}', '{"client":2,"request":2}', '{"gone":2}'])
+  assert.equal(await echo(host, stays, "3"), "3")
+  assert.equal((await stop(host)).code, 0)
+})
+
+test("the port is left in a file for as long as the host runs", limit, async () => {
+  const host = await ready()
+  assert.equal(fs.readFileSync(host.portFile, "utf8"), `${host.port}\n`)
+  // Another browser has started since.
+  const second = await startHost(undefined, host.portFile), port = JSON.parse(await second.browser.next()).ready.port
+  await stop(host)
+  assert.equal(fs.readFileSync(host.portFile, "utf8"), `${port}\n`)
+  await stop(second)
+  assert.equal(fs.existsSync(host.portFile), false)
 })
 
 test("the port closing ends the host and every client's connection", limit, async () => {

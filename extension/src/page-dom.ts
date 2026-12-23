@@ -10,6 +10,10 @@
 namespace Page {
   export type Root = Document | ShadowRoot
 
+  /** Why something was not done, with the protocol's code for it. */
+  export interface Problem { code: string; problem: string }
+  export const no = (code: string, problem: string): Problem => ({ code, problem })
+
   const native = <T, R>(proto: T, name: keyof T) => {
     const get = Object.getOwnPropertyDescriptor(proto, name)!.get!
     return (on: unknown) => get.call(on) as R
@@ -284,9 +288,9 @@ namespace Page {
   export function forget(): void {
     for (const [ref, { el }] of state.refs) { const it = el.deref(); if (!it || !get.connected(it)) state.refs.delete(ref) }
   }
-  export const STALE = "the page has changed since this reference was read; read it again"
+  export const STALE = no("not_found", "the page has changed since this reference was read; read it again")
 
-  export function find(ask: { ref?: string; selector?: string }): Element | string {
+  export function find(ask: { ref?: string; selector?: string }): Element | Problem {
     if (ask.ref) {
       const known = state.refs.get(ask.ref), el = known?.el.deref()
       return el && get.connected(el) && print(el) === known!.print ? el : STALE
@@ -297,7 +301,7 @@ namespace Page {
       for (const el of all(root, "*")) { const inside = shadow(el), inner = inside && search(inside); if (inner) return inner }
       return null
     }
-    return search(document) ?? "element not found"
+    try { return search(document) ?? no("not_found", "element not found") } catch { return no("malformed", "the selector cannot be read") }
   }
 
   // ---- What the policy core is told before a click

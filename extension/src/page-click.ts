@@ -1,14 +1,9 @@
 /** `click`: pointer and mouse events in the page, and an honest account of what came of them. */
 namespace Page {
+  /** A click that was sent. The `click` event reached the element; what the page did with it is not known. */
   export interface Click {
-    /** The `click` event reached the element. Says nothing about what the page did with it. */
-    sent: boolean
-    /** What was hit, or would have been. */
+    /** What was hit. */
     hit: Facts
-    /** Why it was not sent. */
-    problem?: string
-    /** What lies on top, if that is why. */
-    covered?: string
     /**
      * What was seen to change after the click: "address", "content", "value", "focus" or "left" when
      * the page went away. Empty means that nothing was seen, not that nothing happened. A page that
@@ -27,7 +22,7 @@ namespace Page {
     }
     return hit
   }
-  const call = (el: Element) => { const { all: [name] } = names(el); return `${kind(el) ?? get.tag(el)}${name ? ` "${clean(name, 80)}"` : ""}` }
+  const call = (el: Element) => { const { all: [name] } = names(el); return `${kind(el) ?? get.tag(el)}${name ? ` "${clean(name, 80).replaceAll('"', "'")}"` : ""}` }
 
   /** Whether a press on what lies at some point counts as one on the element. */
   function counts(el: Element): (on: Element) => boolean {
@@ -49,11 +44,20 @@ namespace Page {
     return (on) => ((within(on, el) || within(on, target)) ? part(on) : on instanceof HTMLLabelElement && within(el, on)) && same(on)
   }
 
+  const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
   export interface Point { x: number; y: number; on: Element }
-  /** A point where the element is on top, trying its middle first. Otherwise what covers the middle. */
-  export function point(el: Element): Point | { covered: string } {
+  /**
+   * A point where the element is on top, trying its middle first. Otherwise what covers the middle.
+   * `position` is the one point to try, from the element's corner.
+   */
+  export function point(el: Element, position?: { x: number; y: number }): Point | Problem {
     Element.prototype.scrollIntoView.call(el, { block: "center", inline: "center", behavior: "instant" })
     const good = counts(el)
+    if (position) {
+      const b = box(el), x = b.x + position.x, y = b.y + position.y, on = at(x, y)
+      if (on && good(on)) return { x, y, on }
+      return on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window")
+    }
     let covered = ""
     // A link over two lines is two boxes, and the middle of both together can be outside it.
     for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
@@ -63,7 +67,7 @@ namespace Page {
         covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
       }
     }
-    return { covered: covered || "nothing: it has no size" }
+    return hidden(covered || "nothing: it has no size")
   }
 
   /**
@@ -99,11 +103,11 @@ namespace Page {
   /** Turns a point in a frame into a point in this window, if nothing covers the frame there. */
   export function outward(index: number, from: { x: number; y: number }): Answer {
     const el = [...all(document, "iframe,frame")].find((f) => frameNumber(f) === index) as HTMLElement | undefined
-    if (!el) return { problem: "the page changed on the way to the element" }
+    if (!el) return no("not_found", "the page changed on the way to the element")
     const b = box(el), style = getComputedStyle(el), sx = b.width / el.offsetWidth, sy = b.height / el.offsetHeight
     const x = b.x + (el.clientLeft + parseFloat(style.paddingLeft) + from.x) * sx, y = b.y + (el.clientTop + parseFloat(style.paddingTop) + from.y) * sy
     const on = at(x, y)
-    return on === el ? { point: { x, y } } : { problem: `the element is covered by ${on ? call(on) : "nothing: it is outside the window"}` }
+    return on === el ? { point: { x, y } } : hidden(on ? call(on) : "nothing: it is outside the window")
   }
 
   /** The click whose effects are being looked for. One is enough: the next click starts over. */
@@ -128,17 +132,25 @@ namespace Page {
   /** What has changed since the last click. The worker asks again for a while: it has timers, we have not. */
   export const seen = (): string[] => { watch?.look(); return [...(watch?.seen ?? [])] }
 
-  /** `token`: act only if this is still what was looked at when the click was allowed. */
-  export async function click(el: Element, token?: string): Promise<Click> {
-    const hit = facts(el), target = pressed(el), { control } = effect(el), no = (problem: string, more = {}): Click => ({ sent: false, hit, problem, changed: [], ...more })
-    if (token && token !== hit.token) return no("the element or its form has changed since the click was allowed")
-    if (matches(target, ":disabled")) return no("the element is disabled")
-    if (hit.download) return no("a download link is not clicked; use download")
-    if (hit.double) return no("a click here could press two buttons at once")
-    if ([target, control].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("a click opens no file chooser here; use upload")
-    if (target instanceof HTMLSelectElement) return no("a click opens no list here; use select")
-    const place = point(el)
-    if ("covered" in place) return no("the element is covered", { covered: place.covered })
+  /** Why this is not something to click, whoever does it. `token`: only if it is still what was looked at when the click was allowed. */
+  export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
+    const target = pressed(el), { control } = effect(el)
+    if (token && token !== hit.token) return no("approval_void", "the element or its form has changed since the click was allowed")
+    if (matches(target, ":disabled")) return no("not_supported", "the element is disabled")
+    if (hit.download) return no("use_download", "a download link is not clicked; use download")
+    if (hit.double) return no("not_supported", "a click here could press two buttons at once")
+    if ([target, control].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")
+    return target instanceof HTMLSelectElement ? no("not_supported", "a click opens no list here; use select") : null
+  }
+
+  export async function click(el: Element, go: Go, token?: string, position?: { x: number; y: number }): Promise<Click | Problem> {
+    const first = facts(el), early = unfit(el, first, token) ?? point(el, position)
+    if ("problem" in early) return early
+    const ended = await go()
+    if (ended) return ended
+    // Everything once more: the page can have changed while we asked. From here on it gets no turn.
+    const hit = facts(el), place = unfit(el, hit, first.token) ?? point(el, position)
+    if ("problem" in place) return place
     const { x, y, on } = place
     observe(el)
 
@@ -164,14 +176,14 @@ namespace Page {
     if (legacy) send(new MouseEvent("mouseup", { ...mouse, detail: 1 }))
 
     // The page has had the press. If it used it to turn this into another button, stop here.
-    if (!get.connected(on)) { await settle(); return no("the page took the element away as it was pressed", { changed: seen() }) }
+    if (!get.connected(on)) return no("failed", "the page took the element away as it was pressed")
     const now = facts(el)
     if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.form?.method !== hit.form?.method)
-      return no("the page changed the element as it was pressed", { changed: seen() })
+      return no("failed", "the page changed the element as it was pressed")
     // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
     // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.
     send(hit.newTab ? new MouseEvent("click", { ...mouse, detail: 1, ctrlKey: true }) : new PointerEvent("click", { ...pointer, detail: 1 }))
     await settle()
-    return { sent: true, hit, changed: seen() }
+    return { hit, changed: seen() }
   }
 }

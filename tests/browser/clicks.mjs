@@ -29,14 +29,14 @@ const out = await withLab(kind, {}, async (lab) => {
     if (site.hits.has(id)) throw new Error(`${name}: counted before the click`)
     const seen = site.user.events.length, open = windows()
     const from = performance.now()
-    const r = await a.ask({ do: method, tab, selector: "#t", ...(name.startsWith("iframe") && { frame: "#frame" }) })
+    const r = await a.ask({ do: method, tab, selector: "#t" })
     const ms = Math.round(performance.now() - from)
     let hit = false
     for (let i = 0; i < 24 && !hit; i++) { await sleep(50); hit = site.hits.has(id) }
     const dialog = windows().filter((w) => !open.includes(w))
     if (name === "file chooser") hit = dialog.length > 0
     const lost = site.user.events.slice(seen)
-    results[name] = { hit, ms, ...(r.error && { error: r.error }), ...(lost.length && { userPage: lost }), ...(dialog.length && { newWindows: dialog.length }) }
+    results[name] = { hit, ms, ...(r.error && { error: `${r.error}: ${r.message}` }), ...(lost.length && { userPage: lost }), ...(dialog.length && { newWindows: dialog.length }) }
     if (dialog.length) { x("key", "Escape"); await sleep(300) }
   }
   await reset()
@@ -51,7 +51,7 @@ const out = await withLab(kind, {}, async (lab) => {
   }
   if (method !== "debugger_click") {
     const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=${encodeURIComponent("native select, choose option")}&id=set` })
-    await a.must({ do: "select", tab, selector: "#t", value: "b" }); await sleep(300)
+    await a.must({ do: "select", tab, selector: "#t", options: ["b"] }); await sleep(300)
     results["native select, value set in the page"] = { hit: site.hits.has("set") }
   }
   return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, results }

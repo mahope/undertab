@@ -19,39 +19,39 @@ const out = await withLab(kind, {}, async (lab) => {
       await until(() => site.forms[name][key] === want, "", 1500).catch(() => {})
       cases[`${name}: ${what}`] = { pass: (r.error ?? "ok") === answer && site.forms[name][key] === want, answer: r.error ?? "ok", held: site.forms[name][key], ms }
     }
-    await field("text", { do: "fill", selector: "#text", value: text }, "text", text)
-    await field("text again", { do: "fill", selector: "#text", value: "second" }, "text", "second")
-    await field("emptied", { do: "fill", selector: "#text", value: "" }, "text", "")
-    await field("text area", { do: "fill", selector: "#area", value: "one\ntwo" }, "area", "one\ntwo")
+    await field("text", { do: "fill", selector: "#text", text: text }, "text", text)
+    await field("text again", { do: "fill", selector: "#text", text: "second" }, "text", "second")
+    await field("emptied", { do: "fill", selector: "#text", text: "" }, "text", "")
+    await field("text area", { do: "fill", selector: "#area", text: "one\ntwo" }, "area", "one\ntwo")
     // This one registers when the field is left, which the next action does, as it would for a user.
-    await a.ask({ do: "fill", tab, selector: "#late", value: "late" })
-    await field("select, by its text", { do: "select", selector: "#pick", value: "Denmark" }, "pick", "k2")
+    await a.ask({ do: "fill", tab, selector: "#late", text: "late" })
+    await field("select, by its text", { do: "select", selector: "#pick", options: ["Denmark"] }, "pick", "k2")
     cases[`${name}: text registered on leaving the field`] = { pass: site.forms[name].late === "late", held: site.forms[name].late }
-    await field("checkbox on", { do: "check", selector: "#box", value: "true" }, "box", true)
-    await field("checkbox on, already on", { do: "check", selector: "#box", value: "true" }, "box", true)
-    await field("checkbox off", { do: "check", selector: "#box", value: "false" }, "box", false)
-    await field("radio button", { do: "check", selector: "#rb", value: "true" }, "radio", "b")
-    await field("checkbox made of a div", { do: "check", selector: "#toggle", value: "true" }, "toggle", true)
+    await field("checkbox on", { do: "check", selector: "#box", checked: true }, "box", true)
+    await field("checkbox on, already on", { do: "check", selector: "#box", checked: true }, "box", true)
+    await field("checkbox off", { do: "check", selector: "#box", checked: false }, "box", false)
+    await field("radio button", { do: "check", selector: "#rb", checked: true }, "radio", "b")
+    await field("checkbox made of a div", { do: "check", selector: "#toggle", checked: true }, "toggle", true)
   }
   for (const name of editorNames) {
     const tab = await open(name)
     for (const [what, value] of [["one line", "new æøå 🦊"], ["two paragraphs", "first\nsecond"], ["emptied", ""]]) {
-      const r = await a.ask({ do: "fill", tab, selector: "#edit", value }), flat = (t) => t?.replace(/\s+/g, " ").trim()
+      const r = await a.ask({ do: "fill", tab, selector: "#edit", text: value }), flat = (t) => t?.replace(/\s+/g, " ").trim()
       await until(() => flat(site.forms[name].text) === flat(value), "", 1000).catch(() => {})
       const held = site.forms[name].text
       cases[`${name}: ${what}`] = name === "stubborn"
-        ? { pass: held === "old text" && /did not take/.test(r.error ?? ""), answer: r.error ?? "ok", held }
+        ? { pass: held === "old text" && r.error === "not_kept", answer: r.error ?? "ok", held }
         : { pass: !r.error && flat(held) === flat(value), answer: r.error ?? "ok", held }
     }
   }
   const tab = (await a.must({ do: "open", url: `${site.url}/fields` })).tab
   for (const [id, value, want] of [
-    ["disabled", "x", "the field is disabled"], ["readonly", "x", "the field is read only"], ["short", "12345", "the field takes at most 4 characters"], ["date", "24/12/2026", "the field did not keep the value"],
-    ["date", "2026-12-24", "ok"], ["number", "abc", "the field did not keep the value"], ["mask", "12345678", 'the field did not keep the value; it now holds "12 34 56 78"'], ["password", "secret-1", "ok"], ["fussy", "secret-2", "the field did not keep the value"],
-  ]) await check(`${id} = ${value}`, tab, { do: "fill", selector: `#${id}`, value }, want, [])
-  await check("option that is disabled", tab, { do: "select", selector: "#pick", value: "Sold out" }, "the option is disabled", [])
-  await check("radio button off", tab, { do: "check", selector: "#radio", value: "false" }, "a radio button is turned off by choosing another", [])
-  await check("check something else", tab, { do: "check", selector: "h1", value: "true" }, "the element cannot be checked", [])
+    ["disabled", "x", "not_supported: the field is disabled"], ["readonly", "x", "not_supported: the field is read only"], ["short", "12345", "not_supported: the field takes at most 4 characters"], ["date", "24/12/2026", "not_kept: the field did not keep the value"],
+    ["date", "2026-12-24", "ok"], ["number", "abc", "not_kept: the field did not keep the value"], ["mask", "12345678", 'not_kept: the field did not keep the value; it now holds "12 34 56 78"'], ["password", "secret-1", "ok"], ["fussy", "secret-2", "not_kept: the field did not keep the value"],
+  ]) await check(`${id} = ${value}`, tab, { do: "fill", selector: `#${id}`, text: value }, want, [])
+  await check("option that is disabled", tab, { do: "select", selector: "#pick", options: ["Sold out"] }, "not_supported: the option is disabled", [])
+  await check("radio button off", tab, { do: "check", selector: "#radio", checked: false }, "not_supported: a radio button is turned off by choosing another", [])
+  await check("check something else", tab, { do: "check", selector: "h1", checked: true }, "not_supported: the element cannot be checked", [])
   return { kind, version: lab.version, load: load(), user: await user(), cases }
 })
 report(out)

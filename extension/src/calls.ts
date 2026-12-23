@@ -1,0 +1,183 @@
+/**
+ * The protocol between a client and the extension: hello, signed calls, time limits, `cancel` and the
+ * form of answers. It knows nothing of tabs, and `run` does the work. See `docs/protocol.md`.
+ */
+import { Session, type SignedCall } from "./keys.js"
+
+/** A call that is not carried out, or not to the end. `code` is one from the protocol. */
+export class Failure extends Error {
+  constructor(readonly code: string, message: string) { super(message) }
+}
+
+/** What the client asks for. Every field has been checked against `FIELDS`. */
+export interface Fields { [name: string]: unknown }
+
+/** One call on its way. */
+export interface Work {
+  agent: string
+  action: string
+  fields: Fields
+  /** Ends when the call is cancelled or out of time, or its client has left. */
+  signal: AbortSignal
+  /** Say so right before doing anything that can be noticed. Throws if the call has ended. */
+  begin(): void
+}
+
+type Check = (value: unknown, all: Fields) => boolean
+const is = (type: string): Check => (v) => typeof v === type
+const text = (longest: number): Check => (v) => typeof v === "string" && v.length > 0 && v.length <= longest
+const whole: Check = (v) => Number.isSafeInteger(v) && (v as number) > 0
+const only = (v: unknown, names: string[]): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).every((k) => names.includes(k))
+const list = (v: unknown, each: (item: unknown) => boolean) => Array.isArray(v) && v.length > 0 && v.every(each)
+const optional = (check: Check): Check => (v, all) => v === undefined || check(v, all)
+/** One of the two names an element, and only a selector can come with a frame. */
+const element = {
+  ref: optional((v, all) => text(200)(v, all) && all.selector === undefined && all.frame === undefined),
+  selector: ((v, all) => (v === undefined ? all.ref !== undefined : text(10_000)(v, all))) as Check,
+  frame: optional(text(200)),
+}
+const tab = { tab: whole }
+
+/** The actions, and what each takes. Anything else in a call is refused. */
+export const FIELDS: Record<string, Record<string, Check>> = {
+  open: { url: is("string") },
+  list: {},
+  close: tab,
+  handoff: { ...tab, message: text(500) },
+  // All of the page, one frame of it, or one element. `from` is the `next` of an earlier answer.
+  read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole) },
+  wait: {
+    ...tab,
+    for: (v) => v === "load" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
+      && text(10_000)(v.selector ?? v.text, v) && optional(text(200))(v.frame, v)),
+  },
+  screenshot: { ...tab, format: (v) => v === "png" || v === "jpeg" },
+  fill: { ...tab, ...element, text: is("string") },
+  select: { ...tab, ...element, options: (v) => list(v, (o) => typeof o === "string") },
+  check: { ...tab, ...element, checked: is("boolean") },
+  click: { ...tab, ...element, position: optional((v) => only(v, ["x", "y"]) && Number.isFinite(v.x) && Number.isFinite(v.y)) },
+  submit: { ...tab, ...element },
+  upload: { ...tab, ...element, files: (v) => list(v, (f) => only(f, ["name", "mime", "data"]) && [f.name, f.mime, f.data].every((x) => typeof x === "string")) },
+  download: { ...tab, ...element, selector: (v, all) => (all.url === undefined ? element.selector(v, all) : [v, all.ref, all.frame].every((x) => x === undefined)), url: optional(is("string")) },
+  script: { ...tab, code: is("string"), frame: optional(text(200)) },
+  cancel: { call: text(64) },
+}
+
+/** Actions that leave a tab as it was. All others on one tab run one at a time. */
+const LEAVES_ALONE = new Set(["read", "wait", "screenshot"])
+
+interface Running { agent: string; id: string; end(code: "cancelled" | "timeout", message: string): void }
+interface Client { session: Session; ids: Set<string>; running: Set<Running> }
+
+export class Calls {
+  private readonly clients = new Map<number, Client>()
+  /** The last call that changes each tab. */
+  private readonly tails = new Map<unknown, Promise<unknown>>()
+
+  constructor(
+    /** Throws when the answer cannot be sent. */
+    private readonly send: (client: number, response: object) => void,
+    private readonly keyOf: (agent: string) => Promise<CryptoKey | undefined>,
+    private readonly run: (work: Work) => Promise<unknown>,
+  ) {}
+
+  /** A message from the host: a client's request, or that a client has left. */
+  async receive(message: { client?: unknown; request?: unknown; gone?: unknown }): Promise<void> {
+    if (typeof message.gone === "number") return this.leave(message.gone)
+    const { client, request } = message
+    if (typeof client !== "number") return
+    const m = (typeof request === "object" && request !== null ? request : {}) as Fields
+    if (m.v !== 1) return this.refuse(client, {}, "unsupported_version", "this extension speaks version 1", { supported: [1] })
+    if (m.type === "hello" && only(m, ["v", "type"])) {
+      this.leave(client)
+      const session = new Session()
+      this.clients.set(client, { session, ids: new Set(), running: new Set() })
+      return this.send(client, { v: 1, type: "welcome", session: session.id })
+    }
+    // The id is in the signed text, which nobody has vouched for yet, so these name the count instead.
+    const about = Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}
+    if (m.type !== "call" || !only(m, ["v", "type", "agent", "session", "seq", "body", "mac"])) return this.refuse(client, about, "bad_request", "neither a hello nor a call")
+    const c = this.clients.get(client)
+    if (!c || m.session !== c.session.id) return this.refuse(client, about, "session_expired", "say hello again")
+    const opened = await c.session.open(m as unknown as SignedCall, this.keyOf).catch(() => undefined)
+    // The client may have left, or said hello again, while the signature was checked.
+    if (this.clients.get(client) !== c) return
+    if (!opened) return this.refuse(client, about, "not_signed_in", "unknown agent, wrong key, or a call that was sent before")
+    await this.start(client, c, opened.agent, opened.body, about)
+  }
+
+  /** The connection to the host has ended, and every client's with it. */
+  end(): void { for (const client of [...this.clients.keys()]) this.leave(client) }
+
+  private leave(client: number): void {
+    const c = this.clients.get(client)
+    this.clients.delete(client)
+    for (const r of c?.running ?? []) r.end("cancelled", "the client has left")
+  }
+
+  private refuse(client: number, about: object, code: string, message: string, more: object = {}): void {
+    this.send(client, { v: 1, type: "result", ...about, ok: false, error: { code, message, sent: false, ...more } })
+  }
+
+  private async start(client: number, c: Client, agent: string, body: string, about: object): Promise<void> {
+    let call: Fields
+    try { call = JSON.parse(body) as Fields } catch { return this.refuse(client, about, "bad_request", "the body is not JSON") }
+    if (typeof call !== "object" || call === null || !text(64)(call.id, call)) return this.refuse(client, about, "bad_request", "a call needs an id of 1 to 64 characters")
+    const { id, do: action, timeoutMs = 60_000, ...fields } = call as { id: string; do: string; timeoutMs?: number } & Fields
+    const bad = (why: string) => this.refuse(client, { id }, "bad_request", why)
+    if (c.ids.has(id)) return bad("this id has been used in the session")
+    c.ids.add(id)
+    if (typeof action !== "string" || !Object.hasOwn(FIELDS, action)) return bad("unknown action")
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600_000) return bad("timeoutMs is 1,000 to 600,000")
+    const checks = FIELDS[action]!
+    for (const name of Object.keys(fields)) if (!Object.hasOwn(checks, name)) return bad(`${action} does not take ${JSON.stringify(name.slice(0, 40))}`)
+    for (const [name, check] of Object.entries(checks)) if (!check(fields[name], fields)) return bad(`${action}: ${name} is missing or not as it should be`)
+    if (action === "cancel") {
+      const found = [...this.clients.values()].flatMap((o) => [...o.running]).filter((r) => r.agent === agent && r.id === fields.call)
+      for (const r of found) r.end("cancelled", "cancelled by the agent")
+      return this.send(client, { v: 1, type: "result", id, ok: true, value: { cancelled: found.length > 0 } })
+    }
+    await this.carryOut(client, c, { agent, action, fields, id, timeoutMs })
+  }
+
+  private async carryOut(client: number, c: Client, call: { agent: string; action: string; fields: Fields; id: string; timeoutMs: number }): Promise<void> {
+    const { agent, action, fields, id, timeoutMs } = call, stop = new AbortController()
+    let sent = false, over = false
+    const answer = (what: object) => {
+      if (over) return
+      over = true
+      clearTimeout(limit)
+      c.running.delete(running)
+      if (this.clients.get(client) === c) this.send(client, { v: 1, type: "result", id, ...what })
+    }
+    const fail = (code: string, message: string) => answer({ ok: false, error: { code, message, sent } })
+    const running: Running = { agent, id, end: (code, message) => { fail(code, message); stop.abort(new Failure(code, message)) } }
+    const limit = setTimeout(() => running.end("timeout", `not finished in ${timeoutMs} ms`), timeoutMs)
+    c.running.add(running)
+    const work: Work = { agent, action, fields, signal: stop.signal, begin: () => { stop.signal.throwIfAborted(); sent = true } }
+    const changes = fields.tab !== undefined && !LEAVES_ALONE.has(action)
+    const before = changes ? this.tails.get(fields.tab) : undefined
+    const doing = (async () => {
+      await before
+      stop.signal.throwIfAborted()
+      return this.run(work)
+    })()
+    if (changes) {
+      // Not longer than the call itself, or a page that hangs would lock the agent out of closing it.
+      const ended = new Promise((r) => stop.signal.addEventListener("abort", r))
+      // The one before comes first: a call that is given up while it waits must not let the next one past.
+      const tail = Promise.resolve(before).then(() => Promise.race([doing.catch(() => {}), ended])).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })
+      this.tails.set(fields.tab, tail)
+    }
+    try {
+      const value = await doing
+      try { answer({ ok: true, value }) } catch {
+        // The browser throws on an answer over its size limit. Without this the client would wait on.
+        over = false
+        fail("failed", "the answer could not be sent; it may be too large")
+      }
+    } catch (e) {
+      fail(e instanceof Failure ? e.code : "failed", e instanceof Error ? e.message : String(e))
+    }
+  }
+}

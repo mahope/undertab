@@ -39,25 +39,29 @@ namespace Page {
     tell(reached, before, ["focus", "focusin"])
   }
 
+  /** Asks whether the call still stands and the element is still the one that was found. */
+  export type Go = () => Promise<Problem | null>
+  /** Looks for a reason not to, asks, and looks again: the page can have changed things meanwhile. */
+  const cleared = async (why: () => Problem | null, go: Go) => why() ?? (await go()) ?? why()
+
   const SAME = "the field did not keep the value"
   /** Why a user could not change it either, or null. */
-  const locked = (el: Element): string | null =>
-    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? "the field is disabled"
-      : (takesText(el) && el.readOnly) || attr(el, "aria-readonly") === "true" ? "the field is read only" : null
+  const locked = (el: Element): Problem | null =>
+    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? no("not_supported", "the field is disabled")
+      : (takesText(el) && el.readOnly) || attr(el, "aria-readonly") === "true" ? no("not_supported", "the field is read only") : null
   const tellChange = (el: Element, data: string | null) => {
     el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data, inputType: "insertText" }))
     el.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
-  export async function fill(el: Element, value: string): Promise<string | null> {
+  export async function fill(el: Element, value: string, go: Go): Promise<Problem | null> {
     const rich = editingHost(el)
-    if (rich) return locked(rich) ?? fillRich(rich, value)
-    if (el instanceof HTMLSelectElement) return select(el, value)
+    if (rich) return (await cleared(() => locked(rich), go)) ?? fillRich(rich, value)
+    if (el instanceof HTMLSelectElement) return select(el, value, go)
     // On anything else `value` is just a new property: it reads back fine and the page never sees it.
-    if (!takesText(el)) return "the element does not take text"
-    const no = locked(el)
-    if (no) return no
-    if (el.maxLength >= 0 && value.length > el.maxLength) return `the field takes at most ${el.maxLength} characters`
+    if (!takesText(el)) return no("not_supported", "the element does not take text")
+    const why = await cleared(() => locked(el) ?? (el.maxLength >= 0 && value.length > el.maxLength ? no("not_supported", `the field takes at most ${el.maxLength} characters`) : null), go)
+    if (why) return why
     focus(el)
     // From the isolated world this reaches the browser's own setter, so a framework that keeps an eye
     // on the value from its side sees that it changed.
@@ -67,18 +71,21 @@ namespace Page {
     await settle()
     // A text area turns every line ending into one line feed.
     if (el.value === value.replace(/\r\n?/g, "\n")) return null
-    return secret(el) || !el.value ? SAME : `${SAME}; it now holds "${clean(el.value, 100)}"`
+    return no("not_kept", secret(el) || !el.value ? SAME : `${SAME}; it now holds "${clean(el.value, 100).replaceAll('"', "'")}"`)
   }
 
-  export async function select(el: Element, value: string): Promise<string | null> {
-    if (!(el instanceof HTMLSelectElement)) return "the element is not a select; click it and then the option"
-    const no = locked(el)
-    if (no) return no
-    // By what the outline shows first: frameworks put their own codes in `value`.
-    const options = [...el.options], hits = options.filter((o) => clean(o.label) === clean(value))
-    const pick = hits.length === 1 ? hits[0] : (options.find((o) => o.value === value) ?? hits[0])
-    if (!pick) return "the select has no such option"
-    if (pick.disabled || (pick.parentElement instanceof HTMLOptGroupElement && pick.parentElement.disabled)) return "the option is disabled"
+  export async function select(el: Element, value: string, go: Go): Promise<Problem | null> {
+    if (!(el instanceof HTMLSelectElement)) return no("not_supported", "the element is not a select; click it and then the option")
+    const options = [...el.options]
+    let pick: HTMLOptionElement | undefined
+    const why = await cleared(() => {
+      // By what the outline shows first: frameworks put their own codes in `value`.
+      const hits = options.filter((o) => clean(o.label) === clean(value))
+      pick = hits.length === 1 ? hits[0] : (options.find((o) => o.value === value) ?? hits[0])
+      if (!pick || pick.index < 0) return locked(el) ?? no("not_supported", "the select has no such option")
+      return locked(el) ?? (pick.disabled || (pick.parentElement instanceof HTMLOptGroupElement && pick.parentElement.disabled) ? no("not_supported", "the option is disabled") : null)
+    }, go)
+    if (why || !pick) return why
     focus(el)
     if (el.multiple) for (const o of options) o.selected = o === pick
     else el.selectedIndex = pick.index
@@ -87,7 +94,7 @@ namespace Page {
     el.dispatchEvent(new Event("change", { bubbles: true }))
     await settle()
     // By name: AngularJS drops the empty option once there is a choice, and moves the others up.
-    return el.selectedOptions[0] && clean(el.selectedOptions[0].label) === clean(pick.label) ? null : SAME
+    return el.selectedOptions[0] && clean(el.selectedOptions[0].label) === clean(pick.label) ? null : no("not_kept", SAME)
   }
 
   const isOn = (el: Element): boolean | null =>
@@ -95,18 +102,17 @@ namespace Page {
       : attr(el, "aria-checked") !== null ? attr(el, "aria-checked") === "true" : attr(el, "aria-pressed") !== null ? attr(el, "aria-pressed") === "true" : null
 
   /** `later`: the page has not drawn the answer yet. Ask again with `checked`. */
-  export async function check(el: Element, on: boolean): Promise<string | null | { later: true }> {
-    const it = isOn(el) === null ? pressed(el) : el, now = isOn(it)
-    if (now === null) return "the element cannot be checked"
-    if (now === on) return null
-    const no = locked(it)
-    if (no) return no
-    if (!on && (it instanceof HTMLInputElement ? it.type === "radio" : attr(it, "role") === "radio")) return "a radio button is turned off by choosing another"
+  export async function check(el: Element, on: boolean, go: Go): Promise<Problem | null | { later: true }> {
+    const it = isOn(el) === null ? pressed(el) : el
+    if (isOn(it) === on) return null
+    const why = await cleared(() => (isOn(it) === null ? no("not_supported", "the element cannot be checked") : locked(it)
+      ?? (!on && (it instanceof HTMLInputElement ? it.type === "radio" : attr(it, "role") === "radio") ? no("not_supported", "a radio button is turned off by choosing another") : null)), go)
+    if (why || isOn(it) === on) return why
     focus(it)
     touch(it)
     ;(it as HTMLElement).click()
     await settle()
-    return isOn(it) === on ? null : it instanceof HTMLInputElement ? "the page did not keep the choice" : { later: true }
+    return isOn(it) === on ? null : it instanceof HTMLInputElement ? no("not_kept", "the page did not keep the choice") : { later: true }
   }
   export const checked = (el: Element, on: boolean): boolean => isOn(isOn(el) === null ? pressed(el) : el) === on
   /** The element a choice was made on, for the looks after it: with the choice its name may change. */
@@ -128,7 +134,7 @@ namespace Page {
    * a paste, and for a cut when it is to be emptied, so they get one with a clipboard of our own over a
    * selection of everything. An element without an editor gets the browser's own command.
    */
-  async function fillRich(el: HTMLElement, value: string): Promise<string | null> {
+  async function fillRich(el: HTMLElement, value: string): Promise<Problem | null> {
     focus(el)
     const all = () => { const s = getSelection()!; s.selectAllChildren(el); document.dispatchEvent(new Event("selectionchange")) }
     all()
@@ -139,6 +145,6 @@ namespace Page {
     if (!taken) document.execCommand(value ? "insertText" : "delete", false, value)
     touch(el)
     await settle(10)
-    return shownIn(el) === lines(value) ? null : "the editor did not take the text; it may hold part of it"
+    return shownIn(el) === lines(value) ? null : no("not_kept", "the editor did not take the text; it may hold part of it")
   }
 }

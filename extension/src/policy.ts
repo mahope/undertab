@@ -2,7 +2,7 @@
 
 export type Action =
   | "Open" | "List" | "Close" | "Handoff" | "Read" | "Wait" | "Screenshot" | "Fill" | "Select" | "Check"
-  | "Click" | "Submit" | "Upload" | "Download" | "Script"
+  | "Click" | "Submit" | "Upload" | "Download" | "Receive" | "Script"
 export type Until = "Forever" | { Time: { ms: number } }
 export interface Agent {
   id: string

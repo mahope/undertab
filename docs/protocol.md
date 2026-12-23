@@ -2,7 +2,9 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the framing in the host, the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), and the [key check](../extension/src/keys.ts). The test build of the extension still takes the unsigned messages from phase 0. The rest of this document is what the next jobs build.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `read`, `wait`, `fill`, `select`, `check`, `click` and `cancel`, the page's part of them through the [page scripts](research/phase-1-pages.md). `select` takes one value. It answers `not_supported` to the rest.
+
+**Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
 
 ## Who decides what
 
@@ -25,9 +27,13 @@ Client to host on loopback, and host to browser on standard input and output, us
 | Client to extension | 1,048,576 bytes with the host's envelope. Over it: `request_too_large`, and the connection closes if the frame itself is over it |
 | Extension to client | 64 MiB |
 
-The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}` (not built yet). A false `gone` can only cancel something.
+The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}`, after everything that client had asked for. A false `gone` can only cancel something.
+
+What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 1, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
 
 A client keeps its writing side open until it has its answers. If the connection ends first, the call has failed and its result is unknown. A client never reports success then, and does not repeat a final action by itself.
+
+**Finding the host.** The host writes its port, in digits, to `~/.local/state/undertab/port` (`$XDG_STATE_HOME`), on Windows `%LOCALAPPDATA%\undertab\port`. `UNDERTAB_PORT_FILE` names another file, for both sides. With several browsers open the one that started last is reached. The host removes the file when it ends, unless another has written there since. After a crash an old port may be left, and anyone may listen there: a client believes nobody before the `welcome`, and gives up within five seconds without one.
 
 ## Versions
 
@@ -52,23 +58,25 @@ client                               extension
 { "v": 1, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
 ```
 
-The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again.
+The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again. A new hello on the same connection also ends the session before it and cancels its calls.
+
+**A client checks the session before it signs:** 1 to 64 letters, digits, `-` and `_`. The session comes through the host. With line breaks in it, a false host could make one signature read as being for another `seq` and `body`.
 
 ```json
 { "v": 1, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
-  "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"e14\"}", "mac": "…" }
+  "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"k3m9xa-14\"}", "mac": "…" }
 ```
 
 `body` is the call as JSON *text*, so that what is signed is exactly what is read. Its fields:
 
 | Field | |
 |---|---|
-| `id` | Text chosen by the client, unique in the session. Every answer repeats it |
+| `id` | Text chosen by the client, 1 to 64 characters, unique in the session. Every answer to a call that was let in repeats it |
 | `do` | The action |
 | `timeoutMs` | Optional, 1,000 to 600,000. Default 60,000. Time spent waiting for the user does not count |
 | The rest | Depends on the action, below |
 
-Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came.
+Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came, also when one that waits is given up.
 
 ## Keys
 
@@ -87,7 +95,7 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 | Body | `{"do":"list"}` |
 | Mac | `1dRWYAmBFKYlci3lMTYqxcUCz2IQRK8Y_LkZLkd73Mo` |
 
-**Adding an agent.** The user names it in the extension's settings: lower-case letters, digits and hyphens, at most 64. The extension makes the secret, shows it once, and keeps a key that can check signatures but not be read out, in IndexedDB. The user puts the secret in the client's configuration. It never passes through the host. Removing the agent, or giving it a new secret, takes effect at once.
+**Adding an agent.** The user names it in the extension's settings: lower-case letters, digits and hyphens, at most 64. The extension makes the secret, shows it once, and keeps a key that can check signatures but not be read out, in IndexedDB. The user puts the secret in the client's configuration. It never passes through the host. The command line keeps it in `~/.config/undertab/NAME.key` (`$XDG_CONFIG_HOME`), on Windows `%APPDATA%\undertab\NAME.key`, and refuses a file that others can read. It takes a secret from such a file or from standard input, never as an argument. Removing the agent, or giving it a new secret, takes effect at once.
 
 **Why this one.** A plain token would be simpler, but the host would see it and could use it. Signatures with a key pair would leave no secret in the extension, but the client would need a signing library. HMAC is in WebCrypto and in every standard library.
 
@@ -102,9 +110,11 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 
 **Tab:** the number `open` returned. An agent sees only its own tabs. Any other number gives `foreign_tab`, whether the tab exists or not.
 
-**Frame:** a handle such as `"f3"`, from `read`. It stands for one *document* in one frame, not for the frame as a place. When the frame navigates the handle is dead and gives `frame_gone`. `"f0"` is the document of the page itself when it was read.
+**Handles are text.** A client sends them back as they came and reads nothing into them. The examples here show how they look today.
 
-**Element:** `ref`, a handle from `read` that also settles the frame, or `selector`, a CSS selector that may come with `frame`. Without `frame`, a selector means the page itself if it matches there, otherwise the one frame it matches in. If several do, the call fails with `frame_ambiguous` and lists their handles.
+**Frame:** a handle such as `"k3m9xa"`, from `read`. It stands for one *document* in one frame, not for the frame as a place. When the frame navigates the handle is dead and gives `frame_gone`. The page itself has one too, the first in `frames`.
+
+**Element:** `ref`, a handle such as `"k3m9xa-14"` from `read` that also settles the frame, or `selector`, a CSS selector that may come with `frame`. Without `frame`, a selector means the page itself if it matches there, otherwise the one frame it matches in. If several do, the call fails with `frame_ambiguous` and lists their handles.
 
 An answer never says whether a refused frame holds the element.
 
@@ -117,21 +127,25 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `open` | `url` | `tab`, `url`, `title` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own | read |
 | `close` | | | read |
-| `handoff` | `message`, at most 500 characters | | read |
-| `read` | `frame`, optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]` | read |
+| `handoff` | `message`, required, 1 to 500 characters | | read |
+| `read` | `frame`, or an element, optional. `from`: the `next` of an earlier answer, and `limit`: characters, 500 to 1,000,000, 20,000 if left out; both optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]`, `next` if there is more, `changed` if the page has changed since the part before | read |
 | `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met` | read |
-| `screenshot` | `format`: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
+| `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
 | `check` | element, `checked` | `checked` | write; asks by the rules for clicks |
-| `click` | element, `position`: `{x, y}` from its corner, optional | `sent`, `changed`, `opened`: new tabs | write or final |
+| `click` | element, `position`: `{x, y}` from its corner, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
-| `cancel` | `call`: the `id` of another call. No `tab` | `cancelled` | |
+| `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
+- `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
+- `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
+- `wait` ends with `timeout` if what it waits for does not come.
+- `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
 - `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model.
 - After `handoff` the tab belongs to the user and is a foreign tab to the agent.
@@ -141,10 +155,14 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 ```json
 { "v": 1, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
-{ "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…" } }
+{ "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
-`message` is for people and may change. Clients act on `code`:
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [1]` in `error`.
+
+A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
+
+Clients act on `code`:
 
 | Code | Meaning | Try again? |
 |---|---|---|
@@ -155,7 +173,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `stopped` | The user has stopped all agents | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
 | `foreign_tab` | Not one of the agent's tabs | No |
-| `malformed`, `not_web` | An address that cannot be read or is not a web page, or an action that does not say which element or file it is about | No |
+| `malformed`, `not_web` | An address that cannot be read or is not a web page, an action that does not say which element or file it is about, or a selector that cannot be read | No |
 | `blocked_site`, `outside_sites` | The page, a frame, the file, or where the element leads is off limits | No |
 | `read_only`, `script_off` | The agent lacks the right | No |
 | `use_download` | A download link must go through `download` | With `download` |
@@ -165,7 +183,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `approval_void` | The page or the button changed while the user decided | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
-| `not_kept`, `not_supported`, `page_gone` | The page changed the value, the element cannot take it, the page went away | After reading again |
+| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it, or this build cannot do it; the page went away | After reading again |
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
@@ -184,7 +202,7 @@ The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, 
 
 The agent never sees the number of the question and cannot refer to it. A question ends when the client sends `cancel`, the connection ends, the tab closes, the call's frame navigates or the user stops everything. The extension then tells the core `Reject`, and closes the question on screen.
 
-`cancel` is best effort. If the action has already been sent, the call's own result says so.
+`cancel` is best effort. It reaches the same agent's calls on other connections, because the one that waits is usually another process. If the action has already been sent, the call's own result says so.
 
 ## Between the extension and the core
 
@@ -207,12 +225,21 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
 
 **The extension's duties.** The core cannot check these. The model check assumes them, and shows what goes wrong without the first two.
 
-1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched.
+1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched. The script asks the worker right before it acts whether the call still stands: a busy page runs a script when it has time, and by then the call may have been cancelled.
 2. **Drop what is under way when the user intervenes.** After any change by the user (stop, rights, block list, an answer), calls that are allowed but not carried out are cancelled. So is one that is not carried out within five seconds.
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
 4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
-6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. The extension puts every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) to the core as an `Open` call, and cancels the download and deletes the file if one is refused.
+6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
+
+   | The file's address | Judged by |
+   |---|---|
+   | `http:`, `https:` | The address |
+   | `blob:` | The origin inside it, which must be a web address. A page can write any origin in a link, but the browser finds a file only under the origin that made it. `blob:null/…`, from a sandboxed frame, is refused |
+   | `data:` | `touches` alone. The address is the file itself and names nobody |
+   | Anything else | Refused |
+
+   This holds for files only. `open` and `download` with `url` still refuse `blob:` and `data:`.
 7. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
 
 ## Between the extension and the user's windows

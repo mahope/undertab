@@ -1,7 +1,7 @@
 /** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
 namespace Page {
   export interface Ask {
-    do: "find" | "read" | "inspect" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "arm" | "disarm" | "point" | "place" | "outward" | "focus"
+    do: "find" | "text" | "read" | "inspect" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus"
     /** From an outline, or a CSS selector that takes the first match. */
     ref?: string
     selector?: string
@@ -9,6 +9,10 @@ namespace Page {
     from?: string
     limit?: number
     token?: string
+    /** For a click: a point from the element's corner. */
+    position?: { x: number; y: number }
+    /** Names the question whether the call still stands, for what changes the page. */
+    permit?: string
     /** For "outward": a point in the window's frame with this number. */
     index?: number
     at?: { x: number; y: number }
@@ -16,6 +20,10 @@ namespace Page {
   export interface Answer {
     /** Set if nothing was done, or if it did not hold. */
     problem?: string
+    /** The protocol's code for the problem. */
+    code?: string
+    /** For "find" and "text": it is on the page. */
+    there?: boolean
     part?: Part
     facts?: Facts
     click?: Click
@@ -27,31 +35,35 @@ namespace Page {
     /** The page has not shown the outcome yet. */
     later?: boolean
     point?: { x: number; y: number }
-    place?: string
   }
 
   export async function run(ask: Ask): Promise<Answer> {
-    if (ask.do === "read") { const part = read(ask); return typeof part === "string" ? { problem: part } : { part } }
+    if (ask.do === "read") { const part = read(ask); return "problem" in part ? part : { part } }
     if (ask.do === "seen") return { changed: seen() }
     if (ask.do === "disarm") return disarm()
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
+    if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
-    if (typeof el === "string") return { problem: ask.do === "checked" ? "the choice was made, but the page replaced the element, so the outcome is unknown; read it again" : el }
-    const said = (problem: string | null): Answer => (problem ? { problem } : {})
+    if (!(el instanceof Element)) return ask.do === "checked" ? no("failed", "the choice was made, but the page replaced the element, so the outcome is unknown; read it again") : el
+    const go: Go = async () => {
+      // No answer means that the worker is gone, and the call with it.
+      if (!ask.permit || (await chrome.runtime.sendMessage({ begin: ask.permit }).catch(() => false)) !== true) return no("cancelled", "the call ended before anything was done")
+      const now = find(ask)
+      return now === el ? null : now instanceof Element ? STALE : now
+    }
     switch (ask.do) {
-      case "find": return {}
+      case "find": return { there: true }
       case "inspect": return { facts: facts(el) }
       // Before a click that comes from outside the page.
-      case "watch": observe(el); return { facts: facts(el) }
+      case "watch": { const hit = facts(el), why = unfit(el, hit, ask.token); if (why) return why; observe(el); return { facts: hit } }
       case "arm": arm(el); return {}
-      case "fill": return said(await fill(el, ask.value ?? ""))
-      case "select": return said(await select(el, ask.value ?? ""))
-      case "check": { choose(ask, el); const r = await check(el, ask.value !== "false"); return r && typeof r === "object" ? r : said(r) }
+      case "fill": return (await fill(el, ask.value ?? "", go)) ?? {}
+      case "select": return (await select(el, ask.value ?? "", go)) ?? {}
+      case "check": choose(ask, el); return (await check(el, ask.value !== "false", go)) ?? {}
       case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
-      case "click": return { click: await click(el, ask.token) }
-      case "point": { const p = point(el); return "covered" in p ? { problem: `the element is covered by ${p.covered}` } : { point: { x: p.x, y: p.y } } }
-      case "place": { const i = frameNumber(el); return i < 0 ? { problem: "frame not found" } : { place: String(i) } }
-      case "focus": focus(el); return activeElement() === el ? {} : { problem: "the element does not take focus" }
+      case "click": { const click = await Page.click(el, go, ask.token, ask.position); return "problem" in click ? click : { click } }
+      case "point": { const p = point(el, ask.position); return "problem" in p ? p : { point: { x: p.x, y: p.y } } }
+      case "focus": focus(el); return activeElement() === el ? {} : no("not_supported", "the element does not take focus")
     }
   }
 

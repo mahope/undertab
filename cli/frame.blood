@@ -54,6 +54,15 @@ pub fn wrap_request(client: u64, body: [u8]) -> std.bytes.Bytes {
     out
 }
 
+/// Tells the extension that a client has left.
+pub fn gone_message(client: u64) -> str { "{\"gone\":$client}" }
+
+/// The host's own refusal, in the form of the extension's. It names no call, because the
+/// host does not read them, and what it refuses has not reached the extension.
+pub fn refusal_message(code: str, message: str) -> str {
+    "{\"v\":1,\"type\":\"result\",\"ok\":false,\"error\":{\"code\":\"$code\",\"message\":\"$message\",\"sent\":false}}"
+}
+
 pub struct Reply {
     pub client: u64
     pub body: Vec<u8>

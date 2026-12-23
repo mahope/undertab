@@ -2,8 +2,8 @@
 import { isDeepStrictEqual } from "node:util"
 import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
 
-const STALE = "the page has changed since this reference was read; read it again"
-const UNSEEN = "the click was not seen to reach the element, so what it did is unknown; read the page again"
+const STALE = "not_found: the page has changed since this reference was read; read it again"
+const UNSEEN = "failed: the click was not seen to reach the element, so what it did is unknown; read the page again"
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a)
@@ -15,23 +15,24 @@ const out = await withLab(kind, {}, async (lab) => {
   /** One click: the answer, what the page noticed, and what the answer says has changed. */
   const press = async (id, want, hits, changed, more = {}) => {
     const from = performance.now(), r = await check(`click ${id}`, tab, { do: "click", selector: `#${id}`, ...more }, want, hits), c = cases[`click ${id}`]
-    c.ms = Math.round(performance.now() - from - 150); c.sent = r.sent; c.changed = r.changed
-    if (r.covered) c.covered = r.covered
-    c.pass &&= (r.sent === (want === "ok")) && changed.every((x) => r.changed?.includes(x)) && (changed.length > 0 || !r.changed?.length)
-    return r
+    c.ms = Math.round(performance.now() - from - 150); c.sent = r.sent; c.changes = r.changes
+    c.pass &&= want === "ok" ? r.sent && r.changed === r.changes.length > 0 && changed.every((x) => r.changes.includes(x)) && (changed.length > 0 || !r.changed) : r.sent === false
   }
+  const labels = async (id) => (await a.must({ do: "inspect", tab, selector: `#${id}` })).labels
   await press("plain", "ok", ["plain"], ["content"])
   await press("nothing", "ok", ["nothing"], [])
   await press("slow", "ok", [], ["content"])
   await press("route", "ok", [], ["address"])
-  same("click under: what covers it", (await press("under", "the element is covered", [], [])).covered, 'div "Cookies"')
-  await press("disabled", "the element is disabled", [], [])
-  same("click soft: says it is disabled", (await press("soft", "ok", ["soft"], [])).hit.disabled, true)
-  await press("file", "a download link is not clicked; use download", [], [])
-  await press("choose", "a click opens no file chooser here; use upload", [], [])
-  await press("list", "a click opens no list here; use select", [], [])
-  await press("empty", "the element is covered", [], [])
-  same("click inner: the button around the icon", (await press("inner", "ok", ["inner"], [])).hit.labels, ["Icon"])
+  await press("under", 'not_supported: the element is covered by div "Cookies"', [], [])
+  await press("disabled", "not_supported: the element is disabled", [], [])
+  await press("soft", "ok", ["soft"], [])
+  same("soft: says it is disabled", (await a.must({ do: "inspect", tab, selector: "#soft" })).disabled, true)
+  await press("file", "use_download: a download link is not clicked; use download", [], [])
+  await press("choose", "not_supported: a click opens no file chooser here; use upload", [], [])
+  await press("list", "not_supported: a click opens no list here; use select", [], [])
+  await press("empty", "not_supported: the element is covered by nothing: it has no size", [], [])
+  await press("inner", "ok", ["inner"], [])
+  same("inner: the button around the icon", await labels("inner svg"), ["Icon"])
   await press("card", "ok", ["card"], [])
   await press("nested", "ok", ["nested"], [])
   await press("wrapped", "ok", ["wrapped"], ["address"])
@@ -40,10 +41,10 @@ const out = await withLab(kind, {}, async (lab) => {
   await press("tracked", "ok", ["tracked"], [])
   await press("bare", "ok", ["bare"], [])
   await press("part", "ok", ["part"], [])
-  await press("viafile", "a click opens no file chooser here; use upload", [], [])
-  const refTo = async (what) => (await a.must({ do: "read", tab })).frames[0].text.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
+  await press("viafile", "not_supported: a click opens no file chooser here; use upload", [], [])
+  const refTo = async (what) => (await a.must({ do: "read", tab })).outline.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
   const follow = (await refTo('switch "Follow"'))[2]
-  await check("a switch that takes another name when it is on", tab, { do: "check", ref: follow, value: "true" }, "ok", [])
+  await check("a switch that takes another name when it is on", tab, { do: "check", ref: follow, checked: true }, "ok", [])
   const long = (await refTo("Invoice A"))[1]
   await inPage("document.querySelector('#long span').textContent='Invoice B'")
   await check("a long row that differs at its end", tab, { do: "click", ref: long }, STALE, [])
@@ -56,12 +57,12 @@ const out = await withLab(kind, {}, async (lab) => {
   same("what it is told about a button in a dialog", [yes.kind, yes.text, yes.name, yes.context, yes.form], ["Button", "Yes", "Confirm", "This cancels your order. Yes", "NoForm"])
   same("two looks at the same form give the same digest", (await a.must({ do: "inspect", tab, selector: "#pay" })).deed.page, form.deed.page)
   await inPage("amount.value=5000")
-  await check("a form that changed after the click was allowed", tab, { do: "click", selector: "#pay", token: form.token }, "the element or its form has changed since the click was allowed", [])
+  await check("a form that changed after the click was allowed", tab, { do: "allowed_click", selector: "#pay", token: form.token }, "approval_void: the element or its form has changed since the click was allowed", [])
   const now = await a.must({ do: "inspect", tab, selector: "#pay" })
   same("a form the page has changed", [now.form.changed, now.deed.page !== form.deed.page, now.deed.target.element === form.deed.target.element], [true, true, true])
-  await check("the same form, allowed again", tab, { do: "click", selector: "#pay", token: now.token }, "ok", ["form"])
+  await check("the same form, allowed again", tab, { do: "allowed_click", selector: "#pay", token: now.token }, "ok", ["form"])
 
-  const deletes = async () => { const { frames } = await a.must({ do: "read", tab }); return [...frames[0].text.matchAll(/Invoice (\d+) \| \[(\S+)\]/g)].map((m) => m[2]) }
+  const deletes = async () => { const { outline } = await a.must({ do: "read", tab }); return [...outline.matchAll(/Invoice (\d+) \| \[(\S+)\]/g)].map((m) => m[2]) }
   let [one, two] = await deletes()
   await check("a row by its reference", tab, { do: "click", ref: two }, "ok", ["row:Invoice 2"])
   await inPage("scroll_()")
@@ -82,10 +83,10 @@ const out = await withLab(kind, {}, async (lab) => {
   if (kind === "chrome") {
     const pay = await a.must({ do: "inspect", tab, selector: "#pay" })
     await inPage("amount.value=7000")
-    await check("debugger_click: a form that changed after it was allowed", tab, { do: "debugger_click", selector: "#pay", token: pay.token }, "the element or its form has changed since the click was allowed", [])
-    await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "a download link is not clicked; use download", [])
-    await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'the element is covered by div "Cookies"', [])
-    same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changed?.includes("content"), true)
+    await check("debugger_click: a form that changed after it was allowed", tab, { do: "debugger_click", selector: "#pay", token: pay.token }, "approval_void: the element or its form has changed since the click was allowed", [])
+    await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "use_download: a download link is not clicked; use download", [])
+    await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'not_supported: the element is covered by div "Cookies"', [])
+    same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changes?.includes("content"), true)
     let moving = await open("/swap?on=start")
     /** Luck decides whether the good one can be pressed at all, but never the other one. */
     const race = async (on) => {
@@ -94,7 +95,7 @@ const out = await withLab(kind, {}, async (lab) => {
       const r = await a.ask({ do: "debugger_click", tab: place, selector: "#good" })
       await sleep(100)
       await a.must({ do: "close", tab: place })
-      return { pass: !site.hits.has("all") && (!r.error || (!site.hits.size && /hold still|moved the element|not seen to reach/.test(r.error))), answer: r.error ?? "ok", hits: [...site.hits] }
+      return { pass: !site.hits.has("all") && (!r.error || (!site.hits.size && /hold still|moved the element|not seen to reach/.test(r.message))), answer: r.message ?? "ok", hits: [...site.hits] }
     }
     await check("debugger_click: buttons that change places when the debugger comes", moving, { do: "debugger_click", selector: "#good" }, "ok", ["good"])
     await a.must({ do: "close", tab: moving })
@@ -116,12 +117,12 @@ const out = await withLab(kind, {}, async (lab) => {
       const r = await a.ask({ do: "debugger_click", tab: place, selector: "#good" })
       await sleep(100)
       await a.must({ do: "close", tab: place })
-      covers.push({ pass: r.error ? !site.hits.has("good") : site.hits.has("good") && !site.hits.has("all"), answer: `${r.error ?? "ok"}: ${[...site.hits]}` })
+      covers.push({ pass: r.error ? !site.hits.has("good") : site.hits.has("good") && !site.hits.has("all"), answer: `${r.message ?? "ok"}: ${[...site.hits]}` })
     }
     cases["debugger_click: a frame moved over the button around the press"] = { pass: covers.every((c) => c.pass), answers: covers.map((c) => c.answer) }
   }
   const from = performance.now(), dialog = await a.ask({ do: "click", tab, selector: "#ask" })
-  cases["a page that asks with confirm()"] = { pass: site.hits.has("ask") && !site.hits.has("said-yes") && performance.now() - from < 12_000, answer: dialog.error ?? dialog.changed, ms: Math.round(performance.now() - from) }
+  cases["a page that asks with confirm()"] = { pass: site.hits.has("ask") && !site.hits.has("said-yes") && performance.now() - from < 12_000, answer: dialog.message ?? dialog.changes, ms: Math.round(performance.now() - from) }
   await a.must({ do: "close", tab })
   return { kind, version: lab.version, load: load(), user: await user(), cases }
 })

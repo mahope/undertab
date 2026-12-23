@@ -69,10 +69,10 @@ namespace Page {
   }
 
   /** `from` is the `next` of the part before. `limit` counts characters. */
-  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number }): Part | string {
+  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number }): Part | Problem {
     forget()
     const only = ask.ref || ask.selector ? find(ask) : null
-    if (typeof only === "string") return only
+    if (only && !(only instanceof Element)) return only
     const limit = ask.limit ?? 20_000, [nonce, line = "0", earlier] = (ask.from ?? state.nonce).split(".")
     if (nonce !== state.nonce || !/^\d+$/.test(line)) return STALE
     const skip = Number(line), lines: string[] = [], rows = new WeakMap<Element, Row>()

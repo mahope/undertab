@@ -21,7 +21,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await Promise.all(agents.map(async (a, i) => {
     for (let n = 0; n < FIELDS; n++) {
       const value = method === "page" ? `agent ${i} field ${n} æø🦊` : `a${i}f${n}`
-      const r = await a.ask({ do: method === "page" ? "fill" : "debugger_type", tab: a.tab, selector: `#f${n}`, value })
+      const r = await a.ask({ do: method === "page" ? "fill" : "debugger_type", tab: a.tab, selector: `#f${n}`, text: value })
       if (r.error) errors.push(r.error)
       ;(a.want ??= []).push(value)
       await sleep(150)

@@ -1,0 +1,50 @@
+/// Says what is missing before a call can work.
+namespace host
+
+pub struct Finding {
+    pub what: str
+    pub ok: bool
+    /// What is wrong and what to do about it.
+    pub message: str
+}
+
+priv fn found(what: str, answer: Answer, fine: str) -> Finding {
+    match answer {
+        .Value(_) => Finding { what: what.clone(), ok: true, message: fine.clone() }
+        .Unreachable(why) | .Lost(why) => Finding { what: what.clone(), ok: false, message: why.clone() }
+        .Refused { code, message, .. } => Finding { what: what.clone(), ok: false, message: "${clean_line(code)}: ${clean_line(message)}" }
+    }
+}
+
+/// `list` needs no more than a name and a key, and changes nothing.
+pub fn examine(agent: Option<str>, key_path: Option<str>) -> Vec<Finding>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
+    let out = look_for_manifests()
+    let hello = speak("", .None, Request.new("list"))
+    let answers = hello is .Value(_)
+    out.push(found("extension", hello, "answers"))
+    let name = agent ?? {
+        out.push(Finding { what: "key", ok: false, message: "say who you are, with --agent or UNDERTAB_AGENT" })
+        return out
+    }
+    if !is_agent_name(name) {
+        out.push(Finding { what: "key", ok: false, message: "a name is lower-case letters, digits and hyphens, at most 64" })
+        return out
+    }
+    let path = key_path ?? key_file(name) ?? {
+        out.push(Finding { what: "key", ok: false, message: "no folder for keys; use --key-file" })
+        return out
+    }
+    let secret = try { read_secret(path)? } catch { NoKey { why } => {
+        out.push(Finding { what: "key", ok: false, message: why })
+        return out
+    } }
+    out.push(Finding { what: "key", ok: true, message: "can be read, and only by you" })
+    if answers {
+        let r = Request.new("list")
+        r.id = "doctor"
+        out.push(found("connection", speak(name, .Some(secret.clone()), r), "the extension knows $name"))
+    }
+    secret.zeroize()
+    out
+}

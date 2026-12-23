@@ -38,44 +38,52 @@ const out = await withLab(kind, {}, async (lab) => {
   const open = async (path) => (await a.must({ do: "open", url: site.url + path })).tab
   const bare = (text) => text.replace(/\[[a-z0-9]{6}-\d+\]/g, "[*]")
   const same = (name, got, want) => { cases[name] = { pass: got === want, ...(got !== want && { got, want }) } }
+  /** The page's own text, and that of each frame, which begins with the frame's handle. */
+  const split = ({ outline }) => outline.split(/\n(?=\[[a-z0-9]{6}\] frame )/)
   const refOf = (text, what) => text.match(new RegExp(`\\[([a-z0-9]{6}-\\d+)\\] ${what}`))?.[1]
 
   let tab = await open("/outline")
   const page = await a.must({ do: "read", tab })
-  same("the whole page", spaced(bare(page.frames[0].text)), spaced(PAGE))
-  same("frames, and none that is blocked", JSON.stringify(page.frames.slice(1).map((f) => [f.frame, f.title, bare(f.text)])), JSON.stringify(["same", "other"].map((n, i) => [String(i), `frame ${n}`, `text in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`])))
-  same("says that a frame is left out", page.refused, 1)
+  const [main, , other] = split(page)
+  same("the whole page", spaced(bare(main)), spaced(PAGE))
+  const [, mine, theirs, bank] = page.frames
+  same("frames, and none that is blocked", JSON.stringify(split(page).slice(1).map(bare)), JSON.stringify([["same", mine], ["other", theirs]].map(([n, f], i) => `[${f.frame}] frame ${i} "frame ${n}"\ntext in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`)))
+  same("the frames by address, and only that one is refused", JSON.stringify([page.url, mine.url, theirs.url, bank]), JSON.stringify([`${site.url}/outline`, `${site.url}/outline-frame?n=same`, `http://127.0.0.1:${site.port}/outline-frame?n=other`, { frame: "", url: "", refused: true }]))
+  same("title", page.title, "Orders")
+  const alone = await a.must({ do: "read", tab, frame: theirs.frame })
+  same("one frame by its handle", alone.outline, other)
+  await check("a frame that is not there", tab, { do: "read", frame: "abcdef" }, "frame_gone", [])
   const all = JSON.stringify(page).replaceAll(`:${site.port}/`, "/") // The port can hold any of these numbers.
   same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "hidden seven", "hidden button", "hidden field", "hidden eight", "hidden nine", "hidden ten", "hidden eleven", "hidden twelve", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
   const again = await a.must({ do: "read", tab })
-  same("the same references when nothing has changed", again.frames[0].text, page.frames[0].text)
+  same("the same references when nothing has changed", again.outline, page.outline)
   // A field turned into plain text by "show password" is still a password.
-  const pw = refOf(page.frames[0].text, 'password field "Password"')
-  same("a field by its reference", bare((await a.must({ do: "read", tab, ref: pw })).text), '[*] password field "Password" = (hidden)')
-  await check("fill by reference, closed shadow root", tab, { do: "fill", ref: refOf(page.frames[0].text, 'textbox "Closed shadow field"'), value: "new" }, "ok", [])
-  await check("fill by reference, frame from another site", tab, { do: "fill", ref: refOf(page.frames[2].text, "textbox"), value: "new" }, "ok", [])
+  const pw = refOf(main, 'password field "Password"')
+  same("a field by its reference", bare((await a.must({ do: "read", tab, ref: pw })).outline), '[*] password field "Password" = (hidden)')
+  await check("fill by reference, closed shadow root", tab, { do: "fill", ref: refOf(main, 'textbox "Closed shadow field"'), text: "new" }, "ok", [])
+  await check("fill by reference, frame from another site", tab, { do: "fill", ref: refOf(other, "textbox"), text: "new" }, "ok", [])
   const filled = await a.must({ do: "read", tab })
-  same("both fills show in the outline", [/Closed shadow field" = "new"/.test(filled.frames[0].text), /= "new"/.test(filled.frames[2].text)].join(), "true,true")
-  await check("a reference that never was", tab, { do: "click", ref: "abcdef-1" }, "the page has changed since this reference was read; read it again", [])
-  await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "the page has changed since this reference was read; read it again", [])
+  same("both fills show in the outline", [/Closed shadow field" = "new"/.test(split(filled)[0]), /= "new"/.test(split(filled)[2])].join(), "true,true")
+  await check("a reference that never was", tab, { do: "click", ref: "abcdef-1" }, "not_found: the page has changed since this reference was read; read it again", [])
+  await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "not_found: the page has changed since this reference was read; read it again", [])
 
   tab = await open("/rows?n=300")
   const measure = async (name, request) => {
     const times = [], inside = []
     let r
     for (let i = 0; i < 5; i++) { const from = performance.now(); r = await a.must({ do: "read", tab, ...request }); times.push(performance.now() - from) }
-    const text = r.frames.map((f) => f.text).join("\n")
+    const text = r.outline
     cost[name] = { characters: text.length, lines: text.split("\n").length, more: !!r.next, firstMs: Math.round(times[0]), medianMs: Math.round(times.sort((x, y) => x - y)[2]) }
     return r
   }
   const full = await measure("300 rows, all of it", { limit: 1e6 })
-  let part = await measure("300 rows, first part", {}), parts = [part.frames[0].text]
-  while (part.next) { part = await a.must({ do: "read", tab, from: part.next }); parts.push(part.frames.map((f) => f.text).join("\n")); if (part.changed) cases["unexpected change"] = { pass: false } }
-  same("300 rows: the parts make up the whole", parts.join("\n"), full.frames[0].text)
+  let part = await measure("300 rows, first part", {}), parts = [part.outline]
+  while (part.next) { part = await a.must({ do: "read", tab, from: part.next }); parts.push(part.outline); if (part.changed) cases["unexpected change"] = { pass: false } }
+  same("300 rows: the parts make up the whole", parts.join("\n"), full.outline)
   same("300 rows: every part keeps to the limit", parts.every((p) => p.length <= 20_000), true)
   cost["300 rows, parts"] = parts.map((p) => p.length)
   const first = await a.must({ do: "read", tab, limit: 3000 })
-  await a.must({ do: "select", tab, selector: "select", value: "Open" })
+  await a.must({ do: "select", tab, selector: "select", options: ["Open"] })
   same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
 
   tab = await open("/heavy")

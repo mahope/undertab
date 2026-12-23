@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 5>: a sixth of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 7>: an eighth of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -13,16 +13,16 @@ const M = [
   ["reference ignores what changed", "press", [], "page-dom.js", /print\(el\) === known\.print/, "true"],
   ["reference ignores the row", "press", [], "page-dom.js", /rowOf\(el, seen\)\.print/, '""'],
   ["no check of the token", "press", [], "page-click.js", /if \(token && token !== hit\.token\)/, "if (false)"],
-  ["no check for covers", "press", [], "page-click.js", /if \(on && good\(on\)\)/, "if (true)"],
+  ["no check for covers", "press", [], "page-click.js", /if \(on && good\(on\)\)/g, "if (true)"],
   ["no check after the press", "hostile", [], "page-click.js", /const now = Page\.facts\(el\)/, "const now = hit"],
   ["attributes read the usual way", "hostile", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
   ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
-  ["blocked frames read", "outline", [], "page-access.js", /allowed\(f\.touches\) && /, ""],
+  ["blocked frames read", "outline", [], "page-access.js", /!f\.why/g, "true"],
   ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style\)\)/, "if (false)"],
   ["no input event", "fill", [], "page-fill.js", /el\.dispatchEvent\(new InputEvent\("input"/, 'el.dispatchEvent(new InputEvent("other"'],
   ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],
   ["no paste for editors", "fill", [], "page-fill.js", /const taken = [^\n]*/, "const taken = false;"],
-  ["named frame ignored", "frames", [], "tabs.js", /where\.frame === undefined \? open :[^\n]*/, "open;"],
+  ["named frame ignored", "frames", [], "tabs.js", /const search = where\.frame === undefined \? open :[^\n]*/, "const search = open;"],
   ["what lies around a button ignored", "hostile", [], "page-dom.js", /next = Page\.over\(at\)/, "next = null"],
   ["every summary taken for one that opens", "hostile", [], "page-dom.js", /tag === "summary" && opens\(at, from\)/, 'tag === "summary"'],
   ["controls in a summary ignored", "hostile", [], "page-dom.js", /Page\.matches\(at, OWN_CLICK\)|matches\(at, OWN_CLICK\)/, "false"],
@@ -37,14 +37,18 @@ const M = [
   ["end of a long row ignored", "press", [], "page-dom.js", /print: Page\.hash\(text\)/, "print: Page.hash(text.slice(0, 1000))"],
   ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, ""],
   ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],
-  ["frame's own place forgotten", "frames", [], "tabs.js", /while \(!problem && path\.length\)/, "while (false)"],
+  ["frame's own place forgotten", "frames", [], "tabs.js", /while \(path\.length\)/, "while (false)"],
+  ["a call that has ended acts anyway", "calls", [], "page.js", /\) !== true\)/, ") === 0)"],
+  ["position ignored", "calls", [], "page-click.js", /if \(position\)/, "if (false)"],
+  ["any frame for a named one", "outline", [], "page-access.js", /!only \|\| f\.document === only\.document/, "true"],
 ]
+const PARTS = 8
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
-const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % 6 === part))
-if (!chosen.length) throw new Error("which part? 0 to 5, or words from a name")
+const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
+if (!chosen.length) throw new Error("which part? 0 to 7, or words from a name")
 for (const [name, test, args, file, from, to] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
-  for (const d of ["tests/browser", "tests/host.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
+  for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)
   const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, () => to)
   let verdict = "NOT APPLIED, the code looks different now", wrong = []

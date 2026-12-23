@@ -87,6 +87,26 @@ test "the address of a download is judged" {
     assert decide(ready(), Deed { target: .Some(link), ..deed(.Download) }) == .Deny(.Malformed)
 }
 
+test "a file is judged when it arrives, one the page made by who made it" {
+    let arrives = Deed { target: .None, ..deed(.Receive) }
+    for detail in ["https://files.example/a.pdf", "blob:https://shop.example/5d6f", "data:text/csv,a", "DATA:text/csv,a"] {
+        expect(decide(ready(), Deed { detail: detail.clone(), ..arrives.clone() }) == .Allow, detail)
+    }
+    let shop = told(ready(), .SetAgent(Agent { scope: .Only(["shop.example"]), ..agent("a") }), 0)
+    for pair in [("https://bank.example/a.pdf", Refusal.BlockedSite), ("blob:https://bank.example/5d6f", .BlockedSite), ("blob:null/5d6f", .Malformed), ("blob:", .Malformed), ("blob:blob:https://shop.example/5d6f", .NotWeb), ("blob:file:///a", .NotWeb), ("file:///a", .NotWeb), ("chrome://settings/", .NotWeb), ("", .Malformed)] {
+        expect(decide(ready(), Deed { detail: pair.0.clone(), ..arrives.clone() }) == .Deny(pair.1), pair.0)
+    }
+    assert decide(shop, Deed { detail: "blob:https://files.example/5d6f", ..arrives.clone() }) == .Deny(.OutsideSites)
+    // `data:` names nobody, so the page and frames it came from decide.
+    assert decide(ready(), Deed { detail: "data:text/csv,a", touches: ["https://shop.example/", "https://bank.example/"], ..arrives.clone() }) == .Deny(.BlockedSite)
+    assert decide(told(ready(), .Stop, 0), Deed { detail: "data:text/csv,a", ..arrives.clone() }) == .Deny(.Stopped)
+    // Only for files. No page can be opened from such an address, and no agent can ask for one.
+    for text in ["blob:https://shop.example/5d6f", "data:text/html,a"] {
+        assert decide(ready(), Deed { touches: [text.clone()], ..deed(.Open) }) == .Deny(.NotWeb)
+        assert decide(ready(), Deed { target: .None, detail: text.clone(), ..deed(.Download) }) == .Deny(.NotWeb)
+    }
+}
+
 test "an action on an element must name it" {
     for a in [Action.Check, Action.Click, Action.Submit, Action.Upload] {
         expect(decide(ready(), Deed { target: .None, ..deed(a) }) == .Deny(.Malformed), "$a")
