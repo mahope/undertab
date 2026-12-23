@@ -1,6 +1,6 @@
 // Can a page lie about its buttons? node hostile.mjs <vivaldi|chrome>
 import { isDeepStrictEqual } from "node:util"
-import { load, report, suite, withLab } from "./lab.mjs"
+import { load, report, suite, until, withLab } from "./lab.mjs"
 
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
@@ -43,6 +43,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("lying page: click that could press two buttons", tab, { do: "click", selector: "#intwo" }, TWO, [])
   if (kind === "chrome") await check("lying page: debugger click that could press two buttons", tab, { do: "debugger_click", selector: "#intwo" }, TWO, [])
   await check("lying page: button that changes as it is pressed", tab, { do: "click", selector: "#late" }, "failed: the page changed the element as it was pressed", [])
+  await check("lying page: button whose text moves into a link as it is pressed", tab, { do: "click", selector: "#shift" }, "failed: the page changed the element as it was pressed", [])
   await check("lying page: click", tab, { do: "allowed_click", selector: "#del", token: (await facts("del")).token }, "ok", ["del"])
   const { outline } = await a.must({ do: "read", tab })
   same("lying page: outline", /button "Delete everything"/.test(outline) && /button "Read more" \(also "Delete account"\)/.test(outline), true)
@@ -53,6 +54,12 @@ const out = await withLab(kind, {}, async (lab) => {
   same("form with an address that cannot be read", await sentTo("broken"), "http://")
   await check("button in that form", tab, { do: "click", selector: "#broken" }, "ok", ["broken"])
 
+  tab = await open("/moved")
+  const { outline: before } = await a.must({ do: "read", tab })
+  same("moved from a frame: seen there first", /In the frame\n/.test(before) && /button "Pay"/.test(before), true)
+  await site.command("move()"); await until(() => site.hits.delete("command"), "the page to move them")
+  same("moved from a frame: the link and the button around are still told", [(await facts("inaway")).reaches, (await facts("inpay")).reaches], [[`download link "Read more" to ${at("/file")}`], [`submit button "Read more" to ${at("/pay")}`]])
+  await check("moved from a frame: click in the download link", tab, { do: "click", selector: "#inaway" }, "use_download", [])
   return { kind, version: lab.version, load: load(), user: await user(), cases }
 })
 report(out)

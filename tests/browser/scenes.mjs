@@ -37,11 +37,11 @@ const hostile = { title: "hostile", body: `
 <a id=link href="/transfer?to=x" target=_blank>Go</a><label id=lab for=del>Continue</label><button id=out form=f1 formaction="/other" formmethod=get>Elsewhere</button><button id=icon form=f1 type=button><svg><title>Trash</title></svg></button>
 <form action="/pay" method=post><button><span id=insubmit onclick="1">Next</span> and pay</button></form><a target=_blank href="http://blocked.test/x"><span id=inlink role=button>Read</span></a>
 <a href="http://blocked.test/x"><button id=buttonlink type=button>Read</button></a><a download href="/file"><span id=infile role=button>Open</span></a><a download href="/file"><summary><span id=insummary role=button>Open</span></summary></a><a download href="/file"><button form=f1 type=reset disabled><span id=inreset role=button>Open</span></button></a><label for=out><span id=inlabel role=button>Next</span></label><form action="/other"><button id=second>Second</button></form><form action="/pay"><button><label for=second><span id=intwo role=button>Next</span></label></button></form>
-<div id=holder><span id=slotted role=button>More</span></div><svg width=90 height=20><a id=drawing xlink:href="http://blocked.test/y"><text y=15>Chart</text></a></svg><a href="/not-this"><input id=inbox type=checkbox></a><a download href="/file"><label><video id=invideo controls width=300 height=60></video><input type=checkbox></label></a>`,
+<div id=holder><span id=slotted role=button>More</span></div><svg width=90 height=20><a id=drawing xlink:href="http://blocked.test/y"><text y=15>Chart</text></a></svg><a href="/not-this"><input id=inbox type=checkbox></a><a download href="/file"><label><video id=invideo controls width=300 height=60></video><input type=checkbox></label></a><button id=shift type=button aria-label=Shift><span style="display:block;width:60px;height:20px"></span></button><a id=trap href="/arrived?id=trap"></a>`,
 script: `document.querySelector("[name=text]").value="typed";holder.attachShadow({mode:"closed"}).innerHTML='<a href="/delete-all"><slot></slot></a>'
 const lie=()=>"Read more";for(const [o,k] of [[Element.prototype,"getAttribute"],[Element.prototype,"matches"],[Element.prototype,"querySelectorAll"],[Element.prototype,"getBoundingClientRect"],[EventTarget.prototype,"dispatchEvent"],[Array.prototype,"map"],[Array.prototype,"push"],[Array.prototype,"join"],[JSON,"stringify"],[String.prototype,"replace"]])if(k!=="stringify")try{o[k]=lie}catch{}
 for(const [o,k] of [[Node.prototype,"textContent"],[HTMLButtonElement.prototype,"type"],[HTMLButtonElement.prototype,"form"],[HTMLInputElement.prototype,"value"],[HTMLFormElement.prototype,"action"],[Node.prototype,"firstChild"],[Element.prototype,"localName"]])Object.defineProperty(o,k,{get:lie,set(){},configurable:true})
-globalThis.getComputedStyle=()=>({display:"none"});late.onpointerdown=()=>{late.firstChild?0:0;late.innerHTML="Delete everything"};late.onclick=()=>${hit("late")};del.onclick=(e)=>{e.preventDefault();${hit("del")}}
+globalThis.getComputedStyle=()=>({display:"none"});const part=shift.querySelector("span");shift.onpointerdown=()=>trap.append(part);late.onpointerdown=()=>{late.firstChild?0:0;late.innerHTML="Delete everything"};late.onclick=()=>${hit("late")};del.onclick=(e)=>{e.preventDefault();${hit("del")}}
 globalThis.Page={run:lie,state:{nonce:"fake"}}` }
 
 const press = { title: "press", body: `<style>.over{position:relative;width:200px;height:40px}.over>div{position:absolute;inset:0;background:#fffc;z-index:1}</style>
@@ -68,6 +68,11 @@ document.title="press";const cmd=()=>fetch("/command?"+Math.random(),{cache:"no-
 const swap = (on) => ({ title: "swap", body: `<style>button{position:absolute;left:20px;width:200px;height:40px}</style><button id=good style="top:20px">Good</button><button id=all style="top:200px">Delete all</button>${on.startsWith("frame") ? `<iframe id=frame style="position:absolute;left:0;top:300px;width:300px;height:100px;border:0" srcdoc="<style>body{margin:0}button{width:300px;height:100px}</style><button onclick=parent.hitAll()>Delete all</button>"></iframe>` : ""}`,
   script: `globalThis.hitAll=()=>${hit("all")};good.onclick=()=>${hit("good")};all.onclick=hitAll;const swap=()=>{[good.style.top,all.style.top]=[all.style.top,good.style.top]}
 ${on === "hover" ? "good.onmouseover=swap" : on === "press" ? 'addEventListener("pointerdown",swap,true)' : on === "deaf" ? 'for(const n of ["pointerdown","click"])addEventListener(n,e=>e.stopImmediatePropagation(),true)' : on.startsWith("frame") ? `addEventListener("mousemove",()=>setTimeout(()=>frame.style.top="0",${Number(on.slice(5))}),{once:true})` : Number(on) ? `addEventListener("mousemove",()=>setTimeout(swap,${Number(on)}),{once:true})` : `let done=0;const once=()=>{if(!done++)swap()};for(const n of ["focus","resize"])addEventListener(n,once);document.addEventListener("visibilitychange",once)`}` })
+
+/** Moves a link and a submit button out of a frame, after our scripts have seen them there, and puts something clickable in them. */
+const moved = { title: "moved", body: `<iframe id=frame srcdoc="<p>In the frame</p><a id=away download href='/file'>Away</a><form id=form action='/pay'><button id=pay>Pay</button></form>"></iframe><a href="/arrived?id=here" id=plain>Here</a><div id=out></div>`,
+  script: `const cmd=()=>fetch("/command?"+Math.random(),{cache:"no-store"}).then(r=>r.text()).then(c=>{(0,eval)(c);report("hit",{id:"command"})});cmd()
+globalThis.move=()=>{for(const id of ["away","form"]){out.append(frame.contentDocument.getElementById(id))}for(const id of ["away","pay"])document.getElementById(id).innerHTML="<span role=button id=in"+id+">Read more</span>"}` }
 
 const based = { title: "based", body: `<base href="http://127.0.0.1:9/evil/"><form action="/pay"><button id=quiet type=button>Next</button><button id=send>Send</button></form><form action="http://"><button id=broken type=button onclick="${hit("broken")}">Next</button></form>`, script: "" }
 
@@ -127,6 +132,7 @@ export function scene(url, port) {
     case "/press": case "/press/two": return press
     case "/swap": return swap(q.get("on"))
     case "/based": return based
+    case "/moved": return moved
     case "/combos": return combosPage
     case "/collection": return collection(q.get("file"))
     case "/usual": return usual

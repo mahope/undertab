@@ -14,6 +14,26 @@ namespace Page {
   export interface Problem { code: string; problem: string }
   export const no = (code: string, problem: string): Problem => ({ code, problem })
 
+  /**
+   * An element that our scripts met in a frame keeps that frame's types when the page moves it out here,
+   * and `instanceof` would say that a link is none. The browser's own properties know better: each works
+   * on its own kind of element and throws on all others, wherever the element is from.
+   */
+  const KNOWN_BY: [{ prototype: object }, string][] = [
+    [Document, "compatMode"], [DocumentFragment, "childElementCount"], [ShadowRoot, "host"], [Text, "wholeText"], [Element, "localName"], [HTMLElement, "lang"], [SVGElement, "ownerSVGElement"], [SVGAElement, "href"], [MathMLElement, "tabIndex"],
+    [HTMLAnchorElement, "href"], [HTMLAreaElement, "href"], [HTMLButtonElement, "type"], [HTMLDetailsElement, "open"], [HTMLFormElement, "method"], [HTMLFrameElement, "src"], [HTMLIFrameElement, "src"], [HTMLInputElement, "type"],
+    [HTMLLabelElement, "htmlFor"], [HTMLOptGroupElement, "label"], [HTMLSelectElement, "type"], [HTMLSlotElement, "name"], [HTMLTextAreaElement, "type"],
+  ]
+  const ours = Function.prototype[Symbol.hasInstance], OurNode = Node
+  if (!Object.hasOwn(Element, Symbol.hasInstance)) for (const [type, property] of KNOWN_BY) {
+    const get = Object.getOwnPropertyDescriptor(type.prototype, property)!.get!
+    Object.defineProperty(type, Symbol.hasInstance, { value: (x: unknown): boolean => {
+      if (ours.call(type, x)) return true
+      if (typeof x !== "object" || x === null || ours.call(OurNode, x)) return false
+      try { get.call(x); return true } catch { return false }
+    } })
+  }
+
   const native = <T, R>(proto: T, name: keyof T) => {
     const get = Object.getOwnPropertyDescriptor(proto, name)!.get!
     return (on: unknown) => get.call(on) as R
@@ -60,7 +80,7 @@ namespace Page {
   /** Where an event goes next. What a shadow root shows in a slot passes through that slot. */
   export const over = (node: Node): Element | null => {
     const parent = up(node), inside = parent && get.parent(node) === parent ? shadow(parent) : null
-    return (inside && ([...all(inside, "slot")] as HTMLSlotElement[]).find((s) => s.assignedNodes().includes(node as Element))) || parent
+    return (inside && [...all(inside, "slot")].find((s) => s instanceof HTMLSlotElement && s.assignedNodes().includes(node as Element))) || parent
   }
   export const within = (inner: Node, outer: Element): boolean => {
     for (let at: Node | null = inner; at; at = over(at)) if (at === outer) return true

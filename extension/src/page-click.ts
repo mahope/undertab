@@ -91,8 +91,10 @@ namespace Page {
       return on instanceof Element && (good(on) || (!!inner && within(inner, on) && good(inner)))
     }
     if (e.type === "pointerdown") guard.missed = !lands()
-    if (e.type === "click" && !guard.missed) guard.came ||= lands()
-    if (guard.missed) { e.preventDefault(); e.stopImmediatePropagation() }
+    // A click that ends up elsewhere, because the page moved things between press and release, stops here.
+    const astray = e.type === "click" && !guard.missed && !lands()
+    if (e.type === "click" && !guard.missed && !astray) guard.came = true
+    if (guard.missed || astray) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 
   /** Which of the window's frames an element shows. Frames in a shadow root have no number. */
@@ -179,7 +181,7 @@ namespace Page {
     // The page has had the press. If it used it to turn this into another button, stop here.
     if (!get.connected(on)) return no("failed", "the page took the element away as it was pressed")
     const now = facts(el)
-    if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.reaches.join("\n") !== hit.reaches.join("\n") || now.form?.method !== hit.form?.method)
+    if (!counts(el)(on) || now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.reaches.join("\n") !== hit.reaches.join("\n") || now.form?.method !== hit.form?.method)
       return no("failed", "the page changed the element as it was pressed")
     // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
     // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.

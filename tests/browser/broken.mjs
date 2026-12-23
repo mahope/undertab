@@ -36,6 +36,8 @@ const M = [
   ["only the first download counted", "hostile", [], "page-dom.js", /targets\.some\(/, "targets.slice(0, 1).some("],
   ["check presses what lies around", "hostile", [], "page-fill.js", /Page\.reach\(it\)\.targets\.length/, "false"],
   ["any summary taken for one that opens", "outline", [], "page-dom.js", /if \(!named\(el\) \|\| [^\n]*\n\s*return false;/, "if (!named(el)) return false; else return true;"],
+  ["types of a frame taken for no types", "hostile", [], "page-dom.js", /if \(!Object\.hasOwn\(Element, Symbol\.hasInstance\)\)/, "if (false)"],
+  ["what is hit not looked at again", "hostile", [], "page-click.js", /!counts\(el\)\(on\) \|\| /, ""],
   ["click that never came", "press", [], "tabs.js", /if \(came === false\)/, "if (false)"],
   ["base address ignored", "hostile", [], "page-dom.js", /address \? Page\.get\.base\(document\) : location\.href/, "location.href"],
   ["place not found again", "press", [], "tabs.js", /let at = await pointOf[^]*?at = now;\s*\}/, "const at = { x: 120, y: 40 };"], // Where it was before.
