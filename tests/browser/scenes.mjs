@@ -49,7 +49,7 @@ route.onclick=()=>history.pushState(0,"","/press/two");under.onclick=()=>${hit("
 tick.onchange=()=>${hit("tick")};addEventListener("message",e=>{if(e.data.set)amount.value=e.data.set})
 // What a list does when it scrolls: the same elements, other rows.
 globalThis.scroll_=()=>{for(const r of rows.rows)r.cells[0].textContent=r.cells[0].textContent.replace(/\\d+/,(n)=>+n+10)}
-document.title="press";const cmd=()=>fetch("/command").then(r=>r.text()).then(c=>{if(c)(0,eval)(c);if(c)report("hit",{id:"command"});return cmd()});cmd()` }
+document.title="press";const cmd=()=>fetch("/command?"+Math.random(),{cache:"no-store"}).then(r=>r.text()).then(c=>{if(c)(0,eval)(c);if(c)report("hit",{id:"command"});return cmd()});cmd()` }
 
 const TABS = {
   "link with target": ["<a id=t target=_blank href='/arrived?id=ID'>Go</a>", ""],

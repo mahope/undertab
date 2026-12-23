@@ -50,7 +50,8 @@ export async function framesOf(tab: number): Promise<Frame[]> {
 const run = (ask: Page.Ask) => {
   // An element with the id "Page" is on the window too, but not as the window's own property.
   const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as typeof Page | undefined
-  return page ? page.run(ask) : null
+  // Left alone, an error in there comes out as no answer at all.
+  return page ? page.run(ask).catch((e: unknown) => ({ problem: `the page script failed: ${String(e).slice(0, 200)}` })) : null
 }
 const nonce = () => Page.state.nonce
 

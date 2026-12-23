@@ -1,0 +1,48 @@
+// Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
+// node broken.mjs <0|1|2|3>: a quarter of them each, one to two minutes, so that four can run side by side.
+import { spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+// What is broken, the test that must notice, its arguments, the file, and the change.
+const M = [
+  ["ctrl on a PointerEvent", "newtabs", ["click"], "page-click.js", /send\(hit\.newTab \? new MouseEvent\("click", \{ \.\.\.mouse, detail: 1, ctrlKey: true \}\)/, 'send(hit.newTab ? new PointerEvent("click", { ...pointer, detail: 1, ctrlKey: true })'],
+  ["no guard for new tabs", "newtabs", ["debugger_click"], "worker.js", /guardFront\([^\n]*\n/, "\n"],
+  ["reference ignores what changed", "press", [], "page-dom.js", /print\(el\) === known\.print/, "true"],
+  ["reference ignores the row", "press", [], "page-dom.js", /Page\.hash\(rowOf\(el, seen\)\)/, '""'],
+  ["no check of the token", "press", [], "page-click.js", /if \(token && token !== hit\.token\)/, "if (false)"],
+  ["no check for covers", "press", [], "page-click.js", /if \(on && \(Page\.within\(on, el\)/, "return { x, y, on: el };\n if (on && (Page.within(on, el)"],
+  ["no check after the press", "press", [], "page-click.js", /const now = Page\.facts\(el\)/, "const now = hit"],
+  ["attributes read the usual way", "press", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
+  ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
+  ["blocked frames read", "outline", [], "page-access.js", /allowed\(f\.host\) && /, ""],
+  ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style\)\)/, "if (false)"],
+  ["no input event", "fill", [], "page-fill.js", /el\.dispatchEvent\(new InputEvent\("input"/, 'el.dispatchEvent(new InputEvent("other"'],
+  ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],
+  ["no paste for editors", "fill", [], "page-fill.js", /const taken = [^\n]*/, "const taken = false;"],
+  ["named frame ignored", "frames", [], "tabs.js", /where\.frame === undefined \? open :[^\n]*/, "open;"],
+  ["frame's own place forgotten", "frames", [], "tabs.js", /while \(!problem && path\.length\)/, "while (false)"],
+]
+const root = path.resolve(import.meta.dirname, "../.."), part = Number(process.argv[2])
+if (!(part >= 0 && part < 4)) throw new Error("which quarter? 0, 1, 2 or 3")
+for (const [name, test, args, file, from, to] of M.filter((_, i) => i % 4 === part)) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
+  for (const d of ["tests/browser", "tests/host.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
+  fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)
+  const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, () => to)
+  let verdict = "NOT APPLIED, the code looks different now", wrong = []
+  if (now !== was) {
+    fs.writeFileSync(target, now)
+    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, "chrome", ...args], { encoding: "utf8", maxBuffer: 1e9 })
+    try {
+      const out = JSON.parse(r.stdout)
+      wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)
+      if (out.user?.untouched === false) wrong.push("the user's tab was touched")
+    } catch { wrong = [r.stderr.match(/Error: .*/)?.[0] ?? "no result"] }
+    verdict = r.status ? "caught" : "NOT CAUGHT"
+  }
+  if (verdict !== "caught") process.exitCode = 1
+  console.log(`${verdict}: ${name}${wrong.length ? ` -> ${wrong.slice(0, 3).join("; ")}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ""}` : ""}`)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
