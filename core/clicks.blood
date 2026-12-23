@@ -181,7 +181,9 @@ pub fn click_asks(t: Target) -> Option<Why> {
         for label in labels { if has_any(without(label, NOT_FINAL), FINAL_WORDS) { return .Some(.FinalWord) } }
     }
     if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
-    if !describes && asks_to_keep(t, context) && !stays(t, labels) { return .Some(.FinalContext) }
+    // Links, tabs and switches count as buttons here: `Stop`, `Off`, `See you` or `Next` may all be what
+    // ends the thing. Neither the first word nor the kind of element settles it, only the whole text.
+    if asks_to_keep(t, context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
 
     if is_link || t.kind is .Summary { return .None }
     if labels.is_empty() { return .Some(.NoLabel) }
@@ -204,15 +206,6 @@ priv fn is_search(f: Form) -> bool {
 
 /// Whether the dialog asks if something should go on. Cookie banners say `by continuing`.
 priv fn asks_to_keep(t: Target, context: str) -> bool { has_stem(context, KEEPING) && !is_only_about_cookies(t.context) }
-
-/// Whether a click in such a dialog only shows something. Links count as buttons here: many look like
-/// them, and `Stop`, `Skip`, `Close` or `Next` may all be what ends the thing.
-priv fn stays(t: Target, labels: Vec<str>) -> bool {
-    for label in labels { if has_any(label, WAYS_OUT) { return false } }
-    // These show something or wait for another button, unless they say that they lead out.
-    if t.kind is .Tab || t.kind is .Toggle || t.kind is .Summary { return true }
-    all(labels, { l => only_looks(l) })
-}
 
 /// A button that leaves a dialog, or says no with or without one. In a dialog that asks whether
 /// something should go on, leaving may be what ends it.

@@ -1,11 +1,12 @@
 // The host against a fake browser. Needs no browser, so it runs in CI and on Windows.
 import assert from "node:assert/strict"
 import fs from "node:fs"
-import test from "node:test"
-import { ORIGIN, connect, frame, startHost } from "./host.mjs"
+import test, { after } from "node:test"
+import { ORIGIN, connect, endAll, frame, startHost } from "./host.mjs"
 
 const MIB = 1024 * 1024
 const limit = { timeout: 20_000 }
+after(endAll)
 
 async function ready() {
   const host = await startHost()

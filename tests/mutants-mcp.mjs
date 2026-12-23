@@ -1,0 +1,64 @@
+// Removes one check at a time from the MCP server and shows that a test notices.
+//   node tests/mutants-mcp.mjs [part of a name]
+// Every mutant is a program of its own under .blood/mutants-mcp. `blood` must be on PATH.
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+const root = path.resolve(import.meta.dirname, ".."), area = path.join(root, ".blood/mutants-mcp")
+// [name, file, text to replace, replacement, start of the test that must fail]
+const MUTANTS = [
+  ["a page's words are not marked", "show.blood", "if is_from_page(keys[i], values[i]) { page.push", "if false { page.push", "a page's words"],
+  ["only known fields are a page's words", "show.blood", "holds(PAGE_FIELDS, name) || (has_text(v) && !holds(OWN_FIELDS, name))", "holds(PAGE_FIELDS, name)", "a page's words"],
+  ["a line break ends the mark", "show.blood", 'for line in clean(text).split("\\n") { lines.push(line.clone()) }', "lines.push(clean(text))", "a page's words"],
+  ["what the extension says is ours", "tools.blood", 'out.push("| $line\\n")', 'out.push("$line\\n")', "a page's words"],
+  ["a code can be any text", "tools.blood", 'if is_code(code) { code.clone() } else { "failed" }', "code.clone()", "a code or a reason"],
+  ["a reason can be any text", "mcp.blood", "else if is_code(reason)", "else if true", "a code or a reason"],
+  ["what is unknown is called undone", "tools.blood", "refusal(code, may_be_done(answer), ", "refusal(code, false, ", "a refusal is a result"],
+  ["a refusal looks like success", "mcp.blood", "refusal_of(answer), true", "refusal_of(answer), false", "a refusal is a result"],
+  ["a cancelled call goes on", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', 'p.id = ""', "a cancelled request"],
+  ["a cancelled call is answered", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', "p.call.cancel(mut poll, p.serial)", "a cancelled request"],
+  ["calls on one tab overtake each other", "mcp.blood", "if p.begun || !free ||", "if p.begun ||", "calls that change one tab"],
+  ["the `cancel` tool does not look among calls that wait", "mcp.blood", 'request.action == "cancel" && s.recall', "false && s.recall", "the `cancel` tool stops a call that waits"],
+  ["two calls can have one name", "mcp.blood", "!request.id.is_empty() && p.call.request.id == request.id", "false", "a name that a call"],
+  ["each waiting call finds out by itself that nobody answers", "mcp.blood", "if p.changes != 0 && p.call.answer is", "if false && p.call.answer is", "when nobody answers"],
+  ["a cancelled call is tried again", "call.blood", "&& !c.cancelled {", "{", "a cancelled call is not tried"],
+  ["names in an unknown field are ours", "show.blood", "!keys[i].is_empty() || has_text(values[i])", "has_text(values[i])", "a page's words"],
+  ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, names) {", "if false {", "wrong arguments"],
+  ["a picture can be anything", "mcp.blood", '(mime != "image/png" && mime != "image/jpeg") ||', "", "a picture"],
+  ["the version of a request is not looked at", "mcp.blood", "if version != MODERN {", "if false {", "each version"],
+]
+
+const run = (command, args, options) => new Promise((done) => {
+  let out = ""
+  const p = spawn(command, args, options)
+  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d))
+  p.on("close", (code) => done({ code, out }))
+})
+
+async function attempt([name, file, from, to, test], n) {
+  const dir = path.join(area, String(n)), program = path.join(dir, "undertab")
+  fs.mkdirSync(path.join(dir, ".blood"), { recursive: true })
+  fs.cpSync(path.join(root, "cli"), path.join(dir, "cli"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "workspace.blood"), 'Workspace {\n    members: ["cli"]\n}\n')
+  const target = path.join(dir, "cli", file), source = fs.readFileSync(target, "utf8")
+  if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
+  fs.writeFileSync(target, source.replace(from, () => to))
+  const built = await run("blood", ["build", "host.main", "-o", program], { cwd: dir })
+  if (built.code !== 0) return `PROBLEM  ${name}: does not compile:\n${built.out.slice(0, 600)}`
+  const { out } = await run(process.execPath, ["--test", "--test-reporter=tap", "tests/mcp.test.mjs"], { cwd: root, timeout: 60_000, env: { ...process.env, HOST_PROGRAM: program } })
+  const failed = [...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])
+  return failed.some((t) => t.startsWith(test)) ? `caught   ${name}: ${test}` : `PROBLEM  ${name}: ${failed.length ? `only ${failed.join("; ")}` : "survived"}`
+}
+
+fs.rmSync(area, { recursive: true, force: true })
+const jobs = MUTANTS.filter(([name]) => name.includes(process.argv[2] ?? "")), results = []
+let next = 0
+await Promise.all(Array.from({ length: Math.max(1, Math.min(3, os.availableParallelism() - 1)) }, async () => {
+  while (next < jobs.length) { const n = next++; results[n] = await attempt(jobs[n], n); fs.rmSync(path.join(area, String(n)), { recursive: true, force: true }) }
+}))
+console.log(results.join("\n"))
+const bad = results.filter((r) => r.startsWith("PROBLEM")).length
+console.log(`${results.length - bad} of ${results.length} caught`)
+process.exit(bad || !results.length ? 1 : 0)

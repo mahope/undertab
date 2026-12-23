@@ -122,6 +122,37 @@ test "in a dialog about staying, any way out asks, whatever it looks like and ho
     assert click_asks(Target { kind: .Toggle, context: "Log in. Keep me logged in", ..plain("Keep me logged in") }) is .None
 }
 
+test "in a dialog about staying, only whole texts from a short list do not ask" {
+    let kinds = [Kind.Button, .Link, .Submit, .Other, .Toggle, .Tab, .Summary]
+    let at = Target { kind: .Button, href: "https://shop.example/next", form: form_to("https://shop.example/a", false), ..plain("") }
+    for context in ["Do you want to stay?", "Vil du blive?"] {
+        for kind in kinds {
+            // The first word shows, explains or picks something, and the whole says goodbye.
+            for text in [
+                "See you", "See ya", "Show me out", "Find the door", "View exit", "Hide this forever", "Read my lips", "What? No", "About time I went", "Why would I", "How about never"
+                "Om igen, nej", "Om lidt er jeg væk", "Vi ses", "Se dig", "Vis mig ud", "Find en anden", "Hvorfor dog det"
+                "Never", "Don't", "Decline", "Off", "Aldrig", "Fra", "On", "Yes", "Ja", "See details and go", "No, see details", "Details, no"
+            ] {
+                expect(click_asks(Target { kind, text: text.clone(), context: context.clone(), ..at.clone() }) is .Some(_), "$kind $text / $context")
+            }
+            // Both the text and the accessible name must be on the list.
+            for pair in [["See details", "See you"], ["Off", "Show details"], ["How it works", "What? No"], ["Vis detaljer", "Aldrig"]] {
+                expect(click_asks(Target { kind, text: pair[0].clone(), name: pair[1].clone(), context: context.clone(), ..at.clone() }) is .Some(_), "$kind ${pair[0]}, ${pair[1]}")
+            }
+        }
+        for text in ["See details", "Learn more", "How it works", "Privacy policy", "Læs mere", "Vis detaljer", "Sådan fungerer det", "DETAILS >"] {
+            expect(click_asks(Target { kind: .Link, text: text.clone(), context: context.clone(), ..at.clone() }) is .None, "$text / $context")
+        }
+        assert click_asks(Target { kind: .Link, text: "See details", name: "Show details", context: context.clone(), ..at.clone() }) is .None
+        for text in ["See details", "Vis detaljer"] { expect(click_asks(Target { context: context.clone(), ..plain(text) }) is .None, text) }
+    }
+    // What a known text leads to is still judged.
+    assert click_asks(Target { kind: .Link, text: "See details", context: "Do you want to stay?", href: "https://shop.example/cancel", ..at.clone() }) == .Some(.FinalTarget)
+    for text in ["Keep me logged in", "Stay signed in", "Remember me", "Forbliv logget ind", "Husk mig"] {
+        expect(click_asks(Target { kind: .Toggle, context: "Log in. Keep me logged in. Forbliv logget ind", ..plain(text) }) is .None, text)
+    }
+}
+
 test "a harmless text does not excuse the accessible name, nor the other way round" {
     for c in [
         ["Cancel", "Cancel subscription", "Rename the file"], ["Close", "Close account", "Rename the file"], ["Luk", "Luk konto", "Omdøb filen"]

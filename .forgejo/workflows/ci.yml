@@ -17,5 +17,7 @@ jobs:
           SUDO=$(command -v sudo || true)
           $SUDO apt-get update -qq
           $SUDO apt-get install -y -qq --no-install-recommends clang-19 lld-19
+      # sshd run by root needs this folder, writable by root only. Nothing makes it in a container.
+      - run: install -d -m 755 /run/sshd
       - run: scripts/check.sh
       - run: scripts/build-windows-objects.sh

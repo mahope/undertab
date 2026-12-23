@@ -8,6 +8,7 @@
     "@angular/forms": "22.3.4",
     "@angular/platform-browser": "22.3.4",
     "@lexical/rich-text": "0.54.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "angular": "1.8.3",
     "lexical": "0.54.0",
     "prosemirror-commands": "1.7.2",
