@@ -1,51 +1,89 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure } from "./calls.js"
-import { act, type PageAction, type PageResult } from "./page.js"
+import { askPage, confirmCheck, follow, framesOf, mustAsk, pause, type Frame, type Target } from "./page-access.js"
+import { readSettings, realClicksOn } from "./settings.js"
 
-/**
- * A tab the client may act in. `judge` says why the policy core refuses these addresses, if it does.
- * `begin` comes right before anything is done to the page.
- */
-export interface Target { tab: number; judge: (touches: string[]) => string | undefined; begin: () => void }
+/** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
+export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
+
+const GONE = "the page has changed since this reference was read; read it again"
+export type Judged = Frame & { why: string | undefined }
 
 /** Every frame of the tab, with the core's refusal for the frame and the frames it is inside. */
-async function survey({ tab, judge }: Target, selector: string) {
-  const [frames, chains] = await Promise.all([
-    chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: act, args: ["find", selector, ""] }),
-    // A frame without an address of its own has its maker's origin. A sandboxed one has "null", which
-    // the core refuses.
-    chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: () => [origin, ...location.ancestorOrigins] }),
-  ])
-  const touches = new Map(chains.map((c) => [c.documentId, c.result ?? []]))
-  return frames.map((f) => ({ document: f.documentId, top: f.frameId === 0, found: !!f.result?.ok, why: judge(touches.get(f.documentId) ?? []) }))
+export async function survey({ tab, judge }: Target): Promise<Judged[]> {
+  return (await framesOf(tab)).map((f) => ({ ...f, why: judge(f.touches) }))
 }
 
-/**
- * Acts on the element in one frame: the page itself if it has the element, otherwise the only frame
- * that does. `inFrame` leaves the page itself out.
- */
-export async function inPage(target: Target, action: PageAction, selector: string, value = "", inFrame = false): Promise<PageResult> {
-  const frames = await survey(target, selector)
-  const hits = frames.filter((f) => f.found && !f.why && !(inFrame && f.top))
-  // The same answer whether or not the refused frame has the element, so nobody can probe it.
-  if (!hits.length) throw refusal(frames) ?? new Failure("not_found", "element not found")
-  const hit = hits.find((f) => f.top) ?? hits[0]!
-  if (!hit.top && hits.length > 1) throw new Failure("frame_ambiguous", `the selector matches in ${hits.length} frames`)
-  if (action !== "find" && action !== "rect") target.begin()
-  // By document, not by frame: if the frame has moved to another address since, this fails.
-  const [done] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [hit.document] }, func: act, args: [action, selector, value] })
-  if (!done?.result?.ok) throw new Failure(done?.result?.code ?? "page_gone", done?.result?.problem ?? "the page went away")
-  return done.result
-}
-
-const refusal = (frames: { why: string | undefined }[]) => {
+const refusal = (frames: Judged[]) => {
   const refused = frames.find((f) => f.why)
   return refused && new Failure(refused.why!, "a page or frame here is off limits")
 }
 
+/** The document an agent named by its handle. */
+export function named(frames: Judged[], frame: string): Judged {
+  const hit = frames.find((f) => f.nonce === frame)
+  if (!hit) throw new Failure("frame_gone", "the frame is gone or has moved on; read the page again")
+  if (hit.why) throw refusal([hit])!
+  return hit
+}
+
+const which = ({ ref, selector = "", position }: Where) => ({ ...(ref ? { ref } : { selector }), ...(position && { position }) })
+
+/** The one frame to act in: the page itself if it has the element, otherwise the only frame that does. */
+export async function locate(target: Target, where: Where): Promise<Judged> {
+  const frames = await survey(target), open = frames.filter((f) => !f.why)
+  // A reference begins with the name of its document, so there is nothing to search.
+  if (where.ref) {
+    const home = frames.find((f) => f.nonce && where.ref!.startsWith(`${f.nonce}-`))
+    if (!home) throw new Failure("not_found", GONE)
+    if (home.why) throw refusal([home])!
+    return home
+  }
+  const search = where.frame === undefined ? open : [named(frames, where.frame)]
+  const found = await Promise.all(search.map((f) => askPage(target, f, { do: "find", selector: where.selector ?? "" }).catch(() => ({ code: "failed", problem: "no answer" }) as Page.Answer)))
+  target.signal.throwIfAborted()
+  if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
+  const hits = search.filter((_, i) => !found[i]!.problem)
+  // The same answer whether or not the refused frame has the element, so nobody can probe it.
+  if (!hits.length) throw (where.frame === undefined && refusal(frames)) || new Failure("not_found", "element not found")
+  const top = hits.find((f) => f.path === "")
+  if (!top && hits.length > 1) throw new Failure("frame_ambiguous", `the selector matches in ${hits.length} frames: ${hits.map((f) => f.nonce).join(", ")}`)
+  return top ?? hits[0]!
+}
+
+/** Acts on the element, in one frame. */
+export async function inPage(target: Target, ask: Omit<Page.Ask, "ref" | "selector" | "position">, where: Where): Promise<Page.Answer> {
+  const frame = await locate(target, where), full: Page.Ask = { ...ask, ...which(where) }
+  const answer = await mustAsk(target, frame, full)
+  if (answer.later) {
+    const { code = "failed", problem } = await confirmCheck(target, frame, full)
+    if (problem) throw new Failure(code, problem)
+  }
+  return answer.click ? { click: await follow(target, frame, answer.click) } : answer
+}
+
+/** Waits until something is on the page, or in the frame that is named. The call's own time limit ends it. */
+export async function appears(target: Target, what: { selector?: string; text?: string; frame?: string }): Promise<void> {
+  const ask: Page.Ask = what.selector === undefined ? { do: "text", value: what.text! } : { do: "find", selector: what.selector }
+  for (;;) {
+    target.signal.throwIfAborted()
+    const from = performance.now()
+    // While the page moves to another address it may have no document to ask.
+    const frames = await survey(target).catch(() => [])
+    if (frames[0]?.why) throw refusal(frames)!
+    const search = what.frame === undefined ? frames.filter((f) => !f.why) : frames.length ? [named(frames, what.frame)] : []
+    const found = await Promise.all(search.map((f) => askPage(target, f, ask).catch(() => ({}) as Page.Answer)))
+    if (found.some((a) => a.there)) return
+    if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
+    if (!frames.length) await chrome.tabs.get(target.tab).catch(() => { throw new Failure("page_gone", "the tab was closed") })
+    // A large page takes a while to look through, and must have time for itself too.
+    await pause(Math.max(200, 3 * (performance.now() - from)))
+  }
+}
+
 /** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */
 async function refuseMixed(target: Target): Promise<void> {
-  const why = refusal(await survey(target, ":root"))
+  const why = refusal(await survey(target))
   if (why) throw why
 }
 
@@ -83,38 +121,80 @@ const attached = async <T>(tab: number, work: (send: (method: string, params: ob
   }
 }
 
-/** A click from the browser's own input path. `frame` selects the iframe the element is in. */
-export async function debuggerClick(target: Target, selector: string, frame?: string): Promise<void> {
+/** Where the element is in the window. Each frame on the way out adds its own place in its parent. */
+async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x: number; y: number }> {
+  if (frame.path === null) throw new Failure("not_supported", "the element is in a frame whose place in the page is unknown")
+  let { point: at } = await mustAsk(target, frame, { do: "point", ...which(where) })
+  const frames = await survey(target), path = frame.path ? frame.path.split(".") : []
+  while (path.length) {
+    const index = Number(path.pop()), parent = frames.find((f) => f.path === path.join(".") && !f.why)
+    if (!parent) throw new Failure("not_found", "the page changed on the way to the element")
+    ;({ point: at } = await mustAsk(target, parent, { do: "outward", index, at: at! }))
+  }
+  return at!
+}
+
+/**
+ * The debugger takes the keyboard from the user's page, in Vivaldi with every click and in Chrome with some.
+ * So it stays away until the user has turned it on for the site they see in the tab.
+ */
+async function mayPress({ tab }: Target): Promise<void> {
+  if (!realClicksOn(await readSettings(), (await chrome.tabs.get(tab)).url ?? ""))
+    throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click")
+}
+
+/** A click from the browser's own input path, for pages that check for one. `token` as for a click in the page. */
+export async function debuggerClick(target: Target, where: Where, token?: string): Promise<Page.Click> {
   await refuseMixed(target)
-  const { tab } = target
-  const outer = frame ? (await chrome.scripting.executeScript({
-    target: { tabId: tab },
-    args: [frame],
-    func: (s: string) => { const b = document.querySelector(s)!.getBoundingClientRect(); return { x: b.x, y: b.y } },
-  }))[0]!.result! : { x: 0, y: 0 }
-  const { rect } = await inPage(target, "rect", selector, "", !!frame)
-  const at = { x: outer.x + rect!.x, y: outer.y + rect!.y }
+  await mayPress(target)
+  const { tab } = target, frame = await locate(target, where)
+  const look = async (expected?: string) => (await mustAsk(target, frame, { do: "watch", ...which(where), ...(expected && { token: expected }) })).facts!
+  const facts = await look(token)
+  await pointOf(target, frame, where) // Refuses before the debugger comes, if it can.
+  // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
+  // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
+  const modifiers = facts.newTab || (facts.kind === "button" && !facts.deed.target.href) ? 2 : 0
+  await mayPress(target) // The tab may have moved to another site while we looked.
   target.begin()
-  await attached(tab, async (send) => {
+  const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
     await send("Emulation.setFocusEmulationEnabled", { enabled: true })
     await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
-    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 })
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 })
+    // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
+    // So the place is found again with the pointer already on it, as the last thing before the press.
+    let at = await pointOf(target, frame, where)
+    for (let tries = 1; ; tries++) {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+      await look(facts.token)
+      const now = await pointOf(target, frame, where), still = Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1
+      if (still) break
+      if (tries === 3) throw new Failure("failed", "the element does not hold still")
+      at = now
+    }
+    await mustAsk(target, frame, { do: "arm", ...which(where) })
+    // The last look at whether the call still stands. What is pressed must also be let go.
+    target.begin()
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
+    // No answer means that the press did something: the page left, or shows a dialog.
+    const guard = await askPage(target, frame, { do: "disarm" }, 1000).catch(() => null)
+    if (guard?.missed) throw new Failure("failed", "the page moved the element just before the press, which was stopped")
     // Detaching at once can drop what the click started.
-    await new Promise((r) => setTimeout(r, 100))
+    await pause(100)
+    return guard?.came
   })
+  // The page can move another frame over the element, and nothing in this one hears of a press there.
+  if (came === false) throw new Failure("failed", "the click was not seen to reach the element, so what it did is unknown; read the page again")
+  return follow(target, frame, { hit: facts, changed: [] })
 }
 
 /** Only for the comparison in the typing test: this is the method the design rules out. */
-export async function debuggerType(target: Target, selector: string, text: string): Promise<void> {
+export async function debuggerType(target: Target, where: Where, text: string): Promise<void> {
   await refuseMixed(target)
-  const { tab } = target
   target.begin()
-  await chrome.scripting.executeScript({ target: { tabId: tab }, args: [selector], func: (s: string) => document.querySelector<HTMLElement>(s)!.focus() })
-  await attached(tab, async (send) => {
+  await inPage(target, { do: "focus" }, where)
+  await attached(target.tab, async (send) => {
     for (const key of text) {
       await send("Input.dispatchKeyEvent", { type: "keyDown", text: key, key })
       await send("Input.dispatchKeyEvent", { type: "keyUp", key })

@@ -12,7 +12,9 @@
     "debugger",
     "nativeMessaging",
     "scripting",
-    "tabs"
+    "storage",
+    "tabs",
+    "webNavigation"
   ],
   "host_permissions": [
     "<all_urls>"

@@ -74,7 +74,7 @@ const GOOD = {
 
 test("every tool sends its call, and the extension takes it as it is", limit, async () => {
   const b = await startBrowser({ helper }, async () => ({ sent: true })), s = startServer(b)
-  for (const [name, args] of [...Object.entries(GOOD), ["wait", { tab: 1, for: "load" }], ["download", { tab: 1, ref: "e2" }], ["fill", { tab: 1, ref: "e1", text: "" }], ["read", { tab: 1, id: "mine", timeoutMs: 1000 }]]) {
+  for (const [name, args] of [...Object.entries(GOOD), ["wait", { tab: 1, for: "load" }], ["download", { tab: 1, ref: "e2" }], ["fill", { tab: 1, ref: "e1", text: "" }], ["read", { tab: 1, id: "mine", timeoutMs: 1000 }], ["read", { tab: 1, ref: "e1", from: "a page", limit: 500 }], ["read", { tab: 1, selector: "main", frame: "f3" }], ["click", { tab: 1, ref: "e1", real: true }]]) {
     const { result } = await s.call(name, args)
     if (name === "screenshot") { assert.equal(result.isError, true); continue }
     assert.equal(result.isError, false, `${name}: ${words(result).text}`)
@@ -91,6 +91,7 @@ test("wrong arguments are explained in a result, repeat nothing, and are not sen
     ["open", {}], ["open", { url: 7 }], ["open", { url: "" }], ["open", { url: "https://a.example", do: "script" }], ["list", { tab }], ["close", { tab: "1" }], ["close", { tab: 0 }], ["close", { tab: 1.5 }], ["close", { tab: 2 ** 60 }],
     ["handoff", { tab, message: "x".repeat(501) }], ["wait", { tab, for: "ready" }], ["wait", { tab, for: { selector: "a", text: "b" } }], ["wait", { tab, for: { frame: "f1" } }], ["wait", { tab, for: { text: "a", x: 1 } }],
     ["screenshot", { tab, format: "gif" }], ["fill", { tab, ref }], ["fill", { tab, text: "a" }], ["fill", { tab, ref, selector: "a", text: "a" }], ["fill", { tab, ref, frame: "f1", text: "a" }], ["fill", { tab, ref, text: null }],
+    ["read", { tab, ref, selector: "a" }], ["read", { tab, ref, frame: "f1" }], ["read", { tab, limit: 0 }], ["click", { tab, ref, real: "yes" }], ["click", { tab, real: true }],
     ["select", { tab, ref, options: [] }], ["select", { tab, ref, options: "a" }], ["check", { tab, ref, checked: "yes" }], ["click", { tab, ref, position: { x: 1 } }], ["click", { tab, ref, position: { x: 1, y: "2" } }],
     ["upload", { tab, ref, files: [{ name: "a" }] }], ["download", { tab }], ["download", { tab, ref, url: "https://a.example" }], ["cancel", {}], ["cancel", { call: "" }],
     ["list", { timeoutMs: 999 }], ["list", { timeoutMs: 600_001 }], ["list", { id: "" }], ["list", { id: "a\nb" }], ["list", { id: "x".repeat(65) }], ["list", { __proto__x: 1 }], ["open", { url: "https://a.example", [secret]: secret }],

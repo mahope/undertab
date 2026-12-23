@@ -4,8 +4,9 @@
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
-import { debuggerClick, debuggerType, inPage } from "./tabs.js"
-import { addAgent, allow, handlers, policy, refusal, selectorOf } from "./worker.js"
+import { saveSettings } from "./settings.js"
+import { debuggerType, inPage, locate } from "./tabs.js"
+import { addAgent, allow, clickOn, handlers, policy, refusal } from "./worker.js"
 
 const AGENTS = 24
 const loading = performance.now()
@@ -13,6 +14,8 @@ let policyLoadMs = 0
 void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
+  // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
+  await saveSettings({ realClicks: ["localhost"] })
   for (let i = 0; i < AGENTS; i++) {
     const id = `agent-${i}`, bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`undertab browser test ${id}`)))
     const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
@@ -20,10 +23,10 @@ void policy.then(async (core) => {
   }
 })
 
-const any = () => true, element = FIELDS.click
+const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
-  echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  plain_click: element, debugger_click: { ...element, frame: any }, debugger_type: { ...element, text: any },
+  echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
+  tell: { tab: any, all: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -45,6 +48,7 @@ Object.assign(handlers, {
     await chrome.tabs.update(user.id, { active: true })
     return { closed: rest.length }
   },
+  async first_tab() { return { tab: Math.min(...(await chrome.tabs.query({})).map((t) => t.id)) } },
   async show({ fields }) { await chrome.tabs.update(fields.tab, { active: true }); return {} },
   async eval_blocked() { try { return { allowed: new Function("return 1")() === 1 } } catch (e) { return { allowed: false, message: String(e) } } },
   raw_host: ({ fields }) => new Promise((done, no) => {
@@ -52,7 +56,77 @@ Object.assign(handlers, {
     port.onMessage.addListener((m) => { done({ received: JSON.stringify(m).length }); port.disconnect() })
     port.onDisconnect.addListener(() => no(new Failure("failed", chrome.runtime.lastError?.message ?? "closed")))
   }),
-  async plain_click(work) { await inPage(await allow(work, "Fill"), "click", selectorOf(work)); return {} },
-  async debugger_click(work) { await debuggerClick(await allow(work, "Fill"), work.fields.selector, work.fields.frame); return {} },
-  async debugger_type(work) { await debuggerType(await allow(work, "Fill"), selectorOf(work), work.fields.text); return {} },
+  /** Lets a test page ask what would be reported for each element it marks. It asks with an event, so that both take turns. */
+  async tell(work) {
+    const target = await allow(work, "Read"), { document } = await locate(target, { selector: "body" })
+    await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [document] }, args: [work.fields.all], func: (all) => {
+      const tell = (e) => {
+        const { targets } = Page.reach(e)
+        if (all) {
+          const { reaches } = Page.facts(e)
+          if (reaches.length !== targets.length || !targets.every((t, i) => reaches[i].startsWith("reset") || reaches[i].endsWith(`#${t.getAttribute("data-t")}`))) throw new Error("the report leaves something out")
+        }
+        e.setAttribute("data-told", targets.map((t) => t.getAttribute("data-t")).join(" "))
+      }
+      const mark = (root) => { for (const e of root.querySelectorAll("*")) { if (e.hasAttribute("data-click")) tell(e); const s = Page.shadow(e); if (s) mark(s) } }
+      addEventListener("undertab-tell", () => mark(document))
+      addEventListener("undertab-tell-at", () => {
+        const root = document.documentElement, on = Page.at(...root.getAttribute("data-at").split(" ").map(Number))
+        root.setAttribute("data-told-at", on ? Page.reach(on).targets.map((t) => t.getAttribute("data-t")).join(" ") : "")
+      })
+    } })
+    return {}
+  },
+  /** Presses each combination with the browser's own input. The page says where, and what came of it. */
+  async press_combos(work) {
+    const { tab } = await allow(work, "Read"), target = { tabId: tab }, send = (method, params) => chrome.debugger.sendCommand(target, method, params)
+    const page = async (expression) => { const r = await send("Runtime.evaluate", { expression, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value }
+    await chrome.debugger.attach(target, "1.3")
+    try {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+      await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
+      const count = await page(`pressing.start(${JSON.stringify(work.fields.what)}, ${Number(work.fields.count)})`)
+      let out
+      for (let i = 0; i < count; i++) {
+        const at = await page(`pressing.place(${i})`)
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+        await page("pressing.ask()")
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 })
+        out = await page(`pressing.taken(${i})`)
+      }
+      return out
+    } finally { await chrome.debugger.detach(target).catch(() => {}) }
+  },
+  /** What reporting everything costs on a page: looks at each thing one can act on, clicks it, and compares. */
+  async price(work) {
+    const target = await allow(work, "Read"), { document } = await locate(target, { selector: "body" })
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [document] }, args: [work.fields.skip], func: (skip) => {
+      const took = new Set(), found = []
+      addEventListener("submit", (e) => { e.preventDefault(); took.add(e.submitter) }, true)
+      addEventListener("reset", (e) => { e.preventDefault(); took.add("reset") }, true)
+      navigation.addEventListener("navigate", (e) => { e.preventDefault(); took.add("link") })
+      const look = (root) => { for (const e of root.querySelectorAll("*")) { if (Page.kind(e) && !e.matches(skip)) found.push(e); const s = Page.shadow(e); if (s) look(s) } }
+      look(window.document)
+      const all = found.map((e) => { const { labels, reaches, deed } = Page.facts(e); return { name: `${Page.kind(e)} "${(labels[0] ?? "").slice(0, 60)}"`, reaches, kind: deed.target.kind, e } })
+      const out = { elements: all.length, nothing: 0, rightly: 0, more: [], refused: [] }
+      for (const { e, name, reaches } of all) {
+        for (const x of window.document.querySelectorAll("[target]")) x.removeAttribute("target")
+        took.clear()
+        e.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, detail: 1 }))
+        if (reaches.length > 1) out.refused.push(name)
+        else if (!reaches.length) out.nothing++
+        else if (took.size) out.rightly++
+        else out.more.push(name)
+      }
+      return out
+    } })
+    return result
+  },
+  /** What the page script says of an element, for the policy core and the approval window. */
+  async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
+  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites }); return {} },
+  /** A click on what was looked at before, and on nothing else. */
+  allowed_click: (work) => clickOn(work, { token: work.fields.token }),
+  debugger_click: (work) => clickOn(work, { real: true, token: work.fields.token }),
+  async debugger_type(work) { await debuggerType(await allow(work, "Fill"), where(work), work.fields.text); return {} },
 })

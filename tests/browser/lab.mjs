@@ -23,9 +23,10 @@ const BROWSERS = {
 
 /**
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
- * default one inside a temporary home folder. The host is registered in the same folder.
+ * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
+ * arguments for the browser.
  */
-export async function startLab(kind, { where = "profile" } = {}) {
+export async function startLab(kind, { where = "profile", args = [] } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
@@ -69,7 +70,7 @@ export async function startLab(kind, { where = "profile" } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", `${site.url}/user`])
+    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
     const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
@@ -78,20 +79,22 @@ export async function startLab(kind, { where = "profile" } = {}) {
     const agent = async () => {
       const c = await connect(port), id = `agent-${agents++}`, secret = createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
       const a = await new Agent(id, secret, (m) => c.send(JSON.stringify(m)), async () => { const m = await c.replies.next(); return m && JSON.parse(m) }).hello()
-      const ask = async ({ do: action, timeoutMs, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs }); return r.ok ? r.value : { error: r.error.code, message: r.error.message } }
+      const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, message: r.error.message, sent: r.error.sent } }
       const must = async (request) => { const r = await ask(request); if (r.error) throw new Error(`${request.do}: ${r.error}: ${r.message}`); return r }
       // The extension adds the agents while the browser starts.
       await until(async () => (await ask({ do: "list" })).error !== "not_signed_in", "the agent's key")
-      return { id, secret, ask, must }
+      return { id, secret, ask, must, leave: () => c.socket.destroy() }
     }
     const screenshot = (file) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1440x960", "-i", env.DISPLAY, "-frames:v", "1", file], { env })
-    return { kind, site, x, env, port, portFile, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
+    const field = kind === "vivaldi" ? ["500", "174"] : ["500", "313"] // Where the user's field is on the screen.
+    return { kind, site, x, field, env, port, portFile, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
   } catch (e) { await stop(); throw e }
 }
 
 /** Serves the test pages and collects what they report. No measurement goes through devtools. */
 async function startSite() {
-  const site = { user: { loaded: false, value: "", events: [] }, forms: {}, hits: new Set() }, latest = {}
+  const site = { user: { loaded: false, value: "", events: [], times: [] }, forms: {}, hits: new Set() }, latest = {}, waiting = []
+  site.command = async (code) => { await until(() => waiting.length, "a page that takes commands"); for (const r of waiting.splice(0)) r.writeHead(200).end(code) }
   const server = http.createServer(async (q, r) => {
     const url = new URL(q.url, "http://localhost")
     if (q.method === "POST") {
@@ -102,7 +105,7 @@ async function startSite() {
         site.user.loaded = true
         if ("value" in data) { if (newer("value")) site.user.value = data.value }
         else if ("focused" in data) { if (newer("focused")) site.user.focused = data.focused }
-        else site.user.events.push(data.event)
+        else { site.user.events.push(data.event); site.user.times.push(data) }
       }
       if (url.pathname === "/report/form" && newer(data.name)) site.forms[data.name] = data.values
       if (url.pathname === "/report/hit") site.hits.add(data.id)
@@ -110,6 +113,9 @@ async function startSite() {
     }
     if (q.method === "OPTIONS") return r.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }).end()
     if (url.pathname === "/arrived") site.hits.add(url.searchParams.get("id"))
+    if (url.pathname === "/slow") await sleep(Number(url.searchParams.get("ms") ?? 300))
+    // A page that asks for commands gets the next one when there is one.
+    if (url.pathname === "/command") { r.on("close", () => { const i = waiting.indexOf(r); if (i >= 0) waiting.splice(i, 1) }); return void waiting.push(r) }
     if (url.pathname === "/never") return // A page that never finishes loading.
     const page = pages(url, site.port)
     if (!page) return r.writeHead(404).end()
@@ -131,7 +137,47 @@ export function typeAsUser(lab) {
       typed += word
     }
   })()
+  done.catch(() => {}) // Seen by stop(). Without this, a failing test is hidden by the typing it interrupts.
   return { stop: async () => { go = false; await done; return typed } }
+}
+
+/** How an answer is written in the tests: "ok", or the code, with the message if `want` has one. */
+export const said = (answer, want = "") => (!answer.error ? "ok" : want.includes(": ") ? `${answer.error}: ${answer.message}` : answer.error)
+
+/**
+ * For a script that compares answers while the user types: `check` runs one action and notes whether
+ * the answer and what the pages noticed are as wanted, and `user` stops the typing and says whether the
+ * user's tab was left alone.
+ */
+export async function suite(lab, agent) {
+  const { site, x } = lab, cases = {}
+  x("type", "--delay", "35", "start ")
+  await until(() => site.user.value === "start ", "the user's typing to arrive", 5000)
+  const active = () => { try { return x("getactivewindow") } catch { return "" } } // Fails while no window is.
+  const window = await until(active, "an active window"), events = site.user.events.length, typing = typeAsUser(lab)
+  const check = async (name, tab, request, want, wantHits) => {
+    site.hits.clear()
+    const answer = await agent.ask({ tab, ...request })
+    await sleep(150)
+    const got = { answer: said(answer, want), hits: [...site.hits].sort() }
+    cases[name] = { pass: got.answer === want && got.hits.join() === wantHits.join(), ...got }
+    return answer
+  }
+  const user = async () => {
+    const typed = "start " + (await typing.stop())
+    await until(() => site.user.value === typed, "", 3000).catch(() => {})
+    const exact = site.user.value === typed, noticed = site.user.events.slice(events), sameWindow = await until(active, "an active window") === window
+    return { untouched: exact && !noticed.length && sameWindow, characters: typed.length, exact, noticed, sameWindow, ...(!exact && { typed: typed.slice(0, 200), got: site.user.value.slice(0, 200) }) }
+  }
+  return { cases, check, user }
+}
+
+/** Prints the result and fails if a case is wrong or the user noticed anything. */
+export function report(out) {
+  const cases = Object.values(out.cases)
+  out.failed = cases.filter((c) => !c.pass).length; out.of = cases.length
+  console.log(JSON.stringify(out, null, 1))
+  if (out.failed || out.user?.untouched === false) { console.error(`Error: ${out.failed} of ${out.of} cases are wrong${out.user?.untouched === false ? ", and the user's tab was touched" : ""}`); process.exitCode = 1 }
 }
 
 export const load = () => os.loadavg()[0].toFixed(1)

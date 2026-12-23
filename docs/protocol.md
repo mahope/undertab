@@ -2,7 +2,7 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest. Of the values under "Actions", `click` gives only `sent` so far, not `changed` and `opened`.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `read`, `wait`, `fill`, `select`, `check`, `click` and `cancel`, the page's part of them through the [page scripts](research/phase-1-pages.md). `select` takes one value. It answers `not_supported` to the rest.
 
 **Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
 
@@ -64,7 +64,7 @@ The session is a random challenge for this connection. It ends with the connecti
 
 ```json
 { "v": 1, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
-  "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"e14\"}", "mac": "…" }
+  "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"k3m9xa-14\"}", "mac": "…" }
 ```
 
 `body` is the call as JSON *text*, so that what is signed is exactly what is read. Its fields:
@@ -110,9 +110,11 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 
 **Tab:** the number `open` returned. An agent sees only its own tabs. Any other number gives `foreign_tab`, whether the tab exists or not.
 
-**Frame:** a handle such as `"f3"`, from `read`. It stands for one *document* in one frame, not for the frame as a place. When the frame navigates the handle is dead and gives `frame_gone`. `"f0"` is the document of the page itself when it was read.
+**Handles are text.** A client sends them back as they came and reads nothing into them. The examples here show how they look today.
 
-**Element:** `ref`, a handle from `read` that also settles the frame, or `selector`, a CSS selector that may come with `frame`. Without `frame`, a selector means the page itself if it matches there, otherwise the one frame it matches in. If several do, the call fails with `frame_ambiguous` and lists their handles.
+**Frame:** a handle such as `"k3m9xa"`, from `read`. It stands for one *document* in one frame, not for the frame as a place. When the frame navigates the handle is dead and gives `frame_gone`. The page itself has one too, the first in `frames`.
+
+**Element:** `ref`, a handle such as `"k3m9xa-14"` from `read` that also settles the frame, or `selector`, a CSS selector that may come with `frame`. Without `frame`, a selector means the page itself if it matches there, otherwise the one frame it matches in. If several do, the call fails with `frame_ambiguous` and lists their handles.
 
 An answer never says whether a refused frame holds the element.
 
@@ -126,13 +128,13 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own | read |
 | `close` | | | read |
 | `handoff` | `message`, required, 1 to 500 characters | | read |
-| `read` | `frame`, optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]` | read |
+| `read` | `frame`, or an element, optional. `from`: the `next` of an earlier answer, and `limit`: characters, 500 to 1,000,000, 20,000 if left out; both optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]`, `next` if there is more, `changed` if the page has changed since the part before | read |
 | `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met` | read |
 | `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
 | `check` | element, `checked` | `checked` | write; asks by the rules for clicks |
-| `click` | element, `position`: `{x, y}` from its corner, optional | `sent`, `changed`, `opened`: new tabs | write or final |
+| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
@@ -140,6 +142,12 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
+- `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`.
+- `click` is refused if it could get to more than one link or submit button, and the error names them. It says what could happen, not what would: the browser may stop before some of them.
+- `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
+- `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
+- `wait` ends with `timeout` if what it waits for does not come.
+- `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
 - `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
 - After `handoff` the tab belongs to the user and is a foreign tab to the agent.
@@ -152,7 +160,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 { "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
-`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. `unsupported_version` also has `"supported": [1]` in `error`.
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [1]` in `error`.
 
 A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
 
@@ -167,17 +175,18 @@ Clients act on `code`:
 | `stopped` | The user has stopped all agents | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
 | `foreign_tab` | Not one of the agent's tabs | No |
-| `malformed`, `not_web` | An address that cannot be read or is not a web page, or an action that does not say which element or file it is about | No |
+| `malformed`, `not_web` | An address that cannot be read or is not a web page, an action that does not say which element or file it is about, or a selector that cannot be read | No |
 | `blocked_site`, `outside_sites` | The page, a frame, the file, or where the element leads is off limits | No |
 | `read_only`, `script_off` | The agent lacks the right | No |
-| `use_download` | A download link must go through `download` | With `download` |
+| `use_download` | A download link must go through `download`, also when it only lies around what is clicked | With `download` |
+| `real_click_off` | The user has not turned on clicks with the browser's own input for this site. Nothing was sent | Without `real`, or with `handoff` |
 | `too_many_asks` | Five questions from this agent are open | When one is answered |
 | `denied` | The user said no | Not without a new reason |
 | `ask_expired` | Nobody answered within five minutes | Only if the user is there |
 | `approval_void` | The page or the button changed while the user decided | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
-| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, or this build cannot do it; the page went away | After reading again |
+| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it or a click could set off more than one thing, or this build cannot do it; the page went away | After reading again |
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
@@ -235,10 +244,10 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
 
 **The extension's duties.** The core cannot check these. The model check assumes them, and shows what goes wrong without the first two.
 
-1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched.
+1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched. The script asks the worker right before it acts whether the call still stands: a busy page runs a script when it has time, and by then the call may have been cancelled.
 2. **Drop what is under way when the user intervenes.** After any change by the user (stop, rights, block list, an answer), calls that are allowed but not carried out are cancelled. So is one that is not carried out within five seconds.
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
-4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop.
+4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop. So are the user's settings, under `settings`: `realClicks` is the list of sites where `click` may use the browser's own input, each with everything under it, and empty from the start. The site is that of the page in the tab, whatever frame the element is in. No call can change it.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
 6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
 

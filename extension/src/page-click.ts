@@ -1,0 +1,198 @@
+/** `click`: pointer and mouse events in the page, and an honest account of what came of them. */
+namespace Page {
+  /** A click that was sent. The `click` event reached the element; what the page did with it is not known. */
+  export interface Click {
+    /** What was hit. */
+    hit: Facts
+    /**
+     * What was seen to change after the click: "address", "content", "value", "focus" or "left" when
+     * the page went away. Empty means that nothing was seen, not that nothing happened. A page that
+     * changes by itself can be the cause as well.
+     */
+    changed: string[]
+  }
+
+  /** The innermost element at a point of the window. */
+  export function at(x: number, y: number): Element | null {
+    let hit = Document.prototype.elementFromPoint.call(document, x, y)
+    for (let inside = hit && shadow(hit); inside; inside = hit && shadow(hit)) {
+      const inner = DocumentFragment.prototype.isPrototypeOf(inside) ? inside.elementFromPoint(x, y) : null
+      if (!inner || inner === hit) break
+      hit = inner
+    }
+    return hit
+  }
+  const call = (el: Element) => { const { all: [name] } = names(el); return `${kind(el) ?? get.tag(el)}${name ? ` "${clean(name, 80).replaceAll('"', "'")}"` : ""}` }
+
+  /**
+   * Whether a press on what lies at some point counts as one on the element. `real`: with the browser's own
+   * input, which can also hit a link inside a drawing that cannot be looked into.
+   */
+  function counts(el: Element, real = false): (on: Element) => boolean {
+    const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = reach(el)
+    // What lies inside is as good as the element if it is no button of its own, or one that is called
+    // the same, and if a click on it can get to the same things.
+    const alike = (a: Element[], b: Element[]) => { const x = new Set(a), y = new Set(b); return x.size === y.size && a.every((e) => y.has(e)) }
+    const same = (on: Element) => {
+      const { targets, controls, unseen } = reach(on)
+      return !(real && unseen) && alike(targets, wanted.targets) && alike([...controls, target], [...wanted.controls, target])
+    }
+    const part = (on: Element) => {
+      for (let at: Element | null = on; at && at !== el && at !== target; at = over(at)) if (kind(at)) {
+        const called = names(at).all
+        if (!called.length || !called.every((name) => mine.has(name))) return false
+      }
+      return true
+    }
+    // The label around a hidden control is as good as the control.
+    return (on) => ((within(on, el) || within(on, target)) ? part(on) : on instanceof HTMLLabelElement && within(el, on)) && same(on)
+  }
+
+  const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
+  const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
+  export interface Point { x: number; y: number; on: Element }
+  /**
+   * A point where the element is on top, trying its middle first. Otherwise what covers the middle.
+   * `position` is the one point to try, from the element's corner. `real` as for `counts`.
+   */
+  export function point(el: Element, position?: { x: number; y: number }, real = false): Point | Problem {
+    Element.prototype.scrollIntoView.call(el, { block: "center", inline: "center", behavior: "instant" })
+    const good = counts(el, real), unseen = (on: Element | null) => real && on && reach(on).unseen && counts(el)(on)
+    if (position) {
+      const b = box(el), x = b.x + position.x, y = b.y + position.y, on = at(x, y)
+      if (on && good(on)) return { x, y, on }
+      if (unseen(on)) return UNSEEN
+      return on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window")
+    }
+    let covered = "", dark = false
+    // A link over two lines is two boxes, and the middle of both together can be outside it.
+    for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
+      for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]] as const) {
+        const x = b.x + b.width * fx, y = b.y + b.height * fy, on = at(x, y)
+        if (on && good(on)) return { x, y, on }
+        if (unseen(on)) dark = true
+        covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
+      }
+    }
+    return dark ? UNSEEN : hidden(covered || "nothing: it has no size")
+  }
+
+  /**
+   * A press from the debugger goes to a point, and the page can put something else there at the last
+   * moment. Armed, the page scripts stop a press that lands on anything else. They hear nothing of one
+   * that lands in another frame, so they also tell whether the click came.
+   */
+  let guard: { good: (on: Element) => boolean; until: number; missed: boolean; came: boolean } | null = null
+  export const arm = (el: Element): void => { guard = { good: counts(el, true), until: performance.now() + 3000, missed: false, came: false } }
+  /** Ends the guard. `missed`: it stopped the press. `came`: the click reached the element. Neither is said by a new document. */
+  export const disarm = (): { missed?: boolean; came?: boolean } => { const { missed, came } = guard ?? {}; guard = null; return missed === undefined ? {} : { missed, came: came! } }
+  export const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]
+  export function onPress(e: MouseEvent): void {
+    // Expires by itself, or a click of the user's could meet it if the worker is gone.
+    if (!guard || !e.isTrusted || e.timeStamp > guard.until) return
+    // The rest of the press goes where this one went. The page may have heard it first and moved things
+    // since, so its own target counts. Only what lies in a closed shadow root has to be looked up.
+    const { good } = guard, lands = () => {
+      const on = e.composedPath()[0], inner = on instanceof Element && shadow(on) ? at(e.clientX, e.clientY) : null
+      return on instanceof Element && (good(on) || (!!inner && within(inner, on) && good(inner)))
+    }
+    if (e.type === "pointerdown") guard.missed = !lands()
+    // A click that ends up elsewhere, because the page moved things between press and release, stops here.
+    const astray = e.type === "click" && !guard.missed && !lands()
+    if (e.type === "click" && !guard.missed && !astray) guard.came = true
+    if (guard.missed || astray) { e.preventDefault(); e.stopImmediatePropagation() }
+  }
+
+  /** Which of the window's frames an element shows. Frames in a shadow root have no number. */
+  export const frameNumber = (el: Element): number => {
+    if (!(el instanceof HTMLIFrameElement || el instanceof HTMLFrameElement)) return -1
+    for (let i = 0; i < length; i++) if (window[i] === el.contentWindow) return i
+    return -1
+  }
+  /** Turns a point in a frame into a point in this window, if nothing covers the frame there. */
+  export function outward(index: number, from: { x: number; y: number }): Answer {
+    const el = [...all(document, "iframe,frame")].find((f) => frameNumber(f) === index) as HTMLElement | undefined
+    if (!el) return no("not_found", "the page changed on the way to the element")
+    const b = box(el), style = getComputedStyle(el), sx = b.width / el.offsetWidth, sy = b.height / el.offsetHeight
+    const x = b.x + (el.clientLeft + parseFloat(style.paddingLeft) + from.x) * sx, y = b.y + (el.clientTop + parseFloat(style.paddingTop) + from.y) * sy
+    const on = at(x, y)
+    return on === el ? { point: { x, y } } : hidden(on ? call(on) : "nothing: it is outside the window")
+  }
+
+  /** The click whose effects are being looked for. One is enough: the next click starts over. */
+  let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void } | null = null
+  export function observe(el: Element): void {
+    watch?.stop()
+    const seen = new Set<string>(), address = location.href, before = fieldText()
+    const observer = new MutationObserver(() => seen.add("content"))
+    const deep = { subtree: true, childList: true, characterData: true, attributes: true }
+    observer.observe(document, deep)
+    // Changes in a shadow root are not seen from outside it.
+    for (let root = rootOf(el); root instanceof ShadowRoot; root = rootOf(root.host)) observer.observe(root, deep)
+    const look = () => {
+      if (observer.takeRecords().length) seen.add("content")
+      if (location.href !== address) seen.add("address")
+      if (activeElement() !== watch?.active) seen.add("focus")
+      if (fieldText() !== before) seen.add("value")
+    }
+    watch = { seen, active: activeElement(), look, stop: () => observer.disconnect() }
+  }
+  const fieldText = () => hash([...all(document, "input,textarea,select")].map((f) => (f instanceof HTMLInputElement && /^(checkbox|radio)$/.test(f.type) ? f.checked : (f as HTMLInputElement).value)).join("\n"))
+  /** What has changed since the last click. The worker asks again for a while: it has timers, we have not. */
+  export const seen = (): string[] => { watch?.look(); return [...(watch?.seen ?? [])] }
+
+  /** Why this is not something to click, whoever does it. `token`: only if it is still what was looked at when the click was allowed. */
+  export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
+    const target = pressed(el), { controls } = reach(el)
+    if (token && token !== hit.token) return no("approval_void", "the element or its form has changed since the click was allowed")
+    if (matches(target, ":disabled")) return no("not_supported", "the element is disabled")
+    if (hit.download) return no("use_download", "a download link is not clicked; use download")
+    if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
+    if ([target, ...controls].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")
+    return target instanceof HTMLSelectElement ? no("not_supported", "a click opens no list here; use select") : null
+  }
+
+  export async function click(el: Element, go: Go, token?: string, position?: { x: number; y: number }): Promise<Click | Problem> {
+    const first = facts(el), early = unfit(el, first, token) ?? point(el, position)
+    if ("problem" in early) return early
+    const ended = await go()
+    if (ended) return ended
+    // Everything once more: the page can have changed while we asked. From here on it gets no turn.
+    const hit = facts(el), place = unfit(el, hit, first.token) ?? point(el, position)
+    if ("problem" in place) return place
+    const { x, y, on } = place
+    observe(el)
+
+    const mouse = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: screenX + x, screenY: screenY + y, button: 0 }
+    const pointer = { ...mouse, pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1 }
+    const send = (event: Event) => EventTarget.prototype.dispatchEvent.call(on, event)
+    const path: Element[] = []
+    for (let up_: Element | null = on; up_; up_ = up(up_)) path.unshift(up_)
+    send(new PointerEvent("pointerover", pointer))
+    for (const p of path) EventTarget.prototype.dispatchEvent.call(p, new PointerEvent("pointerenter", { ...pointer, bubbles: false, cancelable: false }))
+    send(new MouseEvent("mouseover", mouse))
+    for (const p of path) EventTarget.prototype.dispatchEvent.call(p, new MouseEvent("mouseenter", { ...mouse, bubbles: false, cancelable: false }))
+    send(new PointerEvent("pointermove", pointer))
+    send(new MouseEvent("mousemove", mouse))
+    const legacy = send(new PointerEvent("pointerdown", { ...pointer, buttons: 1, pressure: 0.5 }))
+    if (!legacy || send(new MouseEvent("mousedown", { ...mouse, buttons: 1, detail: 1 }))) {
+      let focusable: Element | null = on
+      while (focusable && !matches(focusable, "a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]:not([contenteditable=false])")) focusable = up(focusable)
+      focus(focusable)
+      if (watch) watch.active = activeElement() // Our doing, not the page's.
+    }
+    send(new PointerEvent("pointerup", pointer))
+    if (legacy) send(new MouseEvent("mouseup", { ...mouse, detail: 1 }))
+
+    // The page has had the press. If it used it to turn this into another button, stop here.
+    if (!get.connected(on)) return no("failed", "the page took the element away as it was pressed")
+    const now = facts(el)
+    if (!counts(el)(on) || now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.reaches.join("\n") !== hit.reaches.join("\n") || now.form?.method !== hit.form?.method)
+      return no("failed", "the page changed the element as it was pressed")
+    // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
+    // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.
+    send(hit.newTab ? new MouseEvent("click", { ...mouse, detail: 1, ctrlKey: true }) : new PointerEvent("click", { ...pointer, detail: 1 }))
+    await settle()
+    return { hit, changed: seen() }
+  }
+}

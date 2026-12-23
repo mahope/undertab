@@ -1,0 +1,210 @@
+/** The service worker's side of the page scripts: loads them into a document and talks to them. */
+import { Failure } from "./calls.js"
+
+/**
+ * A tab a call may act in. `judge` says why the policy core refuses these addresses, if it does.
+ * `begin` comes right before anything is done to the page, and throws if the call has ended.
+ */
+export interface Target { tab: number; judge: (touches: string[]) => string | undefined; begin: () => void; signal: AbortSignal }
+
+/** In this order. Each adds to the global `Page` of the extension's isolated world. */
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page.js"]
+
+export interface Frame {
+  document: string
+  /** Its place: "" for the page itself, "1" for its second frame, "1.0" for the first one in that. Null if it cannot be told. */
+  path: string | null
+  /** What it is judged by: its own origin, and that of every frame around it. */
+  touches: string[]
+  address: string
+  /** Name of the document in references and as a frame's handle, once the page scripts are there. */
+  nonce: string | undefined
+  /** Too small to show anything. */
+  tiny: boolean
+}
+
+/** Runs in every frame, also in refused ones, so it reads nothing but whose the frame is. */
+const who = () => {
+  // A frame without an address of its own, such as srcdoc, has its maker's origin. A sandboxed one has
+  // "null", which the core refuses.
+  const touches = [origin, ...location.ancestorOrigins]
+  // Other sites' windows can be counted and compared, and no page can change what we see of them.
+  // A frame in a shadow root is not counted by its parent.
+  const path: number[] = []
+  let found = true
+  for (let at: Window = window; at !== at.parent; at = at.parent) {
+    let i = 0
+    while (i < at.parent.length && at.parent[i] !== at) i++
+    if (i === at.parent.length) found = false
+    path.unshift(i)
+  }
+  const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as { state?: { nonce: string } } | undefined
+  return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
+}
+
+/** Every frame of a tab, the page itself first. */
+export async function framesOf(tab: number): Promise<Frame[]> {
+  // A frame that is still loading must not hold up the others.
+  const all = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, injectImmediately: true, func: who })
+  const order = (f: Frame) => (f.path === "" ? [] : (f.path ?? "9999").split(".").map(Number))
+  return all.flatMap((f) => (f.result ? [{ document: f.documentId, ...f.result }] : [])).sort((a, b) => {
+    const x = order(a), y = order(b)
+    for (let i = 0; ; i++) if (x[i] !== y[i] || x[i] === undefined) return (x[i] ?? -1) - (y[i] ?? -1)
+  })
+}
+
+const run = (ask: Page.Ask) => {
+  // An element with the id "Page" is on the window too, but not as the window's own property.
+  const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as typeof Page | undefined
+  // Left alone, an error in there comes out as no answer at all.
+  return page ? page.run(ask).catch((e: unknown) => ({ code: "failed", problem: `the page script failed: ${String(e).slice(0, 200)}` })) : null
+}
+const nonce = () => Page.state.nonce
+
+/** Loads the scripts into a document that has none, and says what the document is called. */
+export async function prepare(tab: number, frame: Frame): Promise<string> {
+  if (frame.nonce) return frame.nonce
+  const target = { tabId: tab, documentIds: [frame.document] }
+  await chrome.scripting.executeScript({ target, injectImmediately: true, files: SCRIPTS })
+  const [done] = await chrome.scripting.executeScript({ target, injectImmediately: true, func: nonce })
+  return (frame.nonce = done!.result!)
+}
+
+const SILENT = "the page gave no answer; it may be busy or showing a dialog"
+const LEFT = "the page went away"
+
+/** Waits for a page no longer than `limitMs`, and no longer than the call. */
+async function limited<T>({ signal }: Target, limitMs: number, work: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  const { promise: late, reject } = Promise.withResolvers<never>(), ended = () => reject(signal.reason)
+  const timer = setTimeout(() => reject(new Failure("failed", SILENT)), limitMs)
+  signal.addEventListener("abort", ended)
+  const working = work().catch((e: unknown) => {
+    if (e instanceof Failure) throw e
+    const why = String((e as Error)?.message ?? e)
+    throw /No (document|frame|tab) with id|was removed|frame.*(gone|removed)/i.test(why) ? new Failure("page_gone", LEFT) : new Failure("failed", why)
+  })
+  working.catch(() => {}) // It may still fail after the time limit, when nobody listens.
+  try { return await Promise.race([working, late]) } finally { clearTimeout(timer); signal.removeEventListener("abort", ended) }
+}
+
+/**
+ * Page scripts that have been asked to act. A busy page runs its script when it has time, and by then
+ * the call may have been cancelled. So the script asks here right before it acts. The answer is until
+ * when it may, or 0 when the call has ended. It is short, since the page can be busy again before the
+ * answer comes, and the script then asks once more.
+ */
+const GOOD_FOR_MS = 200
+const acting = new Map<string, { document: string; begin: () => void }>()
+const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click"])
+
+/** Called once, as the worker starts. */
+export function answerPages(): void {
+  chrome.runtime.onMessage.addListener((message: { begin?: unknown } | null, sender, reply) => {
+    const id = message?.begin
+    if (typeof id !== "string" || sender.id !== chrome.runtime.id) return
+    const act = acting.get(id)
+    let until = 0
+    if (act && act.document === sender.documentId) try { act.begin(); until = Date.now() + GOOD_FOR_MS } catch { /* The call has ended. */ }
+    reply(until)
+  })
+}
+
+/** Asks one document. By document, not by frame: if the frame has moved on since, this fails. */
+export async function askPage(target: Target, frame: Frame, ask: Page.Ask, limitMs = 8_000): Promise<Page.Answer> {
+  const permit = ACTS.has(ask.do) ? crypto.randomUUID() : undefined
+  if (permit) acting.set(permit, { document: frame.document, begin: target.begin })
+  try {
+    return await limited(target, limitMs, async () => {
+      await prepare(target.tab, frame)
+      const [done] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [frame.document] }, injectImmediately: true, func: run, args: [{ ...ask, ...(permit && { permit }) }] })
+      if (!done?.result) throw new Failure("page_gone", LEFT)
+      return done.result
+    })
+  } finally { if (permit) acting.delete(permit) }
+}
+
+/** The answer, or the page script's reason as the call's failure. */
+export async function mustAsk(target: Target, frame: Frame, ask: Page.Ask): Promise<Page.Answer> {
+  const answer = await askPage(target, frame, ask)
+  if (answer.problem) throw new Failure(answer.code ?? "failed", answer.problem)
+  return answer
+}
+
+export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const LOOKS = [30, 70, 150, 250, 500]
+
+/**
+ * Asks again for up to a second whether the page has changed. The page scripts cannot wait
+ * themselves: timers in a background tab run once a second.
+ */
+export async function follow(target: Target, frame: Frame, click: Page.Click): Promise<Page.Click> {
+  let { changed } = click
+  // A link is expected to lead somewhere, so other changes do not end the wait.
+  const enough = () => (click.hit.deed.target.href && !click.hit.newTab ? changed.includes("address") : changed.length > 0)
+  for (const ms of LOOKS) {
+    if (enough()) break
+    await pause(ms)
+    try {
+      changed = (await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
+    } catch (e) {
+      if ((e as Failure).code === "page_gone") changed = [...changed, "left"]
+      break
+    }
+  }
+  return { ...click, changed }
+}
+
+/** A checkbox made of other elements shows its new state only once the page has drawn it. */
+export async function confirmCheck(target: Target, frame: Frame, ask: Page.Ask): Promise<Page.Answer> {
+  for (const ms of [...LOOKS, 700]) {
+    await pause(ms)
+    const answer = await askPage(target, frame, { ...ask, do: "checked" })
+    if (!answer.later) return answer
+  }
+  return { code: "not_kept", problem: "the page did not keep the choice" }
+}
+
+/** The value of `read`. */
+export interface Outline {
+  url: string
+  title: string
+  outline: string
+  /** Every frame that is large enough to show something. Nothing is told of a refused one but that it is there. */
+  frames: { frame: string; url: string; refused: boolean }[]
+  /** Send it back as `from` to read on. */
+  next?: string
+  /** The page has changed since the part before this one. */
+  changed?: true
+}
+
+/**
+ * The outline of the page and of every frame in it that is not refused, or of the frame `only`, up to
+ * `limit` characters.
+ */
+export async function readPage(target: Target, frames: (Frame & { why: string | undefined })[], only: Frame | undefined, from: string | undefined, limit: number): Promise<Outline> {
+  const shown = frames.filter((f) => !f.tiny || f.path === "")
+  // A frame may leave or hang while the others are read, and is then left out. The page itself may not.
+  const skip = (f: Frame) => (e: unknown) => { if (f.path === "") throw e }
+  await Promise.all(shown.filter((f) => !f.why).map((f) => limited(target, 8_000, () => prepare(target.tab, f)).catch(skip(f))))
+  const out: Outline = { url: frames[0]!.address, title: "", outline: "", frames: shown.filter((f) => f.why || f.nonce).map((f) => (f.why ? { frame: "", url: "", refused: true } : { frame: f.nonce!, url: f.address, refused: false })) }
+  const open = shown.filter((f) => !f.why && f.nonce && (!only || f.document === only.document))
+  const start = from ? open.findIndex((f) => from.startsWith(`${f.nonce}.`)) : 0
+  if (start < 0) throw new Failure("not_found", "the page has changed since the last part; read it from the start")
+  let left = limit
+  for (let i = start; i < open.length; i++) {
+    const frame = open[i]!
+    if (i > start && left < 200) { out.next = `${frame.nonce}.0`; break }
+    const answer = await mustAsk(target, frame, { do: "read", limit: left, ...(i === start && from && { from }) }).catch(skip(frame))
+    if (!answer?.part) continue
+    const { title, text, next, changed } = answer.part
+    if (frame.path === "" || only) out.title = title
+    // The same form as an element's line, so that a frame's handle is found where its text is.
+    const head = frame.path === "" || !text ? "" : `${out.outline && "\n"}[${frame.nonce}] frame ${frame.path ?? ""} "${title.replaceAll('"', "'")}"\n`
+    out.outline += head + text
+    if (changed) out.changed = true
+    left -= head.length + text.length
+    if (next) { out.next = next; break }
+  }
+  return out
+}

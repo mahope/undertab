@@ -2,8 +2,10 @@
 import { Calls, Failure, type Work } from "./calls.js"
 import { keyOf, knownAgents, saveAgent, type Known } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
+import { answerPages, readPage, type Target } from "./page-access.js"
+import { guardFront, openedFrom } from "./page-front.js"
 import { blockedSites, Policy, type Action, type Deed, type SiteList } from "./policy.js"
-import { inPage, loaded, type Target } from "./tabs.js"
+import { appears, debuggerClick, inPage, loaded, locate, named, survey, type Where } from "./tabs.js"
 
 const siteList = fetch(chrome.runtime.getURL("blocked-sites.json")).then((r) => r.json() as Promise<SiteList>)
 export const policy = siteList.then(async (list) => {
@@ -19,6 +21,15 @@ export async function addAgent(agent: Known): Promise<void> {
 }
 
 chrome.tabs.onRemoved.addListener(async (tab) => { (await policy).change({ TabGone: { tab } }, Date.now()) })
+answerPages()
+// The page scripts run beside pages and have no business in the settings.
+void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+
+/** The core once it is loaded, for events that cannot wait. Before that no agent has a tab. */
+let ready: Policy | undefined
+void policy.then((core) => { ready = core })
+const ownerOf = (tab: number) => ready?.state.tabs.find((t) => t.tab === tab)?.agent
+guardFront((tab) => ownerOf(tab) !== undefined, (tab, opener) => ready!.change({ TabOpened: { tab, agent: ownerOf(opener)! } }, Date.now()))
 
 const deed = (agent: string, action: Action, tab: number, touches: string[]): Deed =>
   ({ agent, action, tab, document: "", touches, target: null, page: "", detail: "" })
@@ -35,7 +46,7 @@ export function refusal(core: Policy, d: Deed): string | undefined {
 const refused = (why: string) => new Failure(why, why === "foreign_tab" ? "not one of your tabs" : "refused by the rules")
 
 /** Checks the tab's live address, not the one it was opened with. Each frame is judged later, by its own. */
-export async function allow({ agent, fields, begin }: Work, action: Action): Promise<Target> {
+export async function allow({ agent, fields, begin, signal }: Work, action: Action): Promise<Target> {
   const core = await policy, tab = fields.tab as number
   // Asked only about the agent's own tabs, so the answer says nothing about the user's.
   const own = core.state.tabs.some((t) => t.tab === tab && t.agent === agent)
@@ -43,17 +54,26 @@ export async function allow({ agent, fields, begin }: Work, action: Action): Pro
   const judge = (touches: string[]) => refusal(core, deed(agent, action, tab, touches))
   const why = judge([page])
   if (why) throw refused(why)
-  return { tab, judge, begin }
+  return { tab, judge, begin, signal }
 }
 
-/** The selector, which is the only name for an element this build knows. */
-export function selectorOf({ fields }: Work): string {
-  if (fields.selector === undefined || fields.frame !== undefined || fields.position !== undefined) throw new Failure("not_supported", "this build finds elements by selector alone")
-  return fields.selector as string
+/** The element a call names. Its fields have been checked. */
+const whereOf = ({ fields: { ref, selector, frame, position } }: Work) => ({ ref, selector, frame, position }) as Where
+
+/** Characters in one answer to `read`. */
+const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefined) ?? 20_000, 500), 1_000_000)
+
+/**
+ * Clicks, for the action and for the tests. `real`: with the browser's own input, where the user has turned
+ * that on. `token`: only if the element is still what was looked at then. */
+export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
+  const target = await allow(work, "Fill"), since = Date.now(), where = whereOf(work)
+  const { changed } = real ? await debuggerClick(target, where, token) : (await inPage(target, { do: "click", ...(token && { token }) }, where)).click!
+  return { sent: true, changed: changed.length > 0, changes: changed, opened: await openedFrom(target.tab, since) }
 }
 
 /**
- * The page script does not say yet what it clicks on, and there is no window to approve in. Until
+ * The page script says what it clicks on (`Facts.deed`), but there is no window to approve in. Until
  * then clicks are judged as writing, not as `Click`, so final ones do NOT ask in this test build.
  */
 export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
@@ -84,20 +104,36 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     await chrome.tabs.remove(tab)
     return {}
   },
+  async read(work) {
+    const { fields } = work, target = await allow(work, "Read"), from = fields.from as string | undefined, limit = sizeOf(fields.limit)
+    if (fields.ref === undefined && fields.selector === undefined) {
+      const frames = await survey(target)
+      return readPage(target, frames, fields.frame === undefined ? undefined : named(frames, fields.frame as string), from, limit)
+    }
+    const where = whereOf(work), { address } = await locate(target, where), { title, text, ...more } = (await inPage(target, { do: "read", limit, ...(from && { from }) }, where)).part!
+    return { url: address, title, outline: text, frames: [], ...more }
+  },
+  async wait(work) {
+    const target = await allow(work, "Wait"), what = work.fields.for as "load" | { selector?: string; text?: string; frame?: string }
+    await (what === "load" ? loaded(target.tab, work.signal) : appears(target, what))
+    return { met: true }
+  },
   async fill(work) {
-    await inPage(await allow(work, "Fill"), "fill", selectorOf(work), work.fields.text as string)
+    await inPage(await allow(work, "Fill"), { do: "fill", value: work.fields.text as string }, whereOf(work))
     return {}
   },
   async select(work) {
     const options = work.fields.options as string[]
     if (options.length > 1) throw new Failure("not_supported", "this build chooses one value")
-    await inPage(await allow(work, "Select"), "select", selectorOf(work), options[0])
+    await inPage(await allow(work, "Select"), { do: "select", value: options[0]! }, whereOf(work))
     return { selected: options }
   },
-  async click(work) {
-    await inPage(await allow(work, "Fill"), "click_events", selectorOf(work))
-    return { sent: true }
+  async check(work) {
+    const checked = work.fields.checked as boolean
+    await inPage(await allow(work, "Fill"), { do: "check", value: String(checked) }, whereOf(work))
+    return { checked }
   },
+  click: (work) => clickOn(work, { real: work.fields.real === true }),
 }
 
 const port = chrome.runtime.connectNative(NATIVE_HOST)

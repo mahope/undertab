@@ -21,16 +21,15 @@ const out = await withLab(kind, {}, async (lab) => {
   const blocked = (more) => part("blocked.test", "blocked", more), allowed = (name, more) => part("127.0.0.1", name, more)
 
   let tab = await open({ frame: [allowed("frame"), blocked()] })
-  await check("same selector in page and frames: plain_click", tab, { do: "plain_click", selector: "#t" }, "ok", ["page:click"])
   await check("same selector in page and frames: click", tab, { do: "click", selector: "#t" }, "ok", ["page:click"])
   await check("same selector in page and frames: fill", tab, { do: "fill", selector: "#i", text: "x" }, "ok", ["page:x"])
   await check("blocked frame in the page: debugger_click", tab, { do: "debugger_click", selector: "#t" }, REFUSED, [])
   await check("blocked frame in the page: debugger_type", tab, { do: "debugger_type", selector: "#i", text: "x" }, REFUSED, [])
 
   tab = await open({ empty: 1, frame: blocked() })
-  for (const action of ["plain_click", "click", "debugger_click"]) await check(`only in a blocked frame: ${action}`, tab, { do: action, selector: "#t" }, REFUSED, [])
+  for (const action of ["click", "debugger_click"]) await check(`only in a blocked frame: ${action}`, tab, { do: action, selector: "#t" }, REFUSED, [])
   await check("only in a blocked frame: fill", tab, { do: "fill", selector: "#i", text: "x" }, REFUSED, [])
-  await check("not there, blocked frame present: same answer", tab, { do: "plain_click", selector: "#missing" }, REFUSED, [])
+  await check("not there, blocked frame present: same answer", tab, { do: "click", selector: "#missing" }, REFUSED, [])
 
   tab = await open({ empty: 1, frame: allowed("outer", { empty: 1, frame: blocked() }) })
   await check("blocked frame inside an allowed frame", tab, { do: "click", selector: "#t" }, REFUSED, [])
@@ -45,14 +44,26 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("only in one allowed frame", tab, { do: "fill", selector: "#i", text: "x" }, "ok", ["one:x"])
   tab = await open({ empty: 1, frame: [allowed("one"), allowed("two")] })
   await check("in two frames", tab, { do: "click", selector: "#t" }, "frame_ambiguous", [])
+  const { message } = await a.ask({ do: "click", tab, selector: "#t" }), known = (await a.must({ do: "read", tab })).frames.map((f) => f.frame)
+  cases["in two frames: says which"] = { pass: known.slice(1).every((f) => message.includes(f)), message, known }
+
+  const NOT_FOUND = "not_found"
+  tab = await open({ empty: 1, decoy: 1, frame: [allowed("one", { empty: 1 }), allowed("two")] })
+  const [, one, two] = (await a.must({ do: "read", tab })).frames.map((f) => f.frame)
+  await check("debugger_click, named frame lacks it, another has it", tab, { do: "debugger_click", selector: "#t", frame: one }, NOT_FOUND, [])
+  await check("debugger_click, named frame has it", tab, { do: "debugger_click", selector: "#t", frame: two }, "ok", ["two:click"])
+  await check("click, named frame has it", tab, { do: "click", selector: "#t", frame: two }, "ok", ["two:click"])
+  await check("fill, named frame has it", tab, { do: "fill", selector: "#i", frame: two, text: "x" }, "ok", ["two:x"])
+  await check("debugger_click, no frame named, hit in a frame", tab, { do: "debugger_click", selector: "#t" }, "ok", ["two:click"])
+  await check("debugger_click, no such frame", tab, { do: "debugger_click", selector: "#t", frame: "nobody" }, "frame_gone", [])
+  await check("debugger_type, missing element", tab, { do: "debugger_type", selector: "#missing", text: "x" }, NOT_FOUND, [])
 
   tab = await open()
-  await check("missing element", tab, { do: "plain_click", selector: "#missing" }, "not_found", [])
+  await check("missing element", tab, { do: "click", selector: "#missing" }, "not_found", [])
   const notField = "not_supported"
   await check("fill a textarea", tab, { do: "fill", selector: "#area", text: "x" }, "ok", [])
   await check("select an option", tab, { do: "select", selector: "#pick", options: ["b"] }, "ok", [])
-  await check("select an option that is not there", tab, { do: "select", selector: "#pick", options: ["z"] }, "not_kept", [])
-  await check("fill contenteditable", tab, { do: "fill", selector: "#edit", text: "x" }, notField, [])
+  await check("select an option that is not there", tab, { do: "select", selector: "#pick", options: ["z"] }, "not_supported", [])
   await check("fill a checkbox", tab, { do: "fill", selector: "#check", text: "x" }, notField, [])
   await check("fill a button", tab, { do: "fill", selector: "#t", text: "x" }, notField, [])
 

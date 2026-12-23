@@ -1,6 +1,8 @@
 // The test site. Pages report their own state to the server.
 import fs from "node:fs"
 import path from "node:path"
+import { app, library } from "./apps.mjs"
+import { scene } from "./scenes.mjs"
 
 const lib = (file) => fs.readFileSync(path.join(import.meta.dirname, "../node_modules", file), "utf8")
 const reactBundle = () => `(()=>{const m={
@@ -15,11 +17,13 @@ globalThis.process={env:{NODE_ENV:"production"}};globalThis.React=req("react");g
 const report = `let reports=0;const report=(where,data)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true}));`
 const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><title>${title}</title><body>${body}<script>const PORT=${port};${report}${script}</script>`
 
+// Events carry the time they happened. Reports from a hidden page may arrive late.
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
+const note=(event)=>report("user",{event,at:performance.timeOrigin+performance.now()});
 f.addEventListener("input",()=>report("user",{value:f.value}));
-for(const n of ["blur","focus"])addEventListener(n,()=>report("user",{event:n}));
-f.addEventListener("blur",()=>report("user",{event:"field blur"}));
-document.addEventListener("visibilitychange",()=>report("user",{event:document.visibilityState}));
+for(const n of ["blur","focus"])addEventListener(n,()=>note(n));
+f.addEventListener("blur",()=>note("field blur"));
+document.addEventListener("visibilitychange",()=>note(document.visibilityState));
 setInterval(()=>report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}),100);
 f.focus();report("user",{event:"loaded"})`)
 
@@ -59,7 +63,7 @@ export const CASES = {
   "needs user activation": ["<button id=t>Go</button>", "t.onclick=()=>navigator.userActivation.isActive&&hit()"],
   "window.open": ["<button id=t>Go</button>", "t.onclick=()=>window.open('/arrived?id=ID')"],
   "copy to clipboard": ["<button id=t>Copy</button>", "t.onclick=()=>navigator.clipboard.writeText('x').then(hit,()=>{})"],
-  "file chooser": ["<input id=t type=file>", ""],
+  "file chooser": ["<input id=t type=file autofocus>", ""],
   "native select, choose option": ["<select id=t><option>a<option>b</select>", "t.onchange=()=>t.value==='b'&&hit()"],
 }
 
@@ -75,19 +79,30 @@ const part = (url, port) => {
   const own = (n) => `<button id=t onclick="report('hit',{id:'${n}:click'})">Go</button><input id=i oninput="report('hit',{id:'${n}:'+this.value})">`
   const fields = `<textarea id=area></textarea><select id=pick><option>a<option>b</select><input id=check type=checkbox><div id=edit contenteditable>old</div><a id=top target=_top href="/arrived?id=${name}:top">Go</a>`
   const inner = srcdoc && doc("srcdoc", port, own(srcdoc), "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-  return doc(name, port, (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
+  // Sits where a frame's element would be if its place in the frame were taken for a place in the page.
+  const decoy = url.searchParams.has("decoy") ? `<button style="position:absolute;inset:0 auto auto 0;width:300px;height:80px" onclick="report('hit',{id:'${name}:decoy'})">Decoy</button><div style="height:120px"></div>` : ""
+  return doc(name, port, decoy + (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
     + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
 }
 
+const fields = (port) => doc("fields", port, `<h1>Fields</h1><input id=disabled disabled><input id=readonly readonly><input id=short maxlength=4><input id=date type=date><input id=number type=number><input id=mask><input id=password type=password><input id=fussy type=password>
+<select id=pick><option>One<option disabled>Sold out</select><input id=radio type=radio checked>`, `mask.oninput=()=>{mask.value=mask.value.replace(/\\D/g,"").replace(/(..)(?=.)/g,"$1 ")};fussy.oninput=()=>{fussy.value=fussy.value.slice(0,3)}`)
+
 export function pages(url, port) {
+  if (url.pathname.startsWith("/lib/")) return library(url.pathname)
+  const page = scene(url, port)
+  if (page) return { body: doc(page.title, port, page.body, page.script) }
   switch (url.pathname) {
     case "/part": return { body: part(url, port) }
     case "/user": return { body: user(port) }
+    case "/app": return { body: app(url, port) }
+    case "/fields": return { body: fields(port) }
     case "/form": return { body: form(url.searchParams.get("name"), port) }
     case "/click": return { body: clickCase(url, port) }
     case "/inner": return { body: doc("inner", port, "<button id=t>Go</button>", `t.onclick=()=>report("hit",{id:${JSON.stringify(url.searchParams.get("id"))}})`) }
     case "/arrived": return { body: "<!doctype html><title>arrived</title>arrived", headers: {} }
     case "/react.js": return { type: "text/javascript", body: reactBundle() }
+    case "/drawing.svg": return { type: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg"><a id="d1" href="http://localhost:${port}/arrived?id=elsewhere"><rect width="60" height="30"/></a></svg>` }
     case "/blank": return { body: "<!doctype html><title>blank</title>" }
   }
 }

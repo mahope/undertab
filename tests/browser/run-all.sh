@@ -1,12 +1,16 @@
 #!/bin/bash
-# Every browser measurement of phase 0, about eight minutes. Run it on a disposable machine.
-#   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [repeats of the click test]
-# Needs Xvfb, fluxbox, xdotool and ffmpeg. The two browsers run side by side, never two of one kind.
+# Every browser test and measurement, about twenty minutes. Run it in tests/browser/sandbox/run.sh or on
+# another disposable machine, never beside a profile in use.
+#   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
+# Names: messaging frames typing clicks outline fill press hostile newtabs calls nested price. Without any, all of them.
+# Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
+# by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
+# Each script takes about a minute at most.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-repeats=${1:-1}
-scripts/build.sh && (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent) || exit 1
+names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs calls nested price} "
+[ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
   local name=$1; shift
@@ -14,15 +18,16 @@ one() { # result name, script, arguments
   then echo "done   $name"; else echo "FAILED $name: $(grep -m1 -E 'Error|limit' "build/results/$name.err")"; return 1; fi
 }
 browser() {
-  local kind=$1 failed=0 n m
-  one "$kind-messaging" messaging "$kind" profile || failed=1
-  one "$kind-messaging-home" messaging "$kind" home || failed=1
-  one "$kind-frames" frames "$kind" || failed=1
-  one "$kind-typing-page" typing "$kind" page || failed=1
-  one "$kind-typing-debugger" typing "$kind" debugger || failed=1
-  for n in $(seq "$repeats"); do for m in plain_click click debugger_click; do
-    one "$kind-clicks-$m-$n" clicks "$kind" "$m" || failed=1
-  done; done
+  local kind=$1 failed=0
+  want() { [[ $names == *" $1 "* ]]; }
+  want messaging && { one "$kind-messaging" messaging "$kind" profile || failed=1; one "$kind-messaging-home" messaging "$kind" home || failed=1; }
+  want typing && { one "$kind-typing-page" typing "$kind" page || failed=1; one "$kind-typing-debugger" typing "$kind" debugger || failed=1; }
+  want clicks && for m in click debugger_click; do one "$kind-clicks-$m" clicks "$kind" "$m" || failed=1; done
+  want newtabs && for m in click debugger_click; do one "$kind-newtabs-$m" newtabs "$kind" "$m" || failed=1; done
+  want nested && [ "$kind" = chrome ] && for m in one random; do one "$kind-nested-real-$m" nested "$kind" real "$m" || failed=1; done # Vivaldi: takes the focus.
+  want nested && { for m in one two random; do one "$kind-nested-$m" nested "$kind" "$m" || failed=1; done
+    for p in 0 1 2 3 4 5 6 7; do one "$kind-nested-three-$p" nested "$kind" three "$p" 8 || failed=1; done; }
+  for n in frames outline fill press hostile calls price; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed
 }
 browser chrome & a=$!

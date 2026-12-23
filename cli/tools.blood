@@ -68,8 +68,15 @@ pub fn tools() -> Vec<Tool> {
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
             "Give a tab to the user, for a login, a code or a payment. It is not yours afterwards, and the answer does not say whether the user has done it. Never ask the user for a password instead.")
-        tool("read", true, false, true, [tab(), field("frame", .Text { least: 1, most: 200 }, false, "Only this frame, such as f3")],
-            "Get the outline of a page, with a handle for each element. Handles are for the page as it was read; read again after it has changed. A frame marked as refused is off limits: do not try to read it another way.")
+        tool("read", true, false, true, [
+            tab()
+            field("ref", .Text { least: 1, most: 200 }, false, "Only this element: its handle from an earlier `read`")
+            field("selector", .Text { least: 1, most: 10_000 }, false, "Only this element: a CSS selector, instead of `ref`")
+            field("frame", .Text { least: 1, most: 200 }, false, "Only this frame, by its handle, or the frame to look for `selector` in")
+            field("from", .Text { least: 1, most: 200 }, false, "Read on: `next` from the answer before")
+            field("limit", .Whole, false, "The most characters to get, 500 to 1000000. Default 20000")
+        ],
+            "Get the outline of a page, with a handle for each element. If there is more, the answer has `next`. Handles are for the page as it was read; read again after it has changed. A frame marked as refused is off limits: do not try to read it another way.")
         tool("wait", true, false, true, [tab(), field("for", .Until, true, "\"load\", or an element or a text to wait for")],
             "Wait until a page has loaded, or until an element or a text is there. `met: false` or `timeout` means that it did not come in time; read the page to see why.")
         tool("screenshot", true, false, true, [tab(), field("format", .Format, true, "png is exact, jpeg is smaller")],
@@ -80,7 +87,7 @@ pub fn tools() -> Vec<Tool> {
             "Choose in a list, in place of what was chosen. Success means that the list held the choice afterwards, not that it was saved or sent.")
         tool("check", false, true, true, on_element([field("checked", .Flag, true, "true to set the mark, false to take it away")]),
             "Set or clear a checkbox, radio button or switch. It may wait for the user, because a switch can take effect at once. If the user says no, do not try again or get the same done another way.")
-        tool("click", false, true, true, on_element([field("position", .Point, false, "Where in the element, in pixels from its top left corner")]),
+        tool("click", false, true, true, on_element([field("position", .Point, false, "Where in the element, in pixels from its top left corner"), field("real", .Flag, false, "true for a click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on")]),
             "Click an element. Unless the click is known to be harmless it waits for the user's answer. The answer says that the click was sent and whether the page changed, never that it worked: read the page to see. If the user says no, do not try again or get the same done another way.")
         tool("submit", false, true, true, on_element([]),
             "Send a form. Always waits for the user's answer. The answer says that it was sent off, never that the site took it: read the page to see. If the user says no, do not try again or get the same done another way.")
@@ -213,10 +220,12 @@ pub fn Tool.request(t: Tool, arguments: std.json.Value) -> Result<Request, str> 
         } else { r.raw(f.name, v.encode()) }
     }
     if names.contains("ref") {
+        // All of a page can be read, and all of one frame.
+        let whole = t.name == "read" && (arguments.get_view("ref") is .None)
         let given: u64 = 0
         for name in ["ref", "selector", "url"] { if arguments.get_view(name) is .Some(_) { given += 1 } }
-        if given != 1 { return .Err("${t.name}: name one element, with either ref or selector${if names.contains("url") { ", or give url" } else { "" }}") }
-        if (arguments.get_view("frame") is .Some(_)) && (arguments.get_view("selector") is .None) { return .Err("${t.name}: frame goes with selector; a ref already says which frame") }
+        if given != 1 && !(whole && given == 0) { return .Err("${t.name}: name one element, with either ref or selector${if names.contains("url") { ", or give url" } else { "" }}") }
+        if (arguments.get_view("frame") is .Some(_)) && (arguments.get_view("selector") is .None) && !whole { return .Err("${t.name}: frame goes with selector; a ref already says which frame") }
     }
     .Ok(r)
 }
@@ -235,6 +244,7 @@ priv fn advice(code: str) -> str {
         "foreign_tab" => "This is not one of your tabs. `list` shows them, and `open` makes a new one."
         "malformed" | "not_web" => "Give a full web address with https://, or name the element or the file."
         "use_download" => "Use `download` for this link."
+        "real_click_off" => "Use `handoff` to let the user click. Only the user can turn these clicks on for the site."
         "not_found" | "frame_gone" | "frame_ambiguous" | "page_gone" | "not_kept" => "Read the page again before you go on. It may have changed."
         "not_supported" => "The element cannot take it, or the extension cannot do it yet. Making the same call again will not help."
         "timeout" => "It was not done in time. Look at the page before you try again, perhaps with a higher timeoutMs."
