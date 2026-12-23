@@ -198,12 +198,12 @@ namespace Page {
     return clean(attr(el, "alt") ?? attr(el, "aria-label") ?? (title ? get.text(title) : attr(el, "title")))
   }
   /** The text a user sees in it, with images by their names. `images` collects those names too. */
-  export function textOf(el: Element, images: string[] = [], limit = 400): string {
+  export function textOf(el: Element, images: string[] = [], limit = 400, without?: Element): string {
     let out = ""
     const walk = (node: Node, shown: boolean): void => {
       if (out.length > limit) return
       if (node instanceof Text) { if (shown) out += node.data; return }
-      if (!(node instanceof Element)) return
+      if (!(node instanceof Element) || node === without) return
       const tag = get.tag(node)
       if (unread(tag)) return
       const style = getComputedStyle(node)
@@ -382,9 +382,9 @@ namespace Page {
     if (!state.ids.has(el)) state.ids.set(el, `${state.nonce}/${++state.count}`)
     return state.ids.get(el)!
   }
-  /** Text of the dialog it is in. "Yes" means nothing without it. */
+  /** Text of the dialog it is in, without its own: "Cancel" in a dialog must not look like one about cancelling. "Yes" means nothing without it. */
   const contextOf = (el: Element): string => {
-    for (let at = up(el); at; at = up(at)) if (matches(at, "dialog,[role=dialog],[role=alertdialog],[aria-modal=true]")) return textOf(at, [], 1000)
+    for (let at = up(el); at; at = up(at)) if (matches(at, "dialog,[role=dialog],[role=alertdialog],[aria-modal=true]")) return textOf(at, [], 1000, textOf(el).length < 400 ? el : undefined)
     return ""
   }
   export interface Facts {

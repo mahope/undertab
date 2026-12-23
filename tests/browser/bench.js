@@ -5,7 +5,7 @@ import { pressed } from "./bench-first.js"
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret, keyOf } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
-import { saveSettings } from "./settings.js"
+import { readSettings, saveSettings } from "./settings.js"
 import { openPanel } from "./notices.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
 import { refusal } from "./acts.js"
@@ -18,7 +18,7 @@ void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
   // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
-  await saveSettings({ realClicks: ["localhost"], newAgents: null })
+  await saveSettings({ ...(await readSettings()), realClicks: ["localhost"] })
   for (let i = 0; i < AGENTS; i++) {
     const id = `agent-${i}`, bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`undertab browser test ${id}`)))
     const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
@@ -140,7 +140,7 @@ Object.assign(handlers, {
   async reload() { setTimeout(() => chrome.runtime.reload(), 50); return {} },
   /** The user's press on a button in a notification, or on the notification itself. */
   async notified({ fields: { notice, button } }) { button === undefined ? pressed.notification(notice) : pressed.button(notice, button); return {} },
-  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites, newAgents: null }); return {} },
+  async real_clicks({ fields }) { await saveSettings({ ...(await readSettings()), realClicks: fields.sites }); return {} },
   /** A click on what was looked at before, and on nothing else. */
   allowed_click: (work) => clickOn(work, { token: work.fields.token }),
   debugger_click: (work) => clickOn(work, { real: true, token: work.fields.token }),

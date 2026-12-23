@@ -58,7 +58,7 @@ export const words = {
     secret: (id: string) => `The key for ${id}`, secretText: "Copy it now. It is shown this once and is not kept anywhere you can find it again.",
     secretUse: (id: string) => `On the computer where the agent runs, type “undertab key ${id}” and paste the key.`, copy: "Copy the key", copied: "Copied", secretDone: "I have saved it",
     none: "No agents yet. Add one above to let it use this browser.",
-    finals: "Final actions", level: "May", readWrite: "Read and change pages", readOnly: "Only read pages", scope: "Where", everywhere: "Every site that is not closed", only: "Only these sites", onlyHint: "One site on each line, such as shop.example. What lies under it counts too.",
+    finals: "Final actions", level: "What it may do", readWrite: "Read and change pages", readOnly: "Only read pages", scope: "On which sites", everywhere: "Every site that is not closed", only: "Only these sites", onlyHint: "One site on each line, such as shop.example. What lies under it counts too.",
     until: "Access ends", forever: "Never", at: "On a date", script: "May run its own code on", scriptHint: "One site on each line. Empty means nowhere. Code can do anything on a page, also what would otherwise ask you.", scriptBuild: "This version cannot run code yet. The right is kept for one that can.",
     save: "Save", saved: "Saved", unsaved: "Not saved yet", bad: "One of the sites cannot be read. Nothing was changed.", moved: "The agent has been changed elsewhere. Nothing was saved. Reload the page.",
     ended: "Access has ended", newKey: "New key", newKeyAsk: "The old key stops working at once.", remove: "Remove", removeAsk: (id: string) => `Remove ${id}? Its key stops working at once, and its tabs become yours.`, removeYes: "Remove the agent", newKeyYes: "Make a new key", cancel: "Cancel",
@@ -80,7 +80,7 @@ export const words = {
     } as Record<string, string>,
     results: {
       ok: "Done", denied: "You said no", ask_expired: "Nobody answered", approval_void: "Changed meanwhile, not done", blocked_site: "Closed site", outside_sites: "Outside its sites", read_only: "May only read", stopped: "Stopped", timeout: "Out of time", cancelled: "Cancelled",
-      with_user: "You had the tab", foreign_tab: "Not its tab", not_found: "Not found on the page", not_supported: "Could not be done", page_gone: "The page went away", agent_expired: "Access had ended", real_click_off: "Real clicks are off",
+      with_user: "You had the tab", foreign_tab: "Not its tab", not_found: "Not found on the page", not_supported: "Could not be done", not_web: "Not a web page", page_gone: "The page went away", agent_expired: "Access had ended", real_click_off: "Real clicks are off",
     } as Record<string, string>,
     tried: (what: string) => `Tried: ${what.charAt(0).toLowerCase()}${what.slice(1)}`,
   },

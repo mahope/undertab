@@ -24,9 +24,9 @@ const BROWSERS = {
 /**
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
  * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
- * arguments for the browser.
+ * arguments for the browser. `bare` is the extension as it ships, without agents or the tests' own actions.
  */
-export async function startLab(kind, { where = "profile", args = [] } = {}) {
+export async function startLab(kind, { where = "profile", args = [], bare = false } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
@@ -53,7 +53,7 @@ export async function startLab(kind, { where = "profile", args = [] } = {}) {
   const extension = `${dir}/extension`, manifest = JSON.parse(fs.readFileSync(`${root}/extension/dist/manifest.json`, "utf8"))
   fs.cpSync(`${root}/extension/dist`, extension, { recursive: true })
   for (const f of ["bench-first.js", "bench.js"]) fs.copyFileSync(`${root}/tests/browser/${f}`, `${extension}/${f}`)
-  manifest.background.service_worker = "bench.js"
+  if (!bare) manifest.background.service_worker = "bench.js"
   fs.writeFileSync(`${extension}/manifest.json`, JSON.stringify(manifest))
 
   const site = await startSite()
@@ -86,9 +86,9 @@ export async function startLab(kind, { where = "profile", args = [] } = {}) {
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
     let agents = 0
-    /** Another agent on a connection of its own, or `as` one that is known. `ask` gives the value, or `error` with a code. */
-    const agent = async (as) => {
-      const c = await connect(await portNow()), id = as ?? `agent-${agents++}`, secret = createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
+    /** Another agent on a connection of its own, or `as` one that is known, with the secret that the user got for it. `ask` gives the value, or `error` with a code. */
+    const agent = async (as, given) => {
+      const c = await connect(await portNow()), id = as ?? `agent-${agents++}` , secret = given ?? createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
       const a = await new Agent(id, secret, (m) => c.send(JSON.stringify(m)), async () => { const m = await c.replies.next(); return m && JSON.parse(m) }).hello()
       const { notes } = a
       const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, message: r.error.message, sent: r.error.sent, ...(r.error.needs && { needs: r.error.needs }) } }

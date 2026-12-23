@@ -6,7 +6,7 @@ import { words } from "./words.js"
 type Child = Node | string | false | undefined | null
 type Props<K extends keyof HTMLElementTagNameMap> = Partial<Omit<HTMLElementTagNameMap[K], "style">> & { on?: Partial<Record<string, (e: Event) => void>>; data?: Record<string, string>; aria?: Record<string, string> }
 
-/** An element. Text goes in as text; nothing here reads markup. */
+/** An element. Text goes in as text; nothing here reads markup. A link needs `tabIndex: 0`, or Vivaldi leaves it out when one goes through with Tab. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, { on = {}, data = {}, aria = {}, ...props }: Props<K> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const el = Object.assign(document.createElement(tag), props)
   for (const [type, f] of Object.entries(on)) if (f) el.addEventListener(type, f)

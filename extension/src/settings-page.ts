@@ -70,6 +70,8 @@ function agentForm(a: Agent): HTMLElement {
     }
     if (!(await ask("setAgent", { agent }))) return fault(w.moved)
     dirty(false)
+    // What was saved is what the form shows, so it is not built anew.
+    forms.get(a.id)!.made = ""
     told.textContent = w.saved
   }
   form.addEventListener("submit", (e) => e.preventDefault())
@@ -88,7 +90,7 @@ async function showAgents(): Promise<void> {
   for (const id of forms.keys()) if (!agents.some((a) => a.id === id)) forms.delete(id)
   const items = agents.map((a) => {
     const { tabs, ...rights } = a, made = JSON.stringify(rights), known = forms.get(a.id), summary = [words.finals[a.finals].title, a.level === "ReadOnly" ? w.readOnly : w.readWrite, a.scope === "Everywhere" ? w.everywhere : a.scope.Only.sites.join(", "), a.until !== "Forever" && a.until.Time.ms <= Date.now() ? w.ended : ""].filter(Boolean).join(". ")
-    if (known && (known.dirty || known.made === made)) { known.form.querySelector(".summary")!.textContent = summary; return known.form }
+    if (known && (known.dirty || known.made === made || !known.made)) { known.made ||= made; known.form.querySelector(".summary")!.textContent = summary; return known.form }
     const wasOpen = known?.form.querySelector("details")!.open ?? false
     const entry = { form: h("li", {}), made, dirty: false }
     forms.set(a.id, entry)

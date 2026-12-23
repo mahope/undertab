@@ -74,7 +74,7 @@ const GOOD = {
 
 test("every tool sends its call, and the extension takes it as it is", limit, async () => {
   const b = await startBrowser({ helper }, async () => ({ sent: true })), s = startServer(b)
-  for (const [name, args] of [...Object.entries(GOOD), ["wait", { tab: 1, for: "load" }], ["download", { tab: 1, ref: "e2" }], ["fill", { tab: 1, ref: "e1", text: "" }], ["read", { tab: 1, id: "mine", timeoutMs: 1000 }], ["read", { tab: 1, ref: "e1", from: "a page", limit: 500 }], ["read", { tab: 1, selector: "main", frame: "f3" }], ["click", { tab: 1, ref: "e1", real: true }]]) {
+  for (const [name, args] of [...Object.entries(GOOD), ["wait", { tab: 1, for: "load" }], ["wait", { tab: 1, for: "user" }], ["download", { tab: 1, ref: "e2" }], ["fill", { tab: 1, ref: "e1", text: "" }], ["read", { tab: 1, id: "mine", timeoutMs: 1000 }], ["read", { tab: 1, ref: "e1", from: "a page", limit: 500 }], ["read", { tab: 1, selector: "main", frame: "f3" }], ["click", { tab: 1, ref: "e1", real: true }]]) {
     const { result } = await s.call(name, args)
     if (name === "screenshot") { assert.equal(result.isError, true); continue }
     assert.equal(result.isError, false, `${name}: ${words(result).text}`)
@@ -268,6 +268,23 @@ test("calls that change one tab go in the order they came, and others need not w
   assert.ok(!log.includes("done 0"), "reading waited")
   await Promise.all(fills)
   assert.deepEqual(log.filter((l) => l.startsWith("fill")).map((l) => Number(l.slice(5))), fills.map((_, i) => i))
+  await s.stop(); await b.stop()
+})
+
+test("a tab that the user has does not hold up the others, and the model hears when to give one away", limit, async () => {
+  let back
+  const b = await startBrowser({ helper }, async (work) => {
+    if (work.action === "handoff") { work.release(); await work.wait("user_has_tab", new Promise((r) => { back = r })); return { back: true } }
+    if (work.action === "click") throw new Failure("not_found", "why", "code")
+    throw new Failure("with_user", "why")
+  }), s = startServer(b), given = s.call("handoff", { tab: 1, message: "Log in", timeoutMs: 1000 })
+  await until(() => back)
+  const [fill, click] = await Promise.all([s.call("fill", { tab: 1, ref: "e1", text: "x" }), s.call("click", { tab: 2, ref: "e1" })])
+  assert.match(words(fill.result).ours, /for: "user"/)
+  assert.match(words(click.result).ours, /asks for a code.*`handoff`/)
+  await new Promise((r) => setTimeout(r, 7000))
+  back()
+  assert.match(words((await given).result).text, /back: true/)
   await s.stop(); await b.stop()
 })
 

@@ -169,3 +169,52 @@ test("errors have a code, also those nobody thought of and answers that are too 
   for (const [i, url] of ["a", "b", "c"].entries()) codes.push(code(await s.send(exact(a.secret, { session, seq: i + 1, body: { id: url, do: "open", url } }))))
   assert.deepEqual(codes, ["not_found", "failed", "failed"])
 })
+
+test("waiting for the user does not count in the call's time, and the rest of the time does", async () => {
+  let yes
+  const s = start(async (work) => {
+    await new Promise((r) => setTimeout(r, 700))
+    await work.wait("final_word", new Promise((r) => { yes = r }), 5000)
+    if (work.id === "slow") await new Promise((r) => setTimeout(r, 700))
+    return "done"
+  }), session = await s.hello()
+  for (const [i, id] of ["quick", "slow"].entries()) {
+    void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: i + 1, body: { id, do: "list", timeoutMs: 1000 } }) })
+    await new Promise((r) => setTimeout(r, 1500))
+    const [waiting] = s.answers.slice(-1)
+    assert.deepEqual([waiting.type, waiting.id, waiting.reason, waiting.expiresInMs], ["waiting", id, "final_word", 5000])
+    yes(); await new Promise((r) => setTimeout(r, 900))
+  }
+  const by = Object.fromEntries(s.answers.filter((m) => m.type === "result").map((m) => [m.id, m.value ?? code(m)]))
+  assert.deepEqual(by, { quick: "done", slow: "timeout" })
+})
+
+test("calls are ended from outside, also while they wait for the user, and what comes later is not heard", async () => {
+  let yes
+  const s = start(async (work) => { await work.wait("user_has_tab", new Promise((r) => { yes = r })); s.done.push("went on") }), session = await s.hello()
+  await s.send(exact(a.secret, { session, seq: 1, body: { id: "1", do: "handoff", tab: 1, message: "x" } }))
+  await s.send(exact(a.secret, { session, seq: 2, body: { id: "2", do: "handoff", tab: 2, message: "x" } }))
+  assert.equal("expiresInMs" in s.answers.at(-1), false)
+  s.calls.endWhere((c) => c.tab === 2, "stopped", "enough")
+  yes(); await turn()
+  assert.deepEqual([s.answers.at(-1).id, code(s.answers.at(-1)), s.done], ["2", "stopped", ["handoff", "handoff"]])
+  s.calls.end()
+})
+
+test("a call that lets go of its tab does not hold up those behind it", async () => {
+  const s = start(async (work) => { if (work.action === "handoff") { await turn(); work.release(); await new Promise(() => {}) } return work.action }), session = await s.hello()
+  void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: 1, body: { id: "1", do: "handoff", tab: 1, message: "x" } }) })
+  void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: 2, body: { id: "2", do: "close", tab: 1 } }) })
+  await turn(); await turn(); await turn()
+  assert.deepEqual([s.answers.at(-1).id, s.answers.at(-1).value], ["2", "close"])
+  s.calls.end()
+})
+
+test("what only the user can do is said in the error", async () => {
+  const s = start(async (work) => { if (work.fields.url === "late") { work.needs = "code"; await new Promise(() => {}) } throw new Failure("not_found", "nothing there", "login") }), session = await s.hello()
+  const { error } = await s.send(exact(a.secret, { session, seq: 1, body: { id: "1", do: "open", url: "x" } }))
+  assert.deepEqual([error.code, error.needs, /^nothing there\. .*handoff/.test(error.message)], ["not_found", "login", true])
+  void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: 2, body: { id: "2", do: "open", url: "late", timeoutMs: 1000 } }) })
+  await new Promise((r) => setTimeout(r, 1100))
+  assert.deepEqual([code(s.answers.at(-1)), s.answers.at(-1).error.needs], ["timeout", "code"])
+})

@@ -66,7 +66,7 @@ function handover(it: Handover): HTMLElement {
 }
 
 const empty = (title: string, text: string, ...more: HTMLElement[]) => h("section", { className: "empty" }, h("h2", {}, title), h("p", {}, text), ...more)
-const goTo = (name: string, hash: string, label: string, className = "main") => h("a", { className, href: page(name, hash), on: { click: (e) => { e.preventDefault(); void visit(name, hash).then(close) } } }, label)
+const goTo = (name: string, hash: string, label: string, className = "main") => h("a", { className, tabIndex: 0, href: page(name, hash), on: { click: (e) => { e.preventDefault(); void visit(name, hash).then(close) } } }, label)
 
 let last = ""
 async function show(): Promise<void> {

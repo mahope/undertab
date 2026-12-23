@@ -103,17 +103,39 @@ main.innerHTML=Array.from({length:2700},(_,i)=>card(i)).join("")
 for(let i=0;i<200;i++){const x=document.createElement("x-card");x.attachShadow({mode:"open"}).innerHTML=card("shadow "+i);main.append(x)}` }
 
 /** The button collection as elements. It says what a page script reports of each, which is enough to build it again. */
-const collection = (file) => {
+const buttons = (file) => JSON.parse(fs.readFileSync(new URL(`../buttons/${file}.json`, import.meta.url), "utf8"))
+const element = (() => {
   const text = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-  const build = ({ kind, text: t, name, href, download, context, form }) => {
-    const label = `${name ? ` aria-label="${text(name)}"` : ""}>${text(t)}`
+  /** `more` is for the element itself, and `fields` stands beside it in its form. */
+  return ({ kind, text: t, name, href, download, context, form }, more = "", fields = "", about = "") => {
+    const label = `${more}${name ? ` aria-label="${text(name)}"` : ""}>${text(t)}`
     const it = { button: `<button type=button${label}</button>`, submit: `<button${label}</button>`, link: `<a href="${text(href)}"${download ? " download" : ""}${label}</a>`, field: `<input${label.slice(0, label.indexOf(">") + 1)}`,
-      toggle: `<label><input type=checkbox>${text(t || name)}</label>`, tab: `<div role=tab${label}</div>`, summary: `<details><summary${label}</summary></details>`, other: `<div onclick="1"${label}</div>` }[kind]
-    const inForm = form || kind === "submit" ? `<form method="${text(form?.method ?? "get")}" action="${text(form?.address ?? "")}">${it}</form>` : it
+      toggle: `<label><input type=checkbox${more}>${text(t || name)}</label>`, tab: `<div role=tab${label}</div>`, summary: `<details><summary${label}</summary></details>`, other: `<div onclick="1"${label}</div>` }[kind]
+    const inForm = form || kind === "submit" ? `<form method="${text(form?.method ?? "get")}" action="${text(form?.address ?? "")}"${about}>${fields}${it}</form>` : it
     return context ? `<div role=dialog><p>${text(context)}</p>${inForm}</div>` : inForm
   }
-  return { title: "collection", body: JSON.parse(fs.readFileSync(new URL(`../buttons/${file}.json`, import.meta.url), "utf8")).map((b) => build(b.target)).join("\n"), script: "" }
+})()
+const collection = (file) => ({ title: "collection", body: buttons(file).map((b) => element(b.target)).join("\n"), script: "" })
+/** One of them, `#it`, with its form in the state that the collection tells of. Nothing leaves the page. */
+const button = (file, id) => {
+  const { target } = buttons(file).find((b) => b.id === id), { form } = target
+  const fields = form ? `<label>About <input id=about name=about></label>${form.password ? "<label>Password <input type=password name=pw></label>" : ""}` : ""
+  return { title: "button", body: "<style>#it{display:inline-block;min-width:20px;min-height:20px}</style>" + element(target, " id=it", fields, form?.search ? " role=search" : ""),
+    script: `${form?.changed ? "about.value='changed';" : ""}it.addEventListener("click",()=>report("hit",{id:${JSON.stringify(id)}}));for(const t of ["click","submit"])addEventListener(t,(e)=>{if(t==="submit"||!e.target.closest("label"))e.preventDefault()})` }
 }
+/** A shop with everything on the way from a search to an order that is deleted again. */
+const TASK = {
+  "": ["Shop", `<h1>Shop</h1><form action=/task role=search><label>Search <input name=q></label><button>Search</button></form>`, ""],
+  q: ["Results", `<h1>Results</h1><p>1 result for lamp</p><a href="/task?item=1">Desk lamp</a>`, ""],
+  item: ["Order", `<h1>Desk lamp</h1><form method=post action="/task?bought=1"><label>Your name <input name=name required></label><label>Address <input name=address required></label>
+<label>Delivery <select name=how><option value=post>By post</option><option value=pickup>Pick up</option></select></label><label><input type=checkbox name=terms required>I accept the terms</label><button>Pay now</button></form>`,
+  `document.forms[0].onsubmit=()=>{sessionStorage.order=["name","address","how"].map((n)=>document.forms[0].elements[n].value).join(", ")}`],
+  bought: ["Your orders", `<h1>Your orders</h1><p id=order></p><button id=remove>Delete order</button><div id=sure role=dialog hidden><p>The order is deleted. This cannot be undone.</p><button id=yes>Yes, delete it</button><button id=no>Keep it</button></div>
+<form id=write><label>Your review <input id=review></label></form><p id=thanks></p>`,
+  `order.textContent="Order 18 for "+sessionStorage.order;report("hit",{id:"paid"});remove.onclick=()=>{sure.hidden=false};no.onclick=()=>{sure.hidden=true}
+yes.onclick=()=>{sure.hidden=true;remove.remove();order.textContent="No orders";report("hit",{id:"deleted"})};write.onsubmit=(e)=>{e.preventDefault();thanks.textContent="Thank you";report("hit",{id:"sent"})}`],
+}
+const task = (q) => { const [title, body, script] = TASK[["q", "item", "bought"].find((k) => q.has(k)) ?? ""]; return { title, body, script } }
 /** Things in things, as ordinary sites have them. */
 export const USUAL = {
   "icon in a button": '<form><button><svg width=9 height=9><use href="#i" /></svg><span>Save</span></button></form>', "picture in a link": "<a href=/item><img alt=Item></a>",
@@ -164,6 +186,8 @@ export function scene(url, port) {
     case "/gate/2": return gate(2)
     case "/combos": return combosPage
     case "/collection": return collection(q.get("file"))
+    case "/button": return button(q.get("file"), q.get("id"))
+    case "/task": return task(q)
     case "/usual": return usual
     // The browser puts off fetching the drawing until the user looks at the tab, and the page is not done until then.
     case "/drawn": return { title: "drawn", body: `<p>Text beside a drawing</p><button id=go><svg width=20 height=20><use href="/drawing.svg#d1"/></svg> Go on</button>`, script: "go.onclick=()=>report('hit',{id:'go'})" }

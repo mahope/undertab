@@ -20,7 +20,7 @@ async function show(): Promise<void> {
     h("section", {}, h("h2", {}, w.open), h("p", {}, w.openText), sites(true)),
     h("section", {}, h("h2", {}, w.closed), h("p", {}, w.closedText), sites(false)),
     h("section", { className: "two" }, h("div", {}, h("h2", {}, w.may), h("ul", {}, ...w.mayList.map((t) => h("li", {}, t)))), h("div", {}, h("h2", {}, w.not), h("ul", {}, ...w.notList.map((t) => h("li", {}, t))))),
-    h("section", { className: "next" }, h("a", { className: "main", href: page("settings", "#agents") }, w.next), h("p", { className: "quiet" }, w.later)))
+    h("section", { className: "next" }, h("a", { className: "main", tabIndex: 0, href: page("settings", "#agents") }, w.next), h("p", { className: "quiet" }, w.later)))
   if (had) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(had)}"]`)?.focus()
 }
 document.title = words.name
