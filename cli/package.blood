@@ -1,7 +1,7 @@
-/// The program the browser starts as its native messaging host.
+/// The program: command line for agents, and the native messaging host the browser starts.
 Package {
     name: "host"
     src: "."
     entry: "host.main"
-    caps: [.Env, .Fs, .Net, .Stdio, .Scheduler]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
 }

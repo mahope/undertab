@@ -1,0 +1,220 @@
+/// One call from an agent: connect to the host, say hello, sign, send, and wait for the answer. The
+/// host may be anyone's program, so nothing it says is believed further than it can do harm.
+namespace host
+
+const SECOND: u64 = 1_000_000_000
+/// Together well under five seconds: how long a client may take to find out that nobody is there.
+const CONNECT_S: i64 = 1
+const HELLO_NS: u64 = 3 * SECOND
+/// How long after its own time limit the extension may take to say so.
+const GRACE_NS: u64 = 5 * SECOND
+/// The longest the user may think, however long the host says it is.
+const USER_MS: u64 = 300_000
+
+pub struct Request {
+    /// What to do, as in the protocol.
+    pub action: str
+    pub id: str
+    pub timeout_ms: u64
+    /// The other fields as JSON, each with a comma before it.
+    pub fields: std.bytes.Bytes
+}
+
+pub fn Request.new(action: str) -> Request { Request { action: action.clone(), id: "", timeout_ms: 60_000, fields: std.bytes.Bytes.new() } }
+
+priv fn Request.key(mut r: Request, name: str) {
+    r.fields.push_str(",")
+    std.json.push_str(mut r.fields, name)
+    r.fields.push_str(":")
+}
+
+pub fn Request.text(mut r: Request, name: str, value: str) { r.key(name); std.json.push_str(mut r.fields, value) }
+
+pub fn Request.raw(mut r: Request, name: str, value: str) { r.key(name); r.fields.push_str(value) }
+
+pub fn Request.maybe(mut r: Request, name: str, value: Option<str>) { if value is .Some(v) { r.text(name, v) } }
+
+pub fn Request.body(r: Request) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"id\":")
+    std.json.push_str(mut out, r.id)
+    out.push_str(",\"do\":")
+    std.json.push_str(mut out, r.action)
+    if r.action != "cancel" { out.push_str(",\"timeoutMs\":${r.timeout_ms}") }
+    out.push_bytes(r.fields)
+    out.push_str("}")
+    out.to_str() ?? ""
+}
+
+/// Whether trying the call twice does no more than trying it once.
+pub fn is_repeatable(action: str) -> bool { action == "list" || action == "read" || action == "wait" || action == "screenshot" }
+
+@derive(Eq)
+pub enum Answer {
+    Value(std.json.Value)
+    /// `sent` says whether anything may have been carried out, when the extension knows.
+    Refused { code: str, message: str, sent: Option<bool> }
+    /// Nobody to ask. Nothing was carried out.
+    Unreachable(str)
+    /// The call was on its way when the answer went missing.
+    Lost(str)
+}
+
+/// A connection with a time limit on everything.
+struct Line {
+    poll: std.sys.Poller
+    rx: std.bytes.Bytes
+    tx: std.bytes.Bytes
+}
+
+enum Heard {
+    Message(Vec<u8>)
+    Closed
+    Late
+}
+
+/// Sends what there is to send and waits for one message.
+priv fn Line.hear(mut l: Line, fd: std.os.Fd, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        match take_frame(mut l.rx, FROM_BROWSER_MAX) {
+            .Frame(body) => return .Message(move body)
+            .TooLarge(_) => return .Closed
+            .Partial => {}
+        }
+        let now = std.sys.Clock.now()
+        if now >= until { return .Late }
+        let read = std.sys.Interest.of(.Readable)
+        let want = if l.tx.len() > 0 { read.with(.Writable) } else { read }
+        if (try std.sys.Poll.modify(mut l.poll, fd.borrow().raw_fd(), std.sys.Token { raw: 0 }, want)) is .Err(_) { return .Closed }
+        events.clear()
+        if (try std.sys.Poll.wait(mut l.poll, mut events, .Some(until - now))) is .Err(_) { return .Closed }
+        for event in events {
+            if event.writable && l.tx.len() > 0 {
+                let sent = try std.sys.Net.send_from(fd, l.tx, 0)
+                match sent {
+                    .Ok(n) => l.tx.consume(n)
+                    .Err(e) => { if !(e.kind is .WouldBlock) { return .Closed } }
+                }
+            }
+            if event.readable || event.hangup || event.error {
+                let got = try std.sys.Net.recv_upto(fd, mut l.rx, 1_048_576)
+                match got {
+                    .Ok(n) => { if n == 0 { return .Closed } }
+                    .Err(e) => { if !(e.kind is .WouldBlock) { return .Closed } }
+                }
+            }
+        }
+    }
+}
+
+/// What a message from the extension says, as far as a client cares.
+@derive(Eq)
+pub enum Said {
+    Welcome(str)
+    Waiting { reason: str, ms: u64 }
+    Result(Answer)
+    /// For another call, or something from a later version.
+    Other
+}
+
+/// Reads one message. `id` is the call's, or empty before there is one. An answer without an id is
+/// about the message itself, and there is only one of those on the way.
+pub fn read_message(body: [u8], id: str) -> Said {
+    let m = std.json.Value.parse_bytes(body) ?? return .Other
+    let kind = field_text(m, "type")
+    if kind == "welcome" { return .Welcome(field_text(m, "session")) }
+    let about = m.get_view("id")
+    if about is .Some(v) && !v.is_null() && (v.as_str() ?? "") != id { return .Other }
+    if kind == "waiting" { return .Waiting { reason: field_text(m, "reason"), ms: match m.get_view("expiresInMs") { .Some(v) => v.as_u64() ?? 0, .None => 0 } } }
+    if kind != "result" { return .Other }
+    match m.get_view("ok") {
+        .Some(v) => if v.as_bool() == .Some(true) {
+            // A success has to say which call it is about.
+            if id.is_empty() || about is .None { return .Other }
+            return .Result(.Value(m.get("value") ?? std.json.Value.Null))
+        }
+        .None => return .Other
+    }
+    let e = m.get("error") ?? std.json.Value.Null
+    let sent: Option<bool> = match e.get_view("sent") { .Some(v) => v.as_bool(), .None => .None }
+    .Result(.Refused { code: field_text(e, "code"), message: field_text(e, "message"), sent })
+}
+
+pub fn field_text(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) { .Some(t) => t.as_str() ?? "", .None => "" }
+}
+
+/// The port the host has left, or in words why there is none.
+pub fn find_port() -> Result<u16, str> needs { std.sys.Env, std.sys.Fs } {
+    let path = port_file() ?? return .Err("no folder for $NAME's files")
+    let text = std.sys.Fs.read_text(path) ?? return .Err("no browser with the $NAME extension is running")
+    let port = std.num.parse_u64(text.trim()) ?? 0
+    if port == 0 || port > 65535 { return .Err("$path does not hold a port") }
+    .Ok(port.to_u16())
+}
+
+/// Makes the call. Without a secret it only says hello, and `Value(Null)` means that an extension
+/// answered.
+pub fn speak(agent: str, secret: Option<Vec<u8>>, r: Request) -> Answer
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let port = match find_port() { .Ok(port) => port, .Err(why) => return .Unreachable(why) }
+    let gone = "the browser does not answer; it may have closed, or the extension is switched off"
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 })) ?? return .Unreachable(gone.clone())
+    defer std.sys.Net.close_quiet(move fd)
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) { return .Unreachable(gone.clone()) }
+    let poll = std.sys.Poll.open() ?? return .Unreachable(gone.clone())
+    let line = Line { poll, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
+    defer { let _ = try std.sys.Poll.close(mut line.poll) }
+    if (try std.sys.Poll.register(mut line.poll, fd.borrow().raw_fd(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))) is .Err(_) { return .Unreachable(gone.clone()) }
+    push_frame(mut line.tx, b"{\"v\":1,\"type\":\"hello\"}")
+    let until = std.sys.Clock.now() + HELLO_NS
+    let session = ""
+    while session.is_empty() {
+        let .Message(body) = line.hear(fd, until) else { return .Unreachable(gone.clone()) }
+        match read_message(body, "") {
+            .Welcome(text) => {
+                if !is_session(text) { return .Unreachable("what answers at the port is not the $NAME extension") }
+                session = text
+            }
+            .Result(answer) => return answer
+            _ => {}
+        }
+    }
+    let secret = secret ?? return .Value(.Null)
+    push_call(mut line.tx, agent, secret, session, r)
+    if line.tx.len() > TO_BROWSER_MAX - 64 {
+        return .Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false) }
+    }
+    let until = std.sys.Clock.now() + r.timeout_ms * 1_000_000 + GRACE_NS
+    let asked = false
+    loop {
+        match line.hear(fd, until) {
+            .Message(body) => {
+                match read_message(body, r.id) {
+                    .Result(answer) => return answer
+                    .Waiting { reason, ms } => {
+                        // Once, or a false host could keep the call open for ever.
+                        if !asked {
+                            asked = true
+                            until = std.sys.Clock.now() + (std.num.min(ms, USER_MS) + r.timeout_ms) * 1_000_000 + GRACE_NS
+                            std.sys.Stdio.eprintln("waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${r.id}")
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            .Closed => return .Lost("the connection to the browser ended before the answer came")
+            .Late => return .Lost("no answer came in time")
+        }
+    }
+}
+
+priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, r: Request) {
+    let body = r.body()
+    let call = std.bytes.Bytes.new()
+    call.push_str("{\"v\":1,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":1,\"body\":")
+    std.json.push_str(mut call, body)
+    call.push_str(",\"mac\":\"${sign(secret, agent, session, 1, body)}\"}")
+    push_frame(mut out, call)
+}

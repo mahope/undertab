@@ -1,0 +1,129 @@
+/// Signing calls with an agent's secret, and reading the secret without letting it out again. See
+/// `docs/protocol.md`, "Keys". No error in this file holds a byte of what was read.
+namespace host
+
+const SECRET_BYTES: u64 = 32
+/// More than a secret with some white space around it.
+const KEY_FILE_MAX: u64 = 1024
+
+/// Why there is no secret, in words for the user.
+pub struct NoKey { pub why: str }
+
+pub fn is_agent_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || name.byte(0) == '-' { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+    }
+    true
+}
+
+/// Whether `session` is what an extension gives. The host passes it on and could write anything: with
+/// line breaks in it, one signature could be read as being for another call.
+pub fn is_session(session: str) -> bool {
+    if session.is_empty() || session.len() > 64 { return false }
+    for i in 0..session.len() {
+        let c = session.byte(i)
+        if !(std.text.is_ascii_alnum(c) || c == '-' || c == '_') { return false }
+    }
+    true
+}
+
+pub fn sign(secret: [u8], agent: str, session: str, seq: u64, body: str) -> str {
+    let m = std.crypto.HmacSha256.new(secret)
+    m.update(std.bytes.of_str("$SIGNED_AS\n$agent\n$session\n$seq\n"))
+    m.update(std.bytes.of_str(body))
+    std.enc.base64_str(m.finish(), .UrlNoPad)
+}
+
+/// The secret in `text`, which may have white space around it.
+pub fn parse_secret(text: [u8]) -> Option<Vec<u8>> {
+    let from: u64 = 0
+    let to = text.len()
+    while from < to && text[from] <= ' ' { from += 1 }
+    while to > from && text[to - 1] <= ' ' { to -= 1 }
+    let secret = std.enc.base64_decode_vec(text[from..to], .UrlNoPad) ?? return .None
+    if secret.len() == SECRET_BYTES { .Some(secret) } else { secret.zeroize(); .None }
+}
+
+/// Reads the secret from a file only this user can read, or from standard input when `path` is `-`.
+pub fn read_secret(path: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { NoKey } {
+    let text = std.bytes.Bytes.new()
+    defer text.zeroize()
+    if path == "-" {
+        while text.len() <= KEY_FILE_MAX && (std.sys.Stdio.read_in(mut text) ?? 0) > 0 {}
+    } else {
+        // Without waiting, so a pipe in its place cannot hold the call up. The file that is checked is
+        // the one that is read.
+        let file = try { std.sys.Fs.open(path, .ReadNonBlock)? } catch { std.sys.IoError { kind, .. } => {
+            fail NoKey { why: if kind is .NotFound { "there is no key at $path; save it with `$NAME key NAME`" } else { trouble(std.sys.IoError { kind, path: path.clone() }) } }
+        } }
+        defer std.sys.Fs.close_quiet(move file)
+        let about = std.sys.Fs.stat_fd(file) ?? fail NoKey { why: "$path cannot be read" }
+        if !(about.kind is .File) { fail NoKey { why: "$path is not a file" } }
+        only_mine(path, about.mode)?
+        while text.len() <= KEY_FILE_MAX && (std.sys.Fs.read_some(file, mut text) ?? 0) > 0 {}
+    }
+    let from = if path == "-" { "standard input" } else { path.clone() }
+    parse_secret(text) ?? fail NoKey { why: "$from does not hold a key: 43 letters, digits, - and _, as the extension showed it" }
+}
+
+/// Refuses a key that others on this computer can read.
+priv fn only_mine(path: str, mode: u16) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
+    if std.path.host_flavor() is .Windows {
+        let list = access_list(path) ?? fail NoKey { why: "cannot tell who may read $path" }
+        if !is_private(list) { fail NoKey { why: "others on this computer can read $path; in its properties, under Security, leave only yourself, SYSTEM and Administrators" } }
+    } else if mode & 0o077 != 0 {
+        fail NoKey { why: "others on this computer can use $path; run: chmod 600 $path" }
+    }
+}
+
+/// Who may do what with the file, in Windows' own notation. The same in every language, unlike what
+/// `icacls` prints.
+priv fn access_list(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let root = std.sys.Env.var("SystemRoot")?
+    let out = join(std.sys.temp_dir(), "$NAME-access-${std.sys.Process.pid()}.txt")
+    defer { let _ = try std.sys.Fs.remove(out) }
+    let command = std.sys.command("$root\\System32\\icacls.exe")
+    command.args = [path.clone(), "/save", out.clone(), "/q"]
+    command.timeout_ns = 3_000_000_000
+    let done = std.sys.Process.run_status(command) ?? return .None
+    if !(done.status is .Code(0)) { return .None }
+    // UTF-16. The list itself is plain ASCII, so the other half of each character is dropped.
+    let text = std.bytes.Bytes.new()
+    let saved = std.sys.Fs.read(out) ?? return .None
+    for c in saved { if c != 0 && c < 128 { text.push_byte(c) } }
+    let text = text.to_str() ?? return .None
+    for line in text.lines() { if line.starts_with("D:") { return .Some(line.clone()) } }
+    .None
+}
+
+/// Whether the list lets in nobody but one person, the system and administrators.
+pub fn is_private(list: str) -> bool {
+    let person: Option<str> = .None
+    let entries = list.split("(")
+    if entries.len() < 2 { return false }
+    for i in 1..entries.len() {
+        // `A;inherit flags;rights;;;who)`
+        let parts = entries[i].split(")")[0].split(";")
+        if parts.len() < 6 { return false }
+        if parts[0] == "D" { continue }
+        if parts[0] != "A" { return false }
+        let who = parts[5].clone()
+        // The system, administrators, the owner and the one who made it.
+        if who == "SY" || who == "BA" || who == "OW" || who == "CO" { continue }
+        if !is_person(who) || (person is .Some(other) && other != who) { return false }
+        person = .Some(who)
+    }
+    true
+}
+
+/// An account of a person: on this computer or in a domain, or with a work or school account. Numbers
+/// from 501 to 999 are built in, and groups such as `Domain Users` are among them.
+priv fn is_person(who: str) -> bool {
+    if who == "LA" || who.starts_with("S-1-12-1-") { return true }
+    if !who.starts_with("S-1-5-21-") { return false }
+    let parts = who.split("-")
+    let number = std.num.parse_u64(parts[parts.len() - 1]) ?? return false
+    parts.len() == 8 && (number == 500 || number >= 1000)
+}
