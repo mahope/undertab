@@ -364,7 +364,7 @@ pub fn without_keys(text: str, args: [str]) -> str {
 
 priv fn run_command(args: Vec<str>) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Tty } {
-    let o = try { cli.parse<Options>(args)? } catch { u => {
+    let o = try { cli.try_parse_env_as<Options>("", "")? } catch { u => {
         u.message = without_keys(u.message, args)
         return cli.report(u)
     } }

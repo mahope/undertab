@@ -48,6 +48,8 @@ pub fn parse_secret(text: [u8]) -> Option<Vec<u8>> {
 
 /// Reads the secret from a file only this user can read, or from standard input when `path` is `-`.
 pub fn read_secret(path: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { NoKey } {
+    // The errors below name the file.
+    if parse_secret(std.bytes.of_str(path)) is .Some(_) { fail NoKey { why: "that is a key, and what is wanted is the name of a file that holds it" } }
     let text = std.bytes.Bytes.new()
     defer text.zeroize()
     if path == "-" {
