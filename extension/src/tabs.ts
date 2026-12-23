@@ -113,7 +113,8 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
 export async function debuggerClick(target: Target, where: Where, token?: string): Promise<Page.Click> {
   await refuseMixed(target)
   const { tab } = target
-  const frame = await locate(target, where), at = await pointOf(target, frame, where)
+  const frame = await locate(target, where)
+  await pointOf(target, frame, where) // Refuses before the debugger comes, if it can.
   const which = where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }
   const look = async (expected?: string) => {
     const { facts, problem } = await askPage(tab, frame, { do: "watch", ...which })
@@ -125,16 +126,29 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   if (facts.download) throw new Error("a download link is not clicked; use download")
   // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
   // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
-  const modifiers = facts.newTab || facts.kind === "button" ? 2 : 0
+  const modifiers = facts.newTab || (facts.kind === "button" && !facts.deed.target.href) ? 2 : 0
   await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
     await send("Emulation.setFocusEmulationEnabled", { enabled: true })
     await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
-    await look(facts.token) // The drawing took time, and the page may have used it.
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+    // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
+    // So the place is found again with the pointer already on it, as the last thing before the press.
+    let at = await pointOf(target, frame, where)
+    for (let tries = 1; ; tries++) {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+      await look(facts.token)
+      const now = await pointOf(target, frame, where), still = Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1
+      if (still) break
+      if (tries === 3) throw new Error("the element does not hold still")
+      at = now
+    }
+    const { problem } = await askPage(tab, frame, { do: "arm", ...which })
+    if (problem) throw new Error(problem)
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
+    // No answer means that the press did something: the page left, or shows a dialog.
+    if ((await askPage(tab, frame, { do: "disarm" }, 1000).catch(() => null))?.missed) throw new Error("the page moved the element just before the press, which was stopped")
     // Detaching at once can drop what the click started.
     await new Promise((r) => setTimeout(r, 100))
   })

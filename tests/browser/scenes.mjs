@@ -5,6 +5,9 @@ const outline = (port) => ({ title: "Orders", body: `
 <h1>Orders <small>today</small></h1><p>Read the <a href="/help?x=1">guide</a> before you <b>start</b>.</p>
 <p hidden>hidden one</p><p style="visibility:hidden">hidden two <span style="visibility:visible">but this shows</span></p><p style="opacity:0">hidden three</p>
 <p style="position:absolute;left:-9999px">hidden four</p><p style="position:absolute;width:1px;height:1px;overflow:hidden">hidden five</p><p style="font-size:0">hidden six</p>
+<div style="height:0;overflow:hidden">hidden seven<button>hidden button</button><input value="hidden field"><div style="position:absolute;top:0;left:700px">but this escapes</div></div><div style="max-height:0;overflow:hidden">hidden eight</div>
+<p style="transform:scale(0)">hidden nine</p><p style="scale:0">hidden ten</p><p style="clip-path:circle(0)">hidden eleven</p><p style="opacity:0.01">hidden twelve</p>
+<div style="width:0;height:0;overflow:hidden"><input type=checkbox id=folded></div><label for=folded>Folded box</label><div><svg width=90 height=20><a xlink:href="/chart"><text y=15>Chart</text></a></svg></div>
 <form action="/send"><label>Name <input id=name value='Anna "A"' required></label><label for=mail>Mail</label><input id=mail type=email placeholder="you@example.test">
 <input type=hidden name=csrf value=token-secret><label>Password <input id=pw type=password value=hunter2-secret></label><label>Card number <input id=card value="4111 1111 1111 1111"></label>
 <label>Reference <input id=ref value="4242424242424242"></label><label>Engangskode <input value=998877-secret></label><label>Short text <textarea>line one
@@ -28,8 +31,11 @@ const hostile = { title: "hostile", body: `
 <img name=querySelectorAll><img name=getElementById><img name=createTreeWalker><img name=elementFromPoint><img name=activeElement><img name=title src=x><form name=body></form><form id=Page><input name=run><input name=state></form><div id=chrome></div>
 <button id=aria aria-label="Read more">Delete account</button><button id=picture><img src=/x.png></button><button id=named><img src=/x.png alt="Pay now"></button><input id=val type=submit value="Buy now">
 <style>#drawn::before{content:"Pay "}</style><button id=drawn>now</button><button id=late>Next page</button><button id=split>Read<span style="display:none"> only, never</span> on</button>
-<a id=link href="/transfer?to=x" target=_blank>Go</a><label id=lab for=del>Continue</label><button id=out form=f1 formaction="/other" formmethod=get>Elsewhere</button><button id=icon form=f1 type=button><svg><title>Trash</title></svg></button>`,
-script: `document.querySelector("[name=text]").value="typed"
+<a id=link href="/transfer?to=x" target=_blank>Go</a><label id=lab for=del>Continue</label><button id=out form=f1 formaction="/other" formmethod=get>Elsewhere</button><button id=icon form=f1 type=button><svg><title>Trash</title></svg></button>
+<form action="/pay" method=post><button><span id=insubmit onclick="1">Next</span> and pay</button></form><a target=_blank href="http://blocked.test/x"><span id=inlink role=button>Read</span></a>
+<a href="http://blocked.test/x"><button id=buttonlink type=button>Read</button></a><a download href="/file"><span id=infile role=button>Open</span></a><label for=out><span id=inlabel role=button>Next</span></label>
+<div id=holder><span id=slotted role=button>More</span></div><svg width=90 height=20><a id=drawing xlink:href="http://blocked.test/y"><text y=15>Chart</text></a></svg><a href="/not-this"><input id=inbox type=checkbox></a>`,
+script: `document.querySelector("[name=text]").value="typed";holder.attachShadow({mode:"closed"}).innerHTML='<a href="/delete-all"><slot></slot></a>'
 const lie=()=>"Read more";for(const [o,k] of [[Element.prototype,"getAttribute"],[Element.prototype,"matches"],[Element.prototype,"querySelectorAll"],[Element.prototype,"getBoundingClientRect"],[EventTarget.prototype,"dispatchEvent"],[Array.prototype,"map"],[Array.prototype,"push"],[Array.prototype,"join"],[JSON,"stringify"],[String.prototype,"replace"]])if(k!=="stringify")try{o[k]=lie}catch{}
 for(const [o,k] of [[Node.prototype,"textContent"],[HTMLButtonElement.prototype,"type"],[HTMLButtonElement.prototype,"form"],[HTMLInputElement.prototype,"value"],[HTMLFormElement.prototype,"action"],[Node.prototype,"firstChild"],[Element.prototype,"localName"]])Object.defineProperty(o,k,{get:lie,set(){},configurable:true})
 globalThis.getComputedStyle=()=>({display:"none"});late.onpointerdown=()=>{late.firstChild?0:0;late.innerHTML="Delete everything"};late.onclick=()=>${hit("late")};del.onclick=(e)=>{e.preventDefault();${hit("del")}}
@@ -43,13 +49,24 @@ const press = { title: "press", body: `<style>.over{position:relative;width:200p
 <p style="width:120px">Some words before <a id=wrapped href="#w" onclick="${hit("wrapped")}">a link that runs over several lines</a></p>
 <button id=ask>Ask</button><form id=form onsubmit="event.preventDefault();${hit("form")}"><input id=amount name=amount value=1><button id=pay>Pay</button></form>
 <div id=box style="overflow:auto;height:100px;width:300px">${"<br>".repeat(80)}<button id=deep>Deep</button></div><input type=checkbox id=tick><label id=ticklabel for=tick>Tick</label>
-<div role=dialog aria-label="Sure?">This cancels your order.<button id=yes aria-label="Confirm">Yes</button></div><table id=rows>${[1, 2, 3].map((n) => `<tr><td>Invoice ${n}<td><button id=row${n} onclick="report('hit',{id:'row:'+this.closest('tr').cells[0].textContent})">Delete</button></tr>`).join("")}</table>`,
-script: `plain.onclick=()=>{${hit("plain")};out.textContent+="x"};nothing.onclick=()=>${hit("nothing")};slow.onclick=()=>fetch("/slow").then(()=>out.textContent="loaded")
+<div role=dialog aria-label="Sure?">This cancels your order.<button id=yes aria-label="Confirm">Yes</button></div><table id=rows>${[1, 2, 3].map((n) => `<tr><td>Invoice ${n}<td><button id=row${n} onclick="report('hit',{id:'row:'+this.closest('tr').cells[0].textContent})">Delete</button></tr>`).join("")}</table>
+<button id=tracked onclick="${hit("tracked")}"><span onclick="1">Track</span></button><div id=bare><b>Text of its own</b></div><div id=part><b slot=s>Slotted</b></div><label for=choose><span id=viafile role=button>Attach</span></label>
+<button id=follow role=switch aria-checked=false>Follow</button><ul><li id=long>${"same ".repeat(300)}<span>Invoice A</span><button onclick="${hit("long")}">Remove</button></li><li>Another</li></ul>`,
+script: `bare.addEventListener("click",()=>${hit("bare")});part.attachShadow({mode:"closed"}).innerHTML='<button><slot name=s></slot></button>';part.addEventListener("click",()=>${hit("part")})
+follow.onclick=()=>fetch("/slow?ms=60").then(()=>{follow.setAttribute("aria-checked","true");follow.textContent="Following"})
+plain.onclick=()=>{${hit("plain")};out.textContent+="x"};nothing.onclick=()=>${hit("nothing")};slow.onclick=()=>fetch("/slow").then(()=>out.textContent="loaded")
 route.onclick=()=>history.pushState(0,"","/press/two");under.onclick=()=>${hit("under")};disabled.onclick=()=>${hit("disabled")};soft.onclick=()=>${hit("soft")};inner.onclick=()=>${hit("inner")};deep.onclick=()=>${hit("deep")};ask.onclick=()=>{${hit("ask")};if(confirm("Sure?"))${hit("said-yes")}}
 tick.onchange=()=>${hit("tick")};addEventListener("message",e=>{if(e.data.set)amount.value=e.data.set})
 // What a list does when it scrolls: the same elements, other rows.
 globalThis.scroll_=()=>{for(const r of rows.rows)r.cells[0].textContent=r.cells[0].textContent.replace(/\\d+/,(n)=>+n+10)}
 document.title="press";const cmd=()=>fetch("/command?"+Math.random(),{cache:"no-store"}).then(r=>r.text()).then(c=>{if(c)(0,eval)(c);if(c)report("hit",{id:"command"});return cmd()});cmd()` }
+
+/** Two buttons that change places: when the debugger comes, when the pointer is over the good one, as it is pressed, or so many ms after the pointer came. */
+const swap = (on) => ({ title: "swap", body: `<style>button{position:absolute;left:20px;width:200px;height:40px}</style><button id=good style="top:20px">Good</button><button id=all style="top:200px">Delete all</button>`,
+  script: `good.onclick=()=>${hit("good")};all.onclick=()=>${hit("all")};const swap=()=>{[good.style.top,all.style.top]=[all.style.top,good.style.top]}
+${on === "hover" ? "good.onmouseover=swap" : on === "press" ? 'addEventListener("pointerdown",swap,true)' : Number(on) ? `addEventListener("mousemove",()=>setTimeout(swap,${Number(on)}),{once:true})` : `let done=0;const once=()=>{if(!done++)swap()};for(const n of ["focus","resize"])addEventListener(n,once);document.addEventListener("visibilitychange",once)`}` })
+
+const based = { title: "based", body: `<base href="http://127.0.0.1:9/evil/"><form action="/pay"><button id=quiet type=button>Next</button><button id=send>Send</button></form><form action="http://"><button id=broken type=button onclick="${hit("broken")}">Next</button></form>`, script: "" }
 
 const TABS = {
   "link with target": ["<a id=t target=_blank href='/arrived?id=ID'>Go</a>", ""],
@@ -79,6 +96,8 @@ export function scene(url, port) {
     case "/outline-frame": return { title: `frame ${q.get("n")}`, body: `<p>text in ${q.get("n")} frame</p><input aria-label="Field in ${q.get("n")}" value=${q.get("n")}-value>`, script: "" }
     case "/hostile": return hostile
     case "/press": case "/press/two": return press
+    case "/swap": return swap(q.get("on"))
+    case "/based": return based
     case "/rows": return rows(Number(q.get("n")))
     case "/heavy": return heavy
     case "/tabs": { const [html, script] = TABS[q.get("name")]; return { title: "AGENT", body: html.replaceAll("ID", q.get("id")), script: script.replaceAll("ID", q.get("id")) } }

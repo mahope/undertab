@@ -109,6 +109,14 @@ namespace Page {
     return isOn(it) === on ? null : it instanceof HTMLInputElement ? "the page did not keep the choice" : { later: true }
   }
   export const checked = (el: Element, on: boolean): boolean => isOn(isOn(el) === null ? pressed(el) : el) === on
+  /** The element a choice was made on, for the looks after it: with the choice its name may change. */
+  let chosen: { by: string; el: WeakRef<Element> } | null = null
+  const by = (ask: { ref?: string; selector?: string }) => JSON.stringify([ask.ref, ask.selector])
+  export const choose = (ask: { ref?: string; selector?: string }, el: Element): void => { chosen = { by: by(ask), el: new WeakRef(el) } }
+  export const chosenBy = (ask: { ref?: string; selector?: string }): Element | null => {
+    const el = chosen?.by === by(ask) ? chosen.el.deref() : null
+    return el && get.connected(el) ? el : null
+  }
 
   // ---- Rich text
 

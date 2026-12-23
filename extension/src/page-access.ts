@@ -95,7 +95,7 @@ export async function follow(tab: number, frame: Frame, click: Page.Click): Prom
   if (!click.sent) return click
   let { changed } = click
   // A link is expected to lead somewhere, so other changes do not end the wait.
-  const enough = () => (click.hit.kind === "link" && !click.hit.newTab ? changed.includes("address") : changed.length > 0)
+  const enough = () => (click.hit.deed.target.href && !click.hit.newTab ? changed.includes("address") : changed.length > 0)
   for (const ms of LOOKS) {
     if (enough()) break
     await pause(ms)

@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0|1|2|3>: a quarter of them each, about two minutes, so that four can run side by side.
+// node broken.mjs <0 to 5>: a sixth of them each, about a minute and a half, so that they can run side by side.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -10,11 +10,11 @@ const M = [
   ["ctrl on a PointerEvent", "newtabs", ["click"], "page-click.js", /send\(hit\.newTab \? new MouseEvent\("click", \{ \.\.\.mouse, detail: 1, ctrlKey: true \}\)/, 'send(hit.newTab ? new PointerEvent("click", { ...pointer, detail: 1, ctrlKey: true })'],
   ["no guard for new tabs", "newtabs", ["debugger_click"], "worker.js", /guardFront\([^\n]*\n/, "\n"],
   ["reference ignores what changed", "press", [], "page-dom.js", /print\(el\) === known\.print/, "true"],
-  ["reference ignores the row", "press", [], "page-dom.js", /Page\.hash\(rowOf\(el, seen\)\)/, '""'],
+  ["reference ignores the row", "press", [], "page-dom.js", /rowOf\(el, seen\)\.print/, '""'],
   ["no check of the token", "press", [], "page-click.js", /if \(token && token !== hit\.token\)/, "if (false)"],
-  ["no check for covers", "press", [], "page-click.js", /if \(on && \(Page\.within\(on, el\)/, "return { x, y, on: el };\n if (on && (Page.within(on, el)"],
-  ["no check after the press", "press", [], "page-click.js", /const now = Page\.facts\(el\)/, "const now = hit"],
-  ["attributes read the usual way", "press", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
+  ["no check for covers", "press", [], "page-click.js", /if \(on && good\(on\)\)/, "if (true)"],
+  ["no check after the press", "hostile", [], "page-click.js", /const now = Page\.facts\(el\)/, "const now = hit"],
+  ["attributes read the usual way", "hostile", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
   ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
   ["blocked frames read", "outline", [], "page-access.js", /allowed\(f\.touches\) && /, ""],
   ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style\)\)/, "if (false)"],
@@ -22,11 +22,19 @@ const M = [
   ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],
   ["no paste for editors", "fill", [], "page-fill.js", /const taken = [^\n]*/, "const taken = false;"],
   ["named frame ignored", "frames", [], "tabs.js", /where\.frame === undefined \? open :[^\n]*/, "open;"],
+  ["what lies around a button ignored", "hostile", [], "page-dom.js", /next = Page\.over\(at\)/, "next = null"],
+  ["slots ignored", "hostile", [], "page-dom.js", /inside = parent && [^\n]*/, "inside = null;"],
+  ["base address ignored", "hostile", [], "page-dom.js", /address \? Page\.get\.base\(document\) : location\.href/, "location.href"],
+  ["place not found again", "press", [], "tabs.js", /let at = await pointOf[^]*?at = now;\s*\}/, "const at = { x: 120, y: 40 };"], // Where it was before.
+  ["press not guarded", "press", [], "page-click.js", /guard\.missed = [^\n]*/, "guard.missed = false;"],
+  ["end of a long row ignored", "press", [], "page-dom.js", /print: Page\.hash\(text\)/, "print: Page.hash(text.slice(0, 1000))"],
+  ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, "("],
+  ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],
   ["frame's own place forgotten", "frames", [], "tabs.js", /while \(!problem && path\.length\)/, "while (false)"],
 ]
 const root = path.resolve(import.meta.dirname, "../.."), part = Number(process.argv[2])
-if (!(part >= 0 && part < 4)) throw new Error("which quarter? 0, 1, 2 or 3")
-for (const [name, test, args, file, from, to] of M.filter((_, i) => i % 4 === part)) {
+if (!(part >= 0 && part < 6)) throw new Error("which part? 0 to 5")
+for (const [name, test, args, file, from, to] of M.filter((_, i) => i % 6 === part)) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)

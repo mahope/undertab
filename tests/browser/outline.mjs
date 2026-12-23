@@ -4,6 +4,9 @@ import { load, report, suite, withLab } from "./lab.mjs"
 const PAGE = `# Orders today
 Read the [*] link "guide" -> /help?x=1 before you start.
 but this shows
+but this escapes
+[*] checkbox "Folded box" (not checked)
+[*] link "Chart" -> /chart
 [*] textbox "Name" = "Anna 'A'" (required) [*] email field "Mail" = "" [*] password field "Password" = (hidden) [*] textbox "Card number" = (hidden) [*] textbox "Reference" = (hidden) [*] textbox "Engangskode" = (hidden) [*] textbox "Short text" = "line one line two"
 [*] textbox "Digit 1" = (hidden) [*] textbox "Digit 2" = (hidden) [*] textbox "Digit 3" = (hidden) [*] textbox "Digit 4" = (hidden) [*] textbox "Digit 5" = (hidden) [*] textbox "Digit 6" = (hidden)
 [*] select "Country" = "Denmark" (options: Norway, Denmark, Sweden) [*] checkbox "Agree to the terms" (checked) [*] link "terms" -> /terms [*] radio "Express" (not checked)
@@ -43,7 +46,7 @@ const out = await withLab(kind, {}, async (lab) => {
   same("frames, and none that is blocked", JSON.stringify(page.frames.slice(1).map((f) => [f.frame, f.title, bare(f.text)])), JSON.stringify(["same", "other"].map((n, i) => [String(i), `frame ${n}`, `text in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`])))
   same("says that a frame is left out", page.refused, 1)
   const all = JSON.stringify(page)
-  same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
+  same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "hidden seven", "hidden button", "hidden field", "hidden eight", "hidden nine", "hidden ten", "hidden eleven", "hidden twelve", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
   const again = await a.must({ do: "read", tab })
   same("the same references when nothing has changed", again.frames[0].text, page.frames[0].text)
   // A field turned into plain text by "show password" is still a password.

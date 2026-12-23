@@ -43,7 +43,7 @@ namespace Page {
   }
 
   function whereTo(el: Element): string {
-    const href = attr(el, "href")
+    const href = hrefOf(el)
     if (!href || href.startsWith("#") || /^javascript:/i.test(href)) return ""
     try {
       const url = new URL(href, get.base(document))
@@ -51,12 +51,20 @@ namespace Page {
     } catch { return "" }
   }
 
+  const loose = (style: CSSStyleDeclaration) => style.position === "absolute" || style.position === "fixed"
+  /** Cuts away everything in it, because it has no size: a closed menu, or text for us alone. */
+  function folded(el: Element, style: CSSStyleDeclaration): boolean {
+    if ((style.overflowX === "visible" && style.overflowY === "visible") || /^(inline|contents|table-(row|header|footer|column).*)$/.test(style.display) || get.tag(el) === "body" || get.tag(el) === "html") return false
+    const at = box(el)
+    return (style.overflowX !== "visible" && at.width <= 1) || (style.overflowY !== "visible" && at.height <= 1)
+  }
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
   function unseen(el: Element, style: CSSStyleDeclaration): boolean {
-    if (style.opacity === "0") return true
-    if (style.position !== "absolute" && style.position !== "fixed") return false
+    if (Number(style.opacity) < 0.05 || /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(style.clipPath)) return true
+    if ((style.transform !== "none" || style.scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
+    if (!loose(style)) return false
     const at = box(el)
-    return (style.overflow !== "visible" && (at.width <= 1 || at.height <= 1)) || /inset\((50|100)%/.test(style.clipPath) || /^rect\((0px|1px)(,? (0px|1px)){3}\)$/.test(style.clip)
+    return folded(el, style) || /^rect\((0px|1px)(,? (0px|1px)){3}\)$/.test(style.clip)
       || (style.position === "absolute" && (at.right + scrollX <= 0 || at.bottom + scrollY <= 0))
   }
 
@@ -67,7 +75,7 @@ namespace Page {
     if (typeof only === "string") return only
     const limit = ask.limit ?? 20_000, [nonce, line = "0", earlier] = (ask.from ?? state.nonce).split(".")
     if (nonce !== state.nonce || !/^\d+$/.test(line)) return STALE
-    const skip = Number(line), lines: string[] = [], rows = new WeakMap<Element, string>()
+    const skip = Number(line), lines: string[] = [], rows = new WeakMap<Element, Row>()
     let size = 0, full = false as boolean, text = "", prefix = "", depth = 0, inRow = 0
 
     const flush = () => {
@@ -100,8 +108,11 @@ namespace Page {
       return leaf
     }
 
+    type Quiet = 0 | 1 | 2
+    /** A fold around what is visited, and how it was before. */
+    interface Fold { el: Element; quiet: Quiet; fold: Fold | null }
     // `quiet`: 1 leaves out text, because a field already said it. 2 is where a user sees nothing.
-    const visit = (node: Node, quiet: 0 | 1 | 2, pointer: boolean): void => {
+    const visit = (node: Node, quiet: Quiet, pointer: boolean, fold: Fold | null = null): void => {
       if (full) return
       if (node instanceof Text) { if (!quiet) add(node.data.replace(/\s+/g, " ")); return }
       if (!(node instanceof Element) || node === modal) return
@@ -116,9 +127,14 @@ namespace Page {
       const seen = style.visibility === "visible"
       let what = seen ? kind(node) : null
       if (unread(tag) && !what) return
-      if (unseen(node, style)) quiet = 2
+      // A fold does not cut away what is placed by something outside it.
+      while (fold && loose(style) && node instanceof HTMLElement && !(get.positioned(node) && within(get.positioned(node)!, fold.el))) ({ quiet, fold } = fold)
+      if (unseen(node, style)) { quiet = 2; if (fold) fold = { el: fold.el, quiet, fold: null } }
+      else if (!loose(style) && folded(node, style)) { fold = { el: node, quiet, fold }; quiet = 2 }
       // A styled checkbox is often an unseen one under a picture of it. Anything else unseen is left out.
       if (quiet === 2 && what && !(node instanceof HTMLInputElement || node instanceof HTMLSelectElement)) what = null
+      // In a fold that picture has to be a label outside it.
+      if (fold && what && ![...((node as HTMLInputElement).labels ?? [])].some((l) => !within(l, fold!.el))) what = null
       const pointing = style.cursor === "pointer"
       if (!what && seen && quiet < 2 && pointing && !pointer) {
         const control = node instanceof HTMLLabelElement ? node.control : null
@@ -131,8 +147,8 @@ namespace Page {
       if (tag === "img" || tag === "svg" || tag === "video" || tag === "audio") {
         const name = pictureName(node), player = tag === "video" || tag === "audio"
         if (!quiet && seen && (name || player)) add(` ${player ? tag : "image"} ${quote(name)} `)
-        if (block) edge()
-        return
+        // Links in a drawing are links.
+        if (tag !== "svg" || !all(node, "a[*|href]").length) { if (block) edge(); return }
       }
       const role = attr(node, "role"), list = tag === "ul" || tag === "ol" || role === "list"
       const row = (tag === "tr" || role === "row") && !all(node, "table,[role=table],[role=grid]").length
@@ -149,7 +165,7 @@ namespace Page {
         const mute = quiet > 0 || !seen || style.fontSize === "0px"
         for (const child of children(node)) {
           if (closed && !(child instanceof Element && get.tag(child) === "summary")) continue
-          visit(child, mute && child instanceof Text ? 2 : quiet, pointing)
+          visit(child, mute && child instanceof Text ? 2 : quiet, pointing, fold)
           if (full) break
         }
       }

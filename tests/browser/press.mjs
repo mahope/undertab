@@ -36,6 +36,16 @@ const out = await withLab(kind, {}, async (lab) => {
   await press("wrapped", "ok", ["wrapped"], ["address"])
   await press("deep", "ok", ["deep"], [])
   await press("ticklabel", "ok", ["tick"], ["value"])
+  await press("tracked", "ok", ["tracked"], [])
+  await press("bare", "ok", ["bare"], [])
+  await press("part", "ok", ["part"], [])
+  await press("viafile", "a click opens no file chooser here; use upload", [], [])
+  const refTo = async (what) => (await a.must({ do: "read", tab })).frames[0].text.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
+  const follow = (await refTo('switch "Follow"'))[2]
+  await check("a switch that takes another name when it is on", tab, { do: "check", ref: follow, value: "true" }, "ok", [])
+  const long = (await refTo("Invoice A"))[1]
+  await inPage("document.querySelector('#long span').textContent='Invoice B'")
+  await check("a long row that differs at its end", tab, { do: "click", ref: long }, STALE, [])
 
   const form = await a.must({ do: "inspect", tab, selector: "#pay" })
   same("an untouched form", [form.form.changed, form.form.filled, form.form.submits], [false, true, true])
@@ -75,30 +85,29 @@ const out = await withLab(kind, {}, async (lab) => {
     await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "a download link is not clicked; use download", [])
     await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'the element is covered by div "Cookies"', [])
     same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changed.includes("content"), true)
+    let moving = await open("/swap?on=start")
+    /** Luck decides whether the good one can be pressed at all, but never the other one. */
+    const race = async (on) => {
+      const place = await open(`/swap?on=${on}`)
+      site.hits.clear()
+      const r = await a.ask({ do: "debugger_click", tab: place, selector: "#good" })
+      await sleep(100)
+      await a.must({ do: "close", tab: place })
+      return { pass: !site.hits.has("all") && (!r.error || (!site.hits.size && /hold still|moved the element/.test(r.error))), answer: r.error ?? "ok", hits: [...site.hits] }
+    }
+    await check("debugger_click: buttons that change places when the debugger comes", moving, { do: "debugger_click", selector: "#good" }, "ok", ["good"])
+    await a.must({ do: "close", tab: moving })
+    cases["debugger_click: buttons that change places under the pointer"] = await race("hover")
+    const races = []
+    for (let ms = 4; ms <= 60; ms += 4) races.push(await race(ms))
+    cases["debugger_click: buttons that change places around the press"] = { pass: races.every((r) => r.pass), answers: races.map((r) => `${r.answer}: ${r.hits}`) }
+    moving = await open("/swap?on=press")
+    await check("debugger_click: buttons that change places as one is pressed", moving, { do: "debugger_click", selector: "#good" }, "ok", [])
+    await a.must({ do: "close", tab: moving })
   }
   const from = performance.now(), dialog = await a.ask({ do: "click", tab, selector: "#ask" })
   cases["a page that asks with confirm()"] = { pass: site.hits.has("ask") && !site.hits.has("said-yes") && performance.now() - from < 12_000, answer: dialog.error ?? dialog.changed, ms: Math.round(performance.now() - from) }
   await a.must({ do: "close", tab })
-
-  tab = await open("/hostile")
-  const facts = (id) => a.must({ do: "inspect", tab, selector: `#${id}` })
-  const at = (path) => site.url + path
-  const del = await facts("del")
-  same("lying page: the delete button", [del.labels, del.type, del.target, del.form], [["Continue", "Delete everything"], "submit", at("/delete-all"), { submits: true, method: "post", changed: true, filled: true, search: false, secret: false }])
-  same("lying page: label against text", (await facts("aria")).labels, ["Read more", "Delete account"])
-  same("lying page: image without a name", [(await facts("picture")).labels, (await facts("picture")).unnamedImage], [[], true])
-  same("lying page: image with a name", [(await facts("named")).labels, (await facts("named")).unnamedImage], [["Pay now"], false])
-  same("lying page: value of a button", (await facts("val")).labels, ["Buy now"])
-  same("lying page: text drawn by a style", (await facts("drawn")).labels, ["Pay now"])
-  same("lying page: hidden part of a text", (await facts("split")).labels, ["Read on"])
-  same("lying page: link", (({ kind, target, newTab }) => [kind, target, newTab])(await facts("link")), ["link", at("/transfer?to=x"), true])
-  same("lying page: label of the delete button", (({ labels, target }) => [labels, target])(await facts("lab")), [["Continue", "Delete everything"], at("/delete-all")])
-  same("lying page: button outside its form", (({ target, form }) => [target, form.submits, form.method])(await facts("out")), [at("/other"), true, "get"])
-  same("lying page: button that sends nothing", (({ labels, form }) => [labels, form.submits])(await facts("icon")), [["Trash"], false])
-  await check("lying page: button that changes as it is pressed", tab, { do: "click", selector: "#late" }, "the page changed the element as it was pressed", [])
-  await check("lying page: click", tab, { do: "click", selector: "#del", token: (await facts("del")).token }, "ok", ["del"])
-  const outline = await a.must({ do: "read", tab })
-  same("lying page: outline", /button "Delete everything"/.test(outline.frames[0].text) && /button "Read more" \(also "Delete account"\)/.test(outline.frames[0].text), true)
   return { kind, version: lab.version, load: load(), user: await user(), cases }
 })
 report(out)

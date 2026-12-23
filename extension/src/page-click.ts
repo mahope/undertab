@@ -29,23 +29,62 @@ namespace Page {
   }
   const call = (el: Element) => { const { all: [name] } = names(el); return `${kind(el) ?? get.tag(el)}${name ? ` "${clean(name, 80)}"` : ""}` }
 
+  /** Whether a press on what lies at some point counts as one on the element. */
+  function counts(el: Element): (on: Element) => boolean {
+    const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = effect(el)
+    // What lies inside is as good as the element if it is no button of its own, or one that is called
+    // the same, and if the browser does the same with a click on it.
+    const same = (on: Element) => {
+      const does = effect(on)
+      return does.does === wanted.does && (does.control ?? target) === (wanted.control ?? target)
+    }
+    const part = (on: Element) => {
+      for (let at: Element | null = on; at && at !== el && at !== target; at = over(at)) if (kind(at)) {
+        const called = names(at).all
+        if (!called.length || !called.every((name) => mine.has(name))) return false
+      }
+      return true
+    }
+    // The label around a hidden control is as good as the control.
+    return (on) => ((within(on, el) || within(on, target)) ? part(on) : on instanceof HTMLLabelElement && within(el, on)) && same(on)
+  }
+
   export interface Point { x: number; y: number; on: Element }
   /** A point where the element is on top, trying its middle first. Otherwise what covers the middle. */
   export function point(el: Element): Point | { covered: string } {
     Element.prototype.scrollIntoView.call(el, { block: "center", inline: "center", behavior: "instant" })
-    const target = pressed(el)
+    const good = counts(el)
     let covered = ""
     // A link over two lines is two boxes, and the middle of both together can be outside it.
     for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
       for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]] as const) {
         const x = b.x + b.width * fx, y = b.y + b.height * fy, on = at(x, y)
-        if (on && (within(on, el) || within(on, target)) && pressed(on) === target) return { x, y, on }
-        // The label around a hidden control is as good as the control.
-        if (on && within(el, on) && on instanceof HTMLLabelElement) return { x, y, on }
+        if (on && good(on)) return { x, y, on }
         covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
       }
     }
     return { covered: covered || "nothing: it has no size" }
+  }
+
+  /**
+   * A press from the debugger goes to a point, and the page can put something else there at the last
+   * moment. Armed, the page scripts stop a press that lands on anything else.
+   */
+  let guard: { good: (on: Element) => boolean; until: number; missed: boolean } | null = null
+  export const arm = (el: Element): void => { guard = { good: counts(el), until: performance.now() + 3000, missed: false } }
+  /** Ends the guard and says whether it stopped the press. */
+  export const disarm = (): boolean => { const { missed } = guard ?? { missed: false }; guard = null; return missed }
+  export const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]
+  export function onPress(e: MouseEvent): void {
+    // Expires by itself, or a click of the user's could meet it if the worker is gone.
+    if (!guard || !e.isTrusted || e.timeStamp > guard.until) return
+    // The rest of the press goes where this one went. The page may have heard it first and moved things
+    // since, so its own target counts. Only what lies in a closed shadow root has to be looked up.
+    if (e.type === "pointerdown") {
+      const on = e.composedPath()[0], inner = on instanceof Element && shadow(on) ? at(e.clientX, e.clientY) : null
+      guard.missed = !(on instanceof Element && (guard.good(on) || (inner && within(inner, on) && guard.good(inner))))
+    }
+    if (guard.missed) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 
   /** Which of the window's frames an element shows. Frames in a shadow root have no number. */
@@ -88,11 +127,11 @@ namespace Page {
 
   /** `token`: act only if this is still what was looked at when the click was allowed. */
   export async function click(el: Element, token?: string): Promise<Click> {
-    const hit = facts(el), target = pressed(el), no = (problem: string, more = {}): Click => ({ sent: false, hit, problem, changed: [], ...more })
+    const hit = facts(el), target = pressed(el), { control } = effect(el), no = (problem: string, more = {}): Click => ({ sent: false, hit, problem, changed: [], ...more })
     if (token && token !== hit.token) return no("the element or its form has changed since the click was allowed")
     if (matches(target, ":disabled")) return no("the element is disabled")
     if (hit.download) return no("a download link is not clicked; use download")
-    if (target instanceof HTMLInputElement && target.type === "file") return no("a click opens no file chooser here; use upload")
+    if ([target, control].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("a click opens no file chooser here; use upload")
     if (target instanceof HTMLSelectElement) return no("a click opens no list here; use select")
     const place = point(el)
     if ("covered" in place) return no("the element is covered", { covered: place.covered })
@@ -123,7 +162,7 @@ namespace Page {
     // The page has had the press. If it used it to turn this into another button, stop here.
     if (!get.connected(on)) { await settle(); return no("the page took the element away as it was pressed", { changed: seen() }) }
     const now = facts(el)
-    if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.labels.join("\n") !== hit.labels.join("\n") || now.form?.method !== hit.form?.method)
+    if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.form?.method !== hit.form?.method)
       return no("the page changed the element as it was pressed", { changed: seen() })
     // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
     // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.

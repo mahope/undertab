@@ -27,6 +27,8 @@ namespace Page {
     fields: native<HTMLFormElement, HTMLFormControlsCollection>(HTMLFormElement.prototype, "elements"),
     title: native<Document, string>(Document.prototype, "title"),
     base: native<Node, string>(Node.prototype, "baseURI"),
+    width: native<HTMLElement, number>(HTMLElement.prototype, "offsetWidth"),
+    positioned: native<HTMLElement, Element | null>(HTMLElement.prototype, "offsetParent"),
     active: native<Document, Element | null>(Document.prototype, "activeElement"),
     activeInside: native<ShadowRoot, Element | null>(ShadowRoot.prototype, "activeElement"),
   }
@@ -51,10 +53,18 @@ namespace Page {
     const parent = get.parent(node)
     return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
   }
+  /** Where an event goes next. What a shadow root shows in a slot passes through that slot. */
+  export const over = (node: Node): Element | null => {
+    const parent = up(node), inside = parent && get.parent(node) === parent ? shadow(parent) : null
+    return (inside && ([...all(inside, "slot")] as HTMLSlotElement[]).find((s) => s.assignedNodes().includes(node as Element))) || parent
+  }
   export const within = (inner: Node, outer: Element): boolean => {
-    for (let at: Node | null = inner; at; at = up(at)) if (at === outer) return true
+    for (let at: Node | null = inner; at; at = over(at)) if (at === outer) return true
     return false
   }
+  /** A link's address as written. Links in a drawing have an older way to write it, and can be animated. */
+  export const hrefOf = (el: Element): string | null =>
+    (el instanceof SVGAElement && el.href.animVal) || (attr(el, "href") ?? Element.prototype.getAttributeNS.call(el, "http://www.w3.org/1999/xlink", "href"))
 
   export const clean = (text: string | null | undefined, limit = 200): string => {
     // Private use characters are icons. Quotes and brackets are the outline's own marks.
@@ -97,7 +107,7 @@ namespace Page {
   const TEXT_TYPES = new Set(["text", "search", "tel", "url", "email", "password", "number", "date", "time", "datetime-local", "month", "week", "color"])
   const BUTTON_TYPES = new Set(["submit", "button", "reset", "image"])
   const ROLES = new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "treeitem"])
-  export const ACTIONABLE = `a[href],area[href],button,input:not([type=hidden]),select,textarea,summary,canvas,[contenteditable]:not([contenteditable=false]),[onclick],${[...ROLES].map((r) => `[role=${r}]`).join()}`
+  export const ACTIONABLE = `a[*|href],area[href],button,input:not([type=hidden]),select,textarea,summary,canvas,[contenteditable]:not([contenteditable=false]),[onclick],${[...ROLES].map((r) => `[role=${r}]`).join()}`
 
   export const takesText = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
     el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && TEXT_TYPES.has(el.type))
@@ -120,7 +130,7 @@ namespace Page {
     }
     if (role && ROLES.has(role)) return role
     const tag = get.tag(el)
-    if (tag === "a" || tag === "area") return attr(el, "href") !== null ? "link" : attr(el, "onclick") !== null ? "clickable" : null
+    if (tag === "a" || tag === "area") return hrefOf(el) !== null ? "link" : attr(el, "onclick") !== null ? "clickable" : null
     if (tag === "button" || tag === "select" || tag === "summary" || tag === "canvas") return tag
     if (tag === "textarea") return "textbox"
     const edit = attr(el, "contenteditable")
@@ -238,28 +248,29 @@ namespace Page {
   const ROWS = "tr,li,article,[role=row],[role=listitem],[role=option],[role=article],[role=treeitem]"
   const twin = (a: Element, b: Element | null): boolean => !!b && get.tag(a) === get.tag(b) && get.className(a) === get.className(b)
   /** Text of the row, card or list item it belongs to. Lists reuse elements for other rows as they scroll. */
-  export function rowOf(el: Element, seen?: WeakMap<Element, string>): string {
+  export interface Row { text: string; print: string }
+  export function rowOf(el: Element, seen?: WeakMap<Element, Row>): Row {
     let at = up(el)
     for (let level = 0; at && level < 10; level++, at = up(at)) {
       if (!matches(at, ROWS) && !twin(at, get.before(at)) && !twin(at, get.after(at))) continue
       const cached = seen?.get(at)
-      if (cached !== undefined) { if (cached) return cached; continue }
-      const text = clean(get.text(at), 1000)
+      if (cached) { if (cached.text) return cached; continue }
+      const text = clean(get.text(at), Infinity)
       let own = 0
-      for (const x of all(at, ACTIONABLE)) own += clean(get.text(x), 1000).length
+      for (const x of all(at, ACTIONABLE)) own += clean(get.text(x), Infinity).length
       // Only buttons: a cell or a toolbar. The row that says which one it is lies further out.
-      const row = text.replace(/ /g, "").length > own ? text : ""
+      const row = text.replace(/ /g, "").length > own ? { text: clean(text, 1000), print: hash(text) } : { text: "", print: "" }
       seen?.set(at, row)
-      if (row) return row
+      if (row.text) return row
     }
-    return ""
+    return { text: "", print: "" }
   }
   /** Everything that makes it this element and not another. If one part changes, the reference is dead. */
-  const print = (el: Element, seen?: WeakMap<Element, string>): string => {
+  const print = (el: Element, seen?: WeakMap<Element, Row>): string => {
     const button = el as HTMLButtonElement
-    return JSON.stringify([kind(el), names(el), attr(el, "type"), attr(el, "href"), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, hash(rowOf(el, seen))])
+    return JSON.stringify([kind(el), names(el), attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
   }
-  export function refer(el: Element, seen?: WeakMap<Element, string>): string {
+  export function refer(el: Element, seen?: WeakMap<Element, Row>): string {
     const now = print(el, seen), old = state.known.get(el)
     if (old) { if (state.refs.get(old)?.print === now) return old; state.refs.delete(old) }
     const ref = `${state.nonce}-${++state.count}`
@@ -350,24 +361,70 @@ namespace Page {
   }
   /** What a press on it sets off: the button around an icon, or the control behind a label. */
   export function pressed(el: Element): Element {
-    for (let at: Element | null = el; at; at = up(at)) {
+    for (let at: Element | null = el; at; at = over(at)) {
       if (at instanceof HTMLLabelElement && at.control) return at.control
       if (kind(at)) return at
     }
     return el
   }
+  const formOf = (el: Element | null): HTMLFormElement | null => { const form = (el as HTMLButtonElement | null)?.form; return form instanceof HTMLFormElement ? form : null }
+  export interface Effect {
+    /** The link that is followed or the button that submits, which may lie around what was pressed. */
+    does: Element | null
+    /** The control behind a label around it. */
+    control: Element | null
+    /** The nearest real button. */
+    button: Element | null
+  }
+  /**
+   * What the browser itself does with a click here. The click rises until something takes it, so a page
+   * can put another "button" inside the link or the submit button. The rules are Chromium's, tried out:
+   * a link around a plain button is followed, one around a checkbox is not.
+   */
+  export function effect(el: Element): Effect {
+    const out: Effect = { does: null, control: null, button: null }, labels = new Set<Element>()
+    let taken = false, off: Element | null = null
+    for (let at: Element | null = el, next: Element | null; at; at = next) {
+      next = over(at)
+      const button = at instanceof HTMLButtonElement || (at instanceof HTMLInputElement && BUTTON_TYPES.has(at.type)) ? at : null
+      const tag = get.tag(at), type = button?.type ?? (at instanceof HTMLInputElement ? at.type : tag)
+      out.button ??= button
+      if (hrefOf(at) !== null && (tag === "a" || tag === "area")) return { ...out, does: at }
+      if (button && formOf(button)) {
+        const submits = type === "submit" || type === "image"
+        // The browser passes over one that is turned off, but the page can turn it on again.
+        if (submits && matches(button, ":disabled")) off ??= button
+        else if (submits) return { ...out, does: button }
+        else if (type === "reset") break
+      }
+      if (type === "checkbox" || type === "radio" || tag === "summary") break
+      // A label presses its control, and that click rises from there. Not if a control inside it was hit.
+      if (at instanceof HTMLLabelElement && at.control && !taken && !labels.has(at)) {
+        labels.add(at)
+        out.control ??= at.control
+        next = at.control
+      } else taken ||= !!button || at instanceof HTMLInputElement || tag === "select" || tag === "textarea"
+    }
+    return { ...out, does: off }
+  }
   export function facts(el: Element): Facts {
-    const on = pressed(el), { all: labels, images } = names(on), button = on as HTMLButtonElement
+    const on = pressed(el), { all: labels, images } = names(on), { does, control, button } = effect(el)
     const own = on === el ? "" : textOf(el, images)
     if (own && !labels.some((l) => l.includes(own))) labels.push(own)
-    const type = on instanceof HTMLButtonElement || on instanceof HTMLInputElement ? on.type : (kind(on) ?? get.tag(on))
-    const form = button.form instanceof HTMLFormElement ? button.form : null
-    const submits = !!form && (type === "submit" || type === "image")
-    const link = kind(on) === "link" || get.tag(on) === "a" || get.tag(on) === "area"
-    const address = submits ? (attr(on, "formaction") ?? attr(form, "action") ?? "") : link ? attr(on, "href") : null
+    // What lies around it says what the click does as much as its own text.
+    for (const x of new Set([does, control, button])) if (x && x !== on) {
+      const more = names(x)
+      labels.push(...more.all.filter((l) => !labels.includes(l))); images.push(...more.images)
+    }
+    const link = !!does && hrefOf(does) !== null && !formOf(does), submits = !!does && !link
+    const source = submits ? does : on, type = source instanceof HTMLButtonElement || source instanceof HTMLInputElement ? source.type : (kind(on) ?? get.tag(on))
+    const form = submits ? formOf(does) : formOf(on) ?? formOf(button)
+    const resolve = (address: string) => { try { return new URL(address, address ? get.base(document) : location.href).href } catch { return address } }
+    const sentTo = form ? resolve((submits ? attr(does, "formaction") : null) ?? attr(form, "action") ?? "") : ""
     let target: string | undefined
-    if (address !== null) try { target = new URL(address, submits && !address ? location.href : get.base(document)).href } catch { target = address }
-    const goes = (submits ? (attr(on, "formtarget") ?? attr(form, "target")) : link ? attr(on, "target") : "") ?? (all(document, "base[target]")[0] ? attr(all(document, "base[target]")[0]!, "target")! : "")
+    if (submits) target = sentTo
+    else if (link) try { target = new URL(hrefOf(does)!, get.base(document)).href } catch { target = hrefOf(does)! }
+    const goes = (submits ? (attr(does, "formtarget") ?? attr(form!, "target")) : link ? attr(does, "target") : "") ?? (all(document, "base[target]")[0] ? attr(all(document, "base[target]")[0]!, "target")! : "")
     const fields = form ? [...get.fields(form)] : []
     // Rich text belongs to no form, and without a form every loose field may be what is sent.
     const loose = form ? [] : [...all(document, "input,textarea,select")].filter((f) => !((f as HTMLInputElement).form instanceof HTMLFormElement))
@@ -376,19 +433,19 @@ namespace Page {
     const texts = fields.filter((f) => takesText(f)) as HTMLInputElement[]
     const facts = {
       kind: kind(on) ?? get.tag(on), labels, unnamedImage: images.includes("") || (!labels.length && getComputedStyle(on).backgroundImage !== "none"), type,
-      ...(target !== undefined && { target }), newTab: !["", "_self", "_parent", "_top"].includes(goes.toLowerCase()), download: link && attr(on, "download") !== null,
+      ...(target !== undefined && { target }), newTab: !["", "_self", "_parent", "_top"].includes(goes.toLowerCase()), download: link && attr(does, "download") !== null,
       ...(form && { form: {
-        submits, method: ((submits && attr(on, "formmethod")) || attr(form, "method") || "get").toLowerCase(),
+        submits, method: ((submits && attr(does, "formmethod")) || attr(form, "method") || "get").toLowerCase(),
         changed: fields.some((f) => state.touched.has(f) || fieldState(f) !== servedState(f)), filled: texts.some((f) => f.value !== ""),
         search: attr(form, "role") === "search" || texts.some((f) => f.type === "search"), secret: texts.some((f) => secret(f)),
       } }),
-      looseChanges: state.looseTouched, row: clean(rowOf(on)), disabled,
+      looseChanges: state.looseTouched, row: clean(rowOf(on).text), disabled,
     }
     const text = clean(textOf(on)) || own, page = form || held.length ? sha256(state.salt + JSON.stringify(held)) : ""
     const deed: Facts["deed"] = { page, target: {
-      kind: submits ? "Submit" : KINDS[facts.kind] ?? (takesText(on) ? "Field" : "Other"), element: idOf(on),
+      kind: submits ? "Submit" : link ? "Link" : KINDS[facts.kind] ?? (takesText(on) ? "Field" : "Other"), element: idOf(on),
       text, name: labels.filter((l) => l !== text).join(" / "), href: link ? target ?? "" : "", download: facts.download, context: contextOf(on),
-      form: facts.form && form ? { Form: { method: facts.form.method, address: submits ? target! : new URL(attr(form, "action") ?? "", location.href).href, changed: facts.form.changed, search: facts.form.search, password: texts.some((f) => f.type === "password") } } : "NoForm",
+      form: facts.form && form ? { Form: { method: facts.form.method, address: sentTo, changed: facts.form.changed, search: facts.form.search, password: texts.some((f) => f.type === "password") } } : "NoForm",
     } }
     return { ...facts, deed, token: sha256(state.salt + JSON.stringify([deed, labels, type, target, facts.newTab])) }
   }

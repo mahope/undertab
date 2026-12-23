@@ -2,13 +2,13 @@
 # Every browser test and measurement, about seven minutes. Run it in tests/browser/sandbox/run.sh or on
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
-# Names: messaging frames typing clicks outline fill press newtabs. Without any, all of them.
+# Names: messaging frames typing clicks outline fill press hostile newtabs. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind. Each script takes about a minute at most.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-names=" ${*:-messaging frames typing clicks outline fill press newtabs} "
+names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs} "
 [ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
@@ -23,7 +23,7 @@ browser() {
   want typing && { one "$kind-typing-page" typing "$kind" page || failed=1; one "$kind-typing-debugger" typing "$kind" debugger || failed=1; }
   want clicks && for m in click debugger_click; do one "$kind-clicks-$m" clicks "$kind" "$m" || failed=1; done
   want newtabs && for m in click debugger_click; do one "$kind-newtabs-$m" newtabs "$kind" "$m" || failed=1; done
-  for n in frames outline fill press; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
+  for n in frames outline fill press hostile; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed
 }
 browser chrome & a=$!
