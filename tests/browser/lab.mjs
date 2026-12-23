@@ -32,13 +32,13 @@ export async function startLab(kind, { where = "profile" } = {}) {
   fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ extensions: { ui: { developer_mode: true } } }))
   // fluxbox draws its wallpaper with these, and one of them kept a core busy.
   for (const name of ["display", "fbsetbg", "fbsetroot"]) fs.writeFileSync(`${bin}/${name}`, "#!/bin/sh\nexit 0\n", { mode: 0o755 })
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: `${home}/.config`, DISPLAY: `:${display}`, PATH: `${bin}:${process.env.PATH}`, BLOOD_BROWSER_PORT_FILE: portFile }
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: `${home}/.config`, DISPLAY: `:${display}`, PATH: `${bin}:${process.env.PATH}`, UNDERTAB_PORT_FILE: portFile }
 
   const name = fs.readFileSync(`${root}/extension/src/name.ts`, "utf8").match(/NATIVE_HOST = "(.+)"/)[1]
   const origin = fs.readFileSync(`${root}/cli/name.blood`, "utf8").match(/"(chrome-extension:\/\/[a-p]{32}\/)"/)[1]
   const folder = `${profile}/NativeMessagingHosts`
   fs.mkdirSync(folder)
-  const hosts = { [name]: `${root}/build/blood-browser` }
+  const hosts = { [name]: `${root}/build/undertab` }
   for (const size of [1048576, 1048577]) {
     hosts[`${name}.limit_${size}`] = `${bin}/limit_${size}`
     fs.writeFileSync(`${bin}/limit_${size}`, `#!/bin/sh\nexec "${process.execPath}" "${root}/tests/browser/raw-host.mjs" ${size}\n`, { mode: 0o755 })

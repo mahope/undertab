@@ -1,8 +1,8 @@
-# blood-browser
+# Undertab
 
-A layer that lets AI agents work in background tabs of the browser you already use, under rules you set. Working name.
+A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-Status: phase 0, a spike that tests the design on empty profiles. Nothing here is ready to use.
+**Not ready to use.** Phase 0 is done: a spike that tested the design on empty profiles. The rules that will protect your accounts are not built yet, so do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/research/upstream-browse.md](docs/research/upstream-browse.md): what OpenCode Browse already does
@@ -31,4 +31,12 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/run-all.sh            # the browser measurements and frame tests; disposable machine only
 ```
 
-`scripts/windows-spike.ps1` links and tests the host on Windows. It has not been run yet.
+`scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
+
+## Security
+
+Please report security problems privately, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

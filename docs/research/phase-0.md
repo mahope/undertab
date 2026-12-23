@@ -1,11 +1,11 @@
 # Phase 0: what could overturn the design
 
-Measured 2026-12-23. The design holds on Linux. Filling through `chrome.scripting` never put text in a wrong place, and a Blood program works as native messaging host. Windows is not proven: nothing has run on a Windows machine. Clicking needs changes to the spec, listed at the end.
+Measured 2026-12-23. The design holds on Linux. Filling through `chrome.scripting` never put text in a wrong place, and a Blood program works as native messaging host. The host also passes its protocol tests on Windows 11, but no browser has started it there yet. Clicking needs changes to the spec, listed at the end.
 
 | # | Question | Answer |
 |---|---|---|
 | 1 | Blood as native messaging host on Linux, with a loopback port at the same time | **Yes**, in Vivaldi and Chrome for Testing |
-| 2 | The same on Windows | **Not tested on Windows.** The source says yes, all parts compile, and the protocol tests pass under Wine |
+| 2 | The same on Windows | **Yes** for the program itself: all ten protocol tests pass on Windows 11 |
 | 2 | Vivaldi on Windows finds and starts the host | **Not tested** |
 | 3 | The policy core as WebAssembly in the service worker | **Yes**, with only `wasm-unsafe-eval` added |
 | 4 | Filling without the debugger, four agents and a typing user | **Yes**: 0 wrong of 100 in both browsers. The same test with debugger keys fails in Vivaldi, as it must |
@@ -63,7 +63,7 @@ The port has no key per agent yet. Any program on the computer can connect. That
 - Building an `.exe` directly stops at the linker, which lacks the Windows SDK's libraries.
 - Linked against MinGW's libraries, the program passes all ten protocol tests under Wine 9, three times in a row (`scripts/wine-check.sh`). Wine is not Windows and this is not Microsoft's C runtime, so this is a good sign and no more.
 
-**Not run:** `scripts/windows-spike.ps1`. It links the objects on Windows and runs the same ten tests. Only its syntax has been checked. It does not register the host with a browser, so "Vivaldi on Windows finds and starts the host" still needs its own test.
+**On Windows 11** (build 26300, Clang 23.1.4, Node 24.13.0): the 46 objects linked with `scripts/windows-spike.ps1`, and the ten protocol tests passed three times in a row. The program is 497 KB. The tests play the browser's part. The host has not been registered with a browser, so "Vivaldi on Windows finds and starts the host" still needs its own test.
 
 ## 3. The policy core in the service worker
 
@@ -162,18 +162,18 @@ Every run gave the same result: four with debugger clicks, three with events and
 5. **Files:** add `upload` as its own action, always final. No click opens a file chooser from a background tab. How to set the file is not tested.
 6. **Downloads:** a download link should not be clicked in Vivaldi. Refuse it or ask first, until another way has been tested.
 7. **Page scripts must not wait on timers,** because background tabs run them once a second.
-8. **Acceptance, phase 0:** the Windows points stay open. Phase 2 should not start before `windows-spike.ps1` has passed and Vivaldi on Windows has started the host.
+8. **Acceptance, phase 0:** one Windows point stays open. Phase 2 should begin with Vivaldi on Windows starting the host.
 9. **Block list, frames:** check the address of every frame an action touches, not only the tab's. Refuse debugger input in a tab that holds a blocked frame.
 10. **Block list, whole address:** the core sees only the host name. `open` refuses everything but `http` and `https` in the extension; in phase 1 the core should get the whole origin and decide that itself.
 11. **Selectors:** an action must hit one frame. When several frames match, the agent needs a way to name the frame.
 12. **Rich text editors:** `fill` does not handle `contenteditable`. Phase 1 must find a way or say that it is not supported.
 13. **Browser support:** the extension declares Chromium 125 as its minimum, but only 156 and 159 have been tested.
 
-The fallback to Rust for the host is not needed on Linux. For Windows, decide after the script has run.
+The fallback to Rust for the host is not needed on Linux. Nor on Windows, as far as the protocol tests go.
 
 ## Limits of these measurements
 
-- No Windows, macOS, branded Chrome or real profile. No other extensions were installed.
+- No browser on Windows or macOS, no branded Chrome and no real profile. No other extensions were installed.
 - Agents' tabs were in the user's window. Separate agent windows were not repeated here.
 - The elements are small pages of our own. The share of real sites where a click in the page is enough will differ.
 - The virtual display has no graphics card. Absolute times on a real computer will differ.
