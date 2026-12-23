@@ -100,6 +100,28 @@ test "no is not a way out of staying or going on" {
     }
 }
 
+test "in a dialog about staying, any way out asks, whatever it looks like and however it is worded" {
+    let kinds = [Kind.Button, .Link, .Submit, .Other, .Toggle, .Tab]
+    for text in ["No", "Nej", "No thanks", "Not today", "Stop", "Skip", "Back", "Dismiss", "Later", "Close window", "Luk vindue", "Spring over", "Tilbage", "Hide", "See you later", "End it"] {
+        for context in ["Do you want to stay?", "Vil du blive?", "Keep Premium?", "Extend your plan?"] {
+            for kind in kinds {
+                let t = Target { kind, href: "https://shop.example/next", context: context.clone(), form: form_to("https://shop.example/a", false), ..plain(text) }
+                expect(click_asks(t) is .Some(_), "$kind $text / $context")
+            }
+        }
+    }
+    // Neither no nor yes: nobody can tell which way these lead.
+    for text in ["Next", "Pause", "Got it", "Switch", "", "✕", "I will pass"] {
+        for kind in [Kind.Button, .Link] {
+            expect(click_asks(Target { kind, href: "https://shop.example/next", context: "Do you want to stay?", ..plain(text) }) is .Some(_), "$kind $text")
+        }
+    }
+    let link = Target { kind: .Link, href: "https://shop.example/next", context: "Do you want to stay?", ..plain("") }
+    for text in ["See details", "How it works", "Vis fordele"] { expect(click_asks(Target { text: text.clone(), ..link.clone() }) is .None, text) }
+    assert click_asks(Target { context: "Do you want to stay?", ..plain("Show details") }) is .None
+    assert click_asks(Target { kind: .Toggle, context: "Log in. Keep me logged in", ..plain("Keep me logged in") }) is .None
+}
+
 test "a harmless text does not excuse the accessible name, nor the other way round" {
     for c in [
         ["Cancel", "Cancel subscription", "Rename the file"], ["Close", "Close account", "Rename the file"], ["Luk", "Luk konto", "Omdøb filen"]

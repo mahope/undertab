@@ -181,8 +181,7 @@ pub fn click_asks(t: Target) -> Option<Why> {
         for label in labels { if has_any(without(label, NOT_FINAL), FINAL_WORDS) { return .Some(.FinalWord) } }
     }
     if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
-    // `Close` could close the thing itself.
-    if asks_to_keep(t, context) { for label in labels { if is_any(label, CANCELLING) { return .Some(.FinalContext) } } }
+    if !describes && asks_to_keep(t, context) && !stays(t, labels) { return .Some(.FinalContext) }
 
     if is_link || t.kind is .Summary { return .None }
     if labels.is_empty() { return .Some(.NoLabel) }
@@ -205,6 +204,15 @@ priv fn is_search(f: Form) -> bool {
 
 /// Whether the dialog asks if something should go on. Cookie banners say `by continuing`.
 priv fn asks_to_keep(t: Target, context: str) -> bool { has_stem(context, KEEPING) && !is_only_about_cookies(t.context) }
+
+/// Whether a click in such a dialog only shows something. Links count as buttons here: many look like
+/// them, and `Stop`, `Skip`, `Close` or `Next` may all be what ends the thing.
+priv fn stays(t: Target, labels: Vec<str>) -> bool {
+    for label in labels { if has_any(label, WAYS_OUT) { return false } }
+    // These show something or wait for another button, unless they say that they lead out.
+    if t.kind is .Tab || t.kind is .Toggle || t.kind is .Summary { return true }
+    all(labels, { l => only_looks(l) })
+}
 
 /// A button that leaves a dialog, or says no with or without one. In a dialog that asks whether
 /// something should go on, leaving may be what ends it.
@@ -242,8 +250,10 @@ priv fn is_only_about_cookies(context: str) -> bool {
     !hides_something(context) && has_any(said, "cookies\ncookie") && is_blank(without(without(said, COOKIES), COOKIE_TALK))
 }
 
+priv fn only_looks(label: str) -> bool { starts_with_any(label, LOOKING) && !has_any(label, JOINING) }
+
 priv fn is_harmless(label: str) -> bool {
     if is_any(label, HARMLESS_LABELS) { return true }
-    if starts_with_any(label, LOOKING) && !has_any(label, JOINING) { return true }
+    if only_looks(label) { return true }
     has_any(label, HARMLESS) && is_blank(without(without(label, HARMLESS), FILLER))
 }

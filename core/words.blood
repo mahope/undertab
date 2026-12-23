@@ -658,6 +658,42 @@ opretholde
 forny
 """
 
+/// Words of an answer that may end what a dialog asks to keep. They matter for what would otherwise
+/// pass there: labels that begin by showing something (`See you later`), tabs and switches.
+const WAYS_OUT: str = """
+no
+nope
+not
+stop
+end
+quit
+exit
+skip
+back
+dismiss
+close
+cancel
+later
+leave
+hide
+collapse
+without
+nej
+ikke
+stop
+afslut
+afbryd
+spring over
+tilbage
+annuller
+fortryd
+luk
+senere
+forlad
+skjul
+uden
+"""
+
 /// Every word a dialog about cookies and nothing else may hold, besides `COOKIES`, phrases first. A dialog with any
 /// other word may be asking for something else as well. Leave out what could name a purchase, an
 /// agreement or anything of the user's that can be lost.
