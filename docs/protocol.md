@@ -2,7 +2,9 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the framing in the host, the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), and the [key check](../extension/src/keys.ts). The test build of the extension still takes the unsigned messages from phase 0. The rest of this document is what the next jobs build.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest.
+
+**Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
 
 ## Who decides what
 
@@ -25,9 +27,13 @@ Client to host on loopback, and host to browser on standard input and output, us
 | Client to extension | 1,048,576 bytes with the host's envelope. Over it: `request_too_large`, and the connection closes if the frame itself is over it |
 | Extension to client | 64 MiB |
 
-The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}` (not built yet). A false `gone` can only cancel something.
+The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}`, after everything that client had asked for. A false `gone` can only cancel something.
+
+What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 1, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
 
 A client keeps its writing side open until it has its answers. If the connection ends first, the call has failed and its result is unknown. A client never reports success then, and does not repeat a final action by itself.
+
+**Finding the host.** The host writes its port, in digits, to `~/.local/state/undertab/port` (`$XDG_STATE_HOME`), on Windows `%LOCALAPPDATA%\undertab\port`. `UNDERTAB_PORT_FILE` names another file, for both sides. With several browsers open the one that started last is reached. The host removes the file when it ends, unless another has written there since. After a crash an old port may be left, and anyone may listen there: a client believes nobody before the `welcome`, and gives up within five seconds without one.
 
 ## Versions
 
@@ -52,7 +58,9 @@ client                               extension
 { "v": 1, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
 ```
 
-The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again.
+The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again. A new hello on the same connection also ends the session before it and cancels its calls.
+
+**A client checks the session before it signs:** 1 to 64 letters, digits, `-` and `_`. The session comes through the host. With line breaks in it, a false host could make one signature read as being for another `seq` and `body`.
 
 ```json
 { "v": 1, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
@@ -63,7 +71,7 @@ The session is a random challenge for this connection. It ends with the connecti
 
 | Field | |
 |---|---|
-| `id` | Text chosen by the client, unique in the session. Every answer repeats it |
+| `id` | Text chosen by the client, 1 to 64 characters, unique in the session. Every answer to a call that was let in repeats it |
 | `do` | The action |
 | `timeoutMs` | Optional, 1,000 to 600,000. Default 60,000. Time spent waiting for the user does not count |
 | The rest | Depends on the action, below |
@@ -87,7 +95,7 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 | Body | `{"do":"list"}` |
 | Mac | `1dRWYAmBFKYlci3lMTYqxcUCz2IQRK8Y_LkZLkd73Mo` |
 
-**Adding an agent.** The user names it in the extension's settings: lower-case letters, digits and hyphens, at most 64. The extension makes the secret, shows it once, and keeps a key that can check signatures but not be read out, in IndexedDB. The user puts the secret in the client's configuration. It never passes through the host. Removing the agent, or giving it a new secret, takes effect at once.
+**Adding an agent.** The user names it in the extension's settings: lower-case letters, digits and hyphens, at most 64. The extension makes the secret, shows it once, and keeps a key that can check signatures but not be read out, in IndexedDB. The user puts the secret in the client's configuration. It never passes through the host. The command line keeps it in `~/.config/undertab/NAME.key` (`$XDG_CONFIG_HOME`), on Windows `%APPDATA%\undertab\NAME.key`, and refuses a file that others can read. It takes a secret from such a file or from standard input, never as an argument. Removing the agent, or giving it a new secret, takes effect at once.
 
 **Why this one.** A plain token would be simpler, but the host would see it and could use it. Signatures with a key pair would leave no secret in the extension, but the client would need a signing library. HMAC is in WebCrypto and in every standard library.
 
@@ -117,10 +125,10 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `open` | `url` | `tab`, `url`, `title` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own | read |
 | `close` | | | read |
-| `handoff` | `message`, at most 500 characters | | read |
+| `handoff` | `message`, required, 1 to 500 characters | | read |
 | `read` | `frame`, optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]` | read |
 | `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met` | read |
-| `screenshot` | `format`: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
+| `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
 | `check` | element, `checked` | `checked` | write; asks by the rules for clicks |
@@ -129,7 +137,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
-| `cancel` | `call`: the `id` of another call. No `tab` | `cancelled` | |
+| `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
@@ -141,10 +149,14 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 ```json
 { "v": 1, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
-{ "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…" } }
+{ "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
-`message` is for people and may change. Clients act on `code`:
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so. `unsupported_version` also has `"supported": [1]` in `error`.
+
+A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
+
+Clients act on `code`:
 
 | Code | Meaning | Try again? |
 |---|---|---|
@@ -165,7 +177,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `approval_void` | The page or the button changed while the user decided | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
-| `not_kept`, `not_supported`, `page_gone` | The page changed the value, the element cannot take it, the page went away | After reading again |
+| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, or this build cannot do it; the page went away | After reading again |
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
@@ -184,7 +196,7 @@ The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, 
 
 The agent never sees the number of the question and cannot refer to it. A question ends when the client sends `cancel`, the connection ends, the tab closes, the call's frame navigates or the user stops everything. The extension then tells the core `Reject`, and closes the question on screen.
 
-`cancel` is best effort. If the action has already been sent, the call's own result says so.
+`cancel` is best effort. It reaches the same agent's calls on other connections, because the one that waits is usually another process. If the action has already been sent, the call's own result says so.
 
 ## Between the extension and the core
 
