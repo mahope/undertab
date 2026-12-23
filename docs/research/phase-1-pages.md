@@ -7,7 +7,7 @@ Measured 2026-12-23 in Vivaldi 8.3.4191.64 and Chrome for Testing 159.0.8154.112
 | Do React, Vue, AngularJS and Angular register every fill? | **Yes**, all 44 cases in each browser |
 | Can rich text editors be filled in the background without the debugger? | **Yes**: ProseMirror, Lexical, Quill and a plain `contenteditable`. An editor that refuses is reported as refusing |
 | Can a page lie about its buttons? | **Not in the ways we tried** |
-| Can a click set off a link or a submit button that was not reported? | **Not in the 439,255 clicks we tried**, in each browser |
+| Can a click set off a link or a submit button that was not reported? | **Not in the 510,275 clicks a page made itself**, in each browser, **nor in 2,576 with the browser's own input**, in Chrome only ([limits](#limits)) |
 | Can a click in the page put another tab in front? | **No**, in none of ten cases |
 | Can a debugger click? | **Yes, for a moment.** In Chrome only if the page opens the tab later. In Vivaldi often, and it takes the user's focus every time |
 | What does `read` cost? | About 0.1 s for 20,000 characters, and up to 0.7 s the first time on a page with 57,000 elements |
@@ -103,7 +103,7 @@ A click that carries a `token` is refused if anything behind it has changed sinc
 
 A click rises, so a page needs no tricks with functions to hide where it leads: `<a href="…"><span role=button>Read</span></a>` is a button that follows a link. An earlier version worked out which link or button the browser would let win. It was wrong in new ways each time we looked, and the browsers differ from each other.
 
-Now nothing is worked out. The scripts follow the click outwards from what is clicked, through slots and closed shadow roots. For every label on the way they do the same from the control it belongs to. Every link counts, also in SVG, MathML and image maps, and so does every button that sends or empties a form, also a disabled one. It does not matter that the browser may stop before some of them. Then:
+Now nothing is worked out. The scripts follow the click outwards from what is clicked, through slots and closed shadow roots. What an SVG `use` draws is a copy that no script can see, so its links are taken from the original, also when that has a `use` in it. For every label on the way they do the same from the control it belongs to. Every link counts, also in SVG, MathML and image maps, and so does every button that sends or empties a form, also a disabled one. It does not matter that the browser may stop before some of them. Then:
 
 - **One:** the click is sent, and the core is told where that one leads.
 - **More than one:** `not_supported`, and the error names them.
@@ -113,16 +113,25 @@ Now nothing is worked out. The scripts follow the click outwards from what is cl
 
 **One exemption.** A submit or reset button that belongs to no form does not count. It is needed: a plain `<button>` is a submit button by default, and a link with one inside is common. The test clicks such buttons in every combination, and nothing came of them. If a form is there at the moment of the click, the button counts.
 
+**Drawings from another file.** `<use href="/icons.svg#cart">` shows something the scripts cannot look into. A click in the page never reaches a link in there, so nothing changes for it. A click with the browser's own input might, so it is sent only to a point of the element that is not on such a drawing. If there is none, it is refused, and the error says why. In Chrome a link in such a file did nothing the times we tried, but that is too little to build on. The price is that a button filled by such an icon cannot get a real click.
+
 ### Does the browser agree?
 
-`nested.mjs` lets a page nest everything HTML reacts to, 71 parts, inside links, download links, links to a new tab, submit buttons and each other, with and without a label. The page clicks each itself and notes every link and button the browser set off. All of them must have been reported. The random runs use up to seven layers and a fixed seed.
+`nested.mjs` lets a page nest everything HTML reacts to, 75 parts, inside links, download links, links to a new tab, submit buttons and each other, with and without a label. The page clicks each itself and notes every link and button the browser set off. All of them must have been reported. The random runs use up to seven layers and a fixed seed.
 
 | Layers | Clicks, per browser | Could get to more than one | Set off, not told | Told, but nothing came: Chrome | Vivaldi |
 |---|---|---|---|---|---|
-| One | 852 | 436 | **0** | 32 | 31 |
-| Two, every pair | 60,492 | 38,956 | **0** | 3,420 | 3,363 |
-| Three, every order | 357,911 | 264,867 | **0** | 24,093 | 23,414 |
-| One to seven, random | 20,000 | 15,402 | **0** | 1,381 | 1,298 |
+| One | 900 | 476 | **0** | 32 | 31 |
+| Two, every pair | 67,500 | 45,128 | **0** | 3,676 | 3,623 |
+| Three, every order | 421,875 | 323,510 | **0** | 26,663 | 25,988 |
+| One to seven, random | 20,000 | 15,813 | **0** | 1,372 | 1,296 |
+
+**With the browser's own input.** A click that the page makes goes to the element it names. A real one goes to a point, and the browser finds what is there, also where scripts cannot look. The clicks above therefore missed that a real click follows a link drawn by a `use`: a "Read more" button with such a drawing was reported as harmless. So `nested.mjs chrome real` presses some of the combinations through the debugger, and compares with what is told of the element at that point:
+
+| Layers | Presses | Set something off | Set off, not told | Before `use` was looked into |
+|---|---|---|---|---|
+| One | 576 | 469 | **0** | 24 |
+| Two or three, random | 2,000 | 1,421 | **0** | Not counted |
 
 Links in MathML and disabled submit or reset buttons never did anything in either browser. They are reported all the same.
 
@@ -132,14 +141,14 @@ A page can also fool the scripts without nesting anything new. If it moves a lin
 
 ### What it costs
 
-Some clicks are said to do more than they do, and some are refused though they would do one thing. `price.mjs` clicks everything on our test pages and compares. The numbers are the same in both browsers.
+Some clicks are said to do more than they do, and some are refused though they would do one thing. `price.mjs` clicks everything on our test pages and compares. The numbers are the same in both browsers, except that Vivaldi puts a button of its own on the video in the last row.
 
 | Pages | Elements | Do nothing, and said so | Rightly reported | Reported as more | Refused |
 |---|---|---|---|---|---|
 | Button collection, the part the rules were made from | 115 | 81 | 34 | 0 | 0 |
 | Button collection, the part held out | 50 | 36 | 14 | 0 | 0 |
 | The page for `read` | 34 | 27 | 6 | 1: a disabled submit button | 0 |
-| The page for `click` | 30 | 26 | 4 | 0 | 0 |
+| The page for `click` | 33 | 28 | 5 | 0 | 0 |
 | 300 rows | 1,200 | 900 | 300 | 0 | 0 |
 | React, Vue, AngularJS and Angular, 8 each | 32 | 32 | 0 | 0 | 0 |
 | 22 ordinary ways to nest things | 36 | 12 | 20 | 3 | 1 |
@@ -181,7 +190,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 ## Do the tests notice?
 
-`tests/browser/broken.mjs` breaks 43 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+`tests/browser/broken.mjs` breaks 49 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
 
 One of them was not noticed at first: without the guard on the press, a later rule stopped the click anyway, and the test left it to luck to see the difference. Both rules now have a test that does not depend on timing.
 
@@ -198,6 +207,9 @@ One of them was not noticed at first: without the guard on the press, a later ru
 ## Limits
 
 - In the nesting test the page removes `target=_blank` before it clicks, or each click would open a tab. Three layers take the ways to put a label or a form around them in turn, not all for each.
+- Real clicks were compared in Chrome only, since they take the focus in Vivaldi, and on far fewer combinations. Left out are a `select` and the fields for a colour or a file, which open a window of the browser's own. What the browser itself draws in a page, such as the menu of a video player with its download, is not looked into.
+- The debugger is kept off a site that the tab moves to while the element is looked for. That check has no test, since the moment cannot be hit reliably.
+- **`open` can wait in vain.** A tab in the background that shows an SVG `use` from another file is not done loading until the user looks at it, in both browsers. `open` then ends with `timeout` and closes the tab. This is not new, and not solved here.
 - Linux only, a virtual display, no real profile, no other extensions, and pages of our own.
 - The editors were tried with paragraphs of plain text, not with tables, mentions or collaboration.
 - Ctrl is right on Linux and Windows. On macOS it opens a menu, and the key must be Cmd. Not tested.
