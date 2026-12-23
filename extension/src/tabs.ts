@@ -1,31 +1,56 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
-import { act, type PageAction, type PageResult } from "./page.js"
+import { askPage, confirmCheck, follow, framesOf, type Frame } from "./page-access.js"
 import type { Decision } from "./policy.js"
 
 /** A tab the client may act in, and the policy core's answer for the host of each frame in it. */
 export interface Target { tab: number; judge: (host: string) => Decision }
+/** Which element: a reference from an outline, or a selector. `frame` limits a selector to one frame. */
+export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined }
 
 /** Every frame of the tab, with the core's decision for the frame's own host. */
-async function survey({ tab, judge }: Target, selector: string) {
-  const frames = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: act, args: ["find", selector, ""] })
-  return frames.map((f) => ({ document: f.documentId, top: f.frameId === 0, found: !!f.result?.ok, decision: judge(f.result?.host ?? "") }))
+async function survey({ tab, judge }: Target) {
+  return (await framesOf(tab)).map((f) => ({ ...f, decision: judge(f.host) }))
+}
+type Judged = Awaited<ReturnType<typeof survey>>[number]
+
+/** The frame an agent named: by its place, as an outline gives it, or by a selector for it in the page. */
+async function named(tab: number, frames: Judged[], frame: string): Promise<Judged> {
+  let path: string | undefined = frame
+  if (!/^\d+(\.\d+)*$/.test(frame)) path = (await askPage(tab, frames[0]!, { do: "place", selector: frame })).place
+  const hit = frames.find((f) => f.path === path)
+  if (!hit || path === undefined) throw new Error("frame not found")
+  if (hit.decision !== "allow") throw new Error(`refused: ${hit.decision}`)
+  return hit
 }
 
-/**
- * Acts on the element in one frame: the page itself if it has the element, otherwise the only frame
- * that does. `inFrame` leaves the page itself out.
- */
-export async function inPage(target: Target, action: PageAction, selector: string, value = "", inFrame = false): Promise<PageResult> {
-  const frames = await survey(target, selector)
-  const hits = frames.filter((f) => f.found && f.decision === "allow" && !(inFrame && f.top))
+/** The one frame to act in: the page itself if it has the element, otherwise the only frame that does. */
+async function locate(target: Target, where: Where): Promise<Judged> {
+  const frames = await survey(target), open = frames.filter((f) => f.decision === "allow")
+  if (where.ref) {
+    // A reference carries the name of its document, so there is nothing to search.
+    const home = open.find((f) => f.nonce && where.ref!.startsWith(`${f.nonce}-`))
+    if (!home) throw new Error("the page has changed since this reference was read; read it again")
+    return home
+  }
+  const search = where.frame === undefined ? open : [await named(target.tab, frames, where.frame)]
+  const ask = { do: "find", selector: where.selector ?? "" } as const
+  const found = await Promise.all(search.map((f) => askPage(target.tab, f, ask).then((a) => !a.problem, () => false)))
+  const hits = search.filter((_, i) => found[i])
   // The same answer whether or not the refused frame has the element, so nobody can probe it.
-  if (!hits.length) throw new Error(refusal(frames) ?? "element not found")
-  const hit = hits.find((f) => f.top) ?? hits[0]!
-  if (!hit.top && hits.length > 1) throw new Error(`the selector matches in ${hits.length} frames`)
-  // By document, not by frame: if the frame has moved to another address since, this fails.
-  const [done] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [hit.document] }, func: act, args: [action, selector, value] })
-  if (!done?.result?.ok) throw new Error(done?.result?.problem ?? "the page went away")
-  return done.result
+  if (!hits.length) throw new Error((where.frame === undefined && refusal(frames)) || "element not found")
+  const top = hits.find((f) => f.path === "")
+  if (!top && hits.length > 1) throw new Error(`the selector matches in ${hits.length} frames`)
+  return top ?? hits[0]!
+}
+
+/** Acts on the element, in one frame. */
+export async function inPage(target: Target, ask: Omit<Page.Ask, "ref" | "selector">, where: Where): Promise<Page.Answer> {
+  const frame = await locate(target, where)
+  const full: Page.Ask = { ...ask, ...(where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }) }
+  let answer = await askPage(target.tab, frame, full)
+  if (answer.later) answer = await confirmCheck(target.tab, frame, full)
+  if (answer.problem) throw new Error(answer.problem)
+  return answer.click ? { click: await follow(target.tab, frame, answer.click) } : answer
 }
 
 const refusal = (frames: { decision: Decision }[]) => {
@@ -35,7 +60,7 @@ const refusal = (frames: { decision: Decision }[]) => {
 
 /** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */
 async function refuseMixed(target: Target): Promise<void> {
-  const why = refusal(await survey(target, ":root"))
+  const why = refusal(await survey(target))
   if (why) throw new Error(why)
 }
 
@@ -70,17 +95,26 @@ const attached = async <T>(tab: number, work: (send: (method: string, params: ob
   }
 }
 
-/** A click from the browser's own input path. `frame` selects the iframe the element is in. */
-export async function debuggerClick(target: Target, selector: string, frame?: string): Promise<void> {
+/** Where the element is in the window. Each frame on the way out adds its own place in its parent. */
+async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x: number; y: number }> {
+  if (frame.path === null) throw new Error("the element is in a frame whose place in the page is unknown")
+  const ask = { do: "point", ...(where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }) } as const
+  let { point: at, problem } = await askPage(target.tab, frame, ask)
+  const frames = await survey(target), path = frame.path ? frame.path.split(".") : []
+  while (!problem && path.length) {
+    const index = Number(path.pop()), parent = frames.find((f) => f.path === path.join(".") && f.decision === "allow")
+    if (!parent) throw new Error("the page changed on the way to the element")
+    ;({ point: at, problem } = await askPage(target.tab, parent, { do: "outward", index, at: at! }))
+  }
+  if (problem || !at) throw new Error(problem ?? "the element has no place")
+  return at
+}
+
+/** A click from the browser's own input path, for pages that check for one. */
+export async function debuggerClick(target: Target, where: Where): Promise<void> {
   await refuseMixed(target)
   const { tab } = target
-  const outer = frame ? (await chrome.scripting.executeScript({
-    target: { tabId: tab },
-    args: [frame],
-    func: (s: string) => { const b = document.querySelector(s)!.getBoundingClientRect(); return { x: b.x, y: b.y } },
-  }))[0]!.result! : { x: 0, y: 0 }
-  const { rect } = await inPage(target, "rect", selector, "", !!frame)
-  const at = { x: outer.x + rect!.x, y: outer.y + rect!.y }
+  const at = await pointOf(target, await locate(target, where), where)
   await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
@@ -95,11 +129,10 @@ export async function debuggerClick(target: Target, selector: string, frame?: st
 }
 
 /** Only for the comparison in the typing test: this is the method the design rules out. */
-export async function debuggerType(target: Target, selector: string, text: string): Promise<void> {
+export async function debuggerType(target: Target, where: Where, text: string): Promise<void> {
   await refuseMixed(target)
-  const { tab } = target
-  await chrome.scripting.executeScript({ target: { tabId: tab }, args: [selector], func: (s: string) => document.querySelector<HTMLElement>(s)!.focus() })
-  await attached(tab, async (send) => {
+  await inPage(target, { do: "focus" }, where)
+  await attached(target.tab, async (send) => {
     for (const key of text) {
       await send("Input.dispatchKeyEvent", { type: "keyDown", text: key, key })
       await send("Input.dispatchKeyEvent", { type: "keyUp", key })

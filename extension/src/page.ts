@@ -1,76 +1,56 @@
-/**
- * Runs inside the page through `chrome.scripting`, in the extension's isolated world. The browser
- * copies the function's source, so it may use nothing outside itself. "find" changes nothing: it
- * says whether the element is in this frame and which host the frame belongs to.
- */
-export type PageAction = "find" | "fill" | "select" | "click" | "click_events" | "rect"
-export interface PageResult { ok: boolean; host?: string; problem?: string; rect?: { x: number; y: number } }
+/** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
+namespace Page {
+  export interface Ask {
+    do: "find" | "read" | "inspect" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "point" | "place" | "outward" | "focus"
+    /** From an outline, or a CSS selector that takes the first match. */
+    ref?: string
+    selector?: string
+    value?: string
+    from?: string
+    limit?: number
+    token?: string
+    /** For "outward": a point in the window's frame with this number. */
+    index?: number
+    at?: { x: number; y: number }
+  }
+  export interface Answer {
+    /** Set if nothing was done, or if it did not hold. */
+    problem?: string
+    part?: Part
+    facts?: Facts
+    click?: Click
+    changed?: string[]
+    /** The page has not shown the outcome yet. */
+    later?: boolean
+    point?: { x: number; y: number }
+    place?: string
+  }
 
-export async function act(action: PageAction, selector: string, value: string): Promise<PageResult> {
-  const find = (root: Document | ShadowRoot): HTMLElement | null => {
-    const hit = root.querySelector<HTMLElement>(selector)
-    if (hit) return hit
-    for (const el of root.querySelectorAll<HTMLElement>("*")) {
-      const shadow = chrome.dom.openOrClosedShadowRoot(el)
-      const inner = shadow && find(shadow as ShadowRoot)
-      if (inner) return inner
+  export async function run(ask: Ask): Promise<Answer> {
+    if (ask.do === "read") { const part = read(ask); return typeof part === "string" ? { problem: part } : { part } }
+    if (ask.do === "seen") return { changed: seen() }
+    if (ask.do === "outward") return outward(ask.index!, ask.at!)
+    const el = find(ask)
+    if (typeof el === "string") return { problem: el }
+    const said = (problem: string | null): Answer => (problem ? { problem } : {})
+    switch (ask.do) {
+      case "find": return {}
+      case "inspect": return { facts: facts(el) }
+      case "fill": return said(await fill(el, ask.value ?? ""))
+      case "select": return said(await select(el, ask.value ?? ""))
+      case "check": { const r = await check(el, ask.value !== "false"); return r && typeof r === "object" ? r : said(r) }
+      case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
+      case "click": return { click: await click(el, ask.token) }
+      case "point": { const p = point(el); return "covered" in p ? { problem: `the element is covered by ${p.covered}` } : { point: { x: p.x, y: p.y } } }
+      case "place": { const i = frameNumber(el); return i < 0 ? { problem: "frame not found" } : { place: String(i) } }
+      case "focus": focus(el); return activeElement() === el ? {} : { problem: "the element does not take focus" }
     }
-    return null
-  }
-  const el = find(document)
-  if (action === "find") {
-    // A frame without an address of its own, such as srcdoc, belongs to the page that made it. A
-    // sandboxed one belongs to nobody: its origin is "null", the host is empty, and the core refuses.
-    const web = /^https?:$/.test(location.protocol)
-    return { ok: !!el, host: web ? location.hostname : origin === "null" ? "" : new URL(origin).hostname }
-  }
-  if (!el) return { ok: false, problem: "element not found" }
-  // Lets the page's own handlers and rendering run. Timers fire once a second in a background tab;
-  // messages are not held back.
-  const settle = () => new Promise((r) => {
-    const { port1, port2 } = new MessageChannel()
-    let turns = 0
-    port1.onmessage = () => (++turns < 5 ? port2.postMessage(0) : (port1.close(), r(0)))
-    port2.postMessage(0)
-  })
-
-  if (action === "fill" || action === "select") {
-    // On anything else `value` is just a new property: it reads back fine and the page never sees it.
-    const noText = ["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]
-    if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !noText.includes(el.type))))
-      return { ok: false, problem: "the element does not take text" }
-    const field = el
-    // From the isolated world this reaches the native setter, so a framework that tracks the
-    // value on its own side sees that it changed.
-    field.value = value
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: value, inputType: "insertText" }))
-    field.dispatchEvent(new Event("change", { bubbles: true }))
-    await settle()
-    return field.value === value ? { ok: true } : { ok: false, problem: "the field did not keep the value" }
   }
 
-  el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
-  const box = el.getBoundingClientRect()
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  if (action === "rect") return { ok: true, rect: at }
-  if (action === "click") {
-    el.click()
-    return { ok: true }
+  // Notices what others change, so that a form can be told from an untouched one. Once per document.
+  const ready = Page as { listening?: boolean }
+  if (!ready.listening) {
+    ready.listening = true
+    for (const type of ["input", "change"]) addEventListener(type, (e) => { const on = e.composedPath()[0]; if (on instanceof Element) touch(on) }, true)
   }
-  const mouse = { bubbles: true, cancelable: true, composed: true, view: window, clientX: at.x, clientY: at.y, button: 0 }
-  const pointer = { ...mouse, pointerId: 1, pointerType: "mouse", isPrimary: true }
-  el.dispatchEvent(new PointerEvent("pointerover", pointer))
-  el.dispatchEvent(new PointerEvent("pointerenter", { ...pointer, bubbles: false }))
-  el.dispatchEvent(new MouseEvent("mouseover", mouse))
-  el.dispatchEvent(new MouseEvent("mouseenter", { ...mouse, bubbles: false }))
-  el.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }))
-  el.dispatchEvent(new MouseEvent("mousedown", { ...mouse, buttons: 1, detail: 1 }))
-  el.focus({ preventScroll: true })
-  el.dispatchEvent(new PointerEvent("pointerup", pointer))
-  el.dispatchEvent(new MouseEvent("mouseup", { ...mouse, detail: 1 }))
-  // A link that opens a new tab would put it in front of the user's. With Ctrl held it opens behind.
-  const link = el.closest("a[href]") as HTMLAnchorElement | null
-  const newTab = !!link && !["", "_self", "_parent", "_top"].includes(link.target.toLowerCase())
-  el.dispatchEvent(new MouseEvent("click", { ...mouse, detail: 1, ctrlKey: newTab }))
-  return { ok: true }
 }

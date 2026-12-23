@@ -22,29 +22,28 @@ const out = await withLab(kind, {}, async (lab) => {
 
   let tab = await open({ frame: [allowed("frame"), blocked()] })
   await check("same selector in page and frames: click", tab, { do: "click", selector: "#t" }, "ok", ["page:click"])
-  await check("same selector in page and frames: click_events", tab, { do: "click_events", selector: "#t" }, "ok", ["page:click"])
   await check("same selector in page and frames: fill", tab, { do: "fill", selector: "#i", value: "x" }, "ok", ["page:x"])
   await check("blocked frame in the page: debugger_click", tab, { do: "debugger_click", selector: "#t" }, REFUSED, [])
   await check("blocked frame in the page: debugger_type", tab, { do: "debugger_type", selector: "#i", value: "x" }, REFUSED, [])
 
   tab = await open({ empty: 1, frame: blocked() })
-  for (const action of ["click", "click_events", "debugger_click"]) await check(`only in a blocked frame: ${action}`, tab, { do: action, selector: "#t" }, REFUSED, [])
+  for (const action of ["click", "debugger_click"]) await check(`only in a blocked frame: ${action}`, tab, { do: action, selector: "#t" }, REFUSED, [])
   await check("only in a blocked frame: fill", tab, { do: "fill", selector: "#i", value: "x" }, REFUSED, [])
   await check("not there, blocked frame present: same answer", tab, { do: "click", selector: "#missing" }, REFUSED, [])
 
   tab = await open({ empty: 1, frame: allowed("outer", { empty: 1, frame: blocked() }) })
-  await check("blocked frame inside an allowed frame", tab, { do: "click_events", selector: "#t" }, REFUSED, [])
+  await check("blocked frame inside an allowed frame", tab, { do: "click", selector: "#t" }, REFUSED, [])
   tab = await open({ empty: 1, frame: blocked({ empty: 1, srcdoc: "inherits" }) })
-  await check("frame without an address, inside a blocked one", tab, { do: "click_events", selector: "#t" }, REFUSED, [])
+  await check("frame without an address, inside a blocked one", tab, { do: "click", selector: "#t" }, REFUSED, [])
   tab = await open({ empty: 1, srcdoc: "inherits" })
-  await check("frame without an address, inside an allowed page", tab, { do: "click_events", selector: "#t" }, "ok", ["inherits:click"])
+  await check("frame without an address, inside an allowed page", tab, { do: "click", selector: "#t" }, "ok", ["inherits:click"])
   tab = await open({ empty: 1, srcdoc: "opaque", sandbox: 1 })
-  await check("sandboxed frame without an address", tab, { do: "click_events", selector: "#t" }, "refused: malformed", [])
+  await check("sandboxed frame without an address", tab, { do: "click", selector: "#t" }, "refused: malformed", [])
 
   tab = await open({ empty: 1, frame: allowed("one") })
   await check("only in one allowed frame", tab, { do: "fill", selector: "#i", value: "x" }, "ok", ["one:x"])
   tab = await open({ empty: 1, frame: [allowed("one"), allowed("two")] })
-  await check("in two frames", tab, { do: "click_events", selector: "#t" }, "the selector matches in 2 frames", [])
+  await check("in two frames", tab, { do: "click", selector: "#t" }, "the selector matches in 2 frames", [])
 
   const NOT_FOUND = "element not found"
   tab = await open({ empty: 1, decoy: 1, frame: [allowed("one", { empty: 1 }), allowed("two")] })
@@ -59,14 +58,13 @@ const out = await withLab(kind, {}, async (lab) => {
   const notField = "the element does not take text"
   await check("fill a textarea", tab, { do: "fill", selector: "#area", value: "x" }, "ok", [])
   await check("select an option", tab, { do: "select", selector: "#pick", value: "b" }, "ok", [])
-  await check("select an option that is not there", tab, { do: "select", selector: "#pick", value: "z" }, "the field did not keep the value", [])
-  await check("fill contenteditable", tab, { do: "fill", selector: "#edit", value: "x" }, notField, [])
+  await check("select an option that is not there", tab, { do: "select", selector: "#pick", value: "z" }, "the select has no such option", [])
   await check("fill a checkbox", tab, { do: "fill", selector: "#check", value: "x" }, notField, [])
   await check("fill a button", tab, { do: "fill", selector: "#t", value: "x" }, notField, [])
 
   await a.must({ do: "only_user_tab" })
   tab = await open()
-  await check("link with target=_top", tab, { do: "click_events", selector: "#top" }, "ok", ["page:top"])
+  await check("link with target=_top", tab, { do: "click", selector: "#top" }, "ok", ["page:top"])
   const { closed } = await a.must({ do: "only_user_tab" })
   cases["link with target=_top opens no tab"] = { pass: closed === 1, tabs: closed }
 

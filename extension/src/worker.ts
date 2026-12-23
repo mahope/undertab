@@ -1,6 +1,8 @@
 /** The service worker: receives requests from the host, asks the policy core, drives the tabs. */
 import { NATIVE_HOST } from "./name.js"
 import { Policy, type LEVEL } from "./policy.js"
+import { framesOf, readPage } from "./page-access.js"
+import { guardFront, openedFrom } from "./page-front.js"
 import { debuggerClick, debuggerType, inPage, loaded, type Target } from "./tabs.js"
 
 interface Request {
@@ -8,8 +10,12 @@ interface Request {
   tab?: number
   url?: string
   selector?: string
+  ref?: string
   value?: string
   frame?: string
+  from?: string
+  limit?: number
+  token?: string
   size?: number
 }
 
@@ -22,9 +28,10 @@ void policy.then(() => { policyLoadMs = performance.now() - loading })
 
 const owner = new Map<number, number>()
 chrome.tabs.onRemoved.addListener((tab) => owner.delete(tab))
+guardFront((tab) => owner.has(tab), (tab, opener) => owner.set(tab, owner.get(opener)!))
 
 const levels: Record<string, keyof typeof LEVEL> = {
-  close: "read", fill: "write", select: "write", click: "write", click_events: "write", debugger_click: "write", debugger_type: "write",
+  close: "read", read: "read", inspect: "read", fill: "write", select: "write", check: "write", click: "write", debugger_click: "write", debugger_type: "write",
 }
 
 /** Checks the tab's live address, not the one it was opened with. Each frame is judged later, by its own. */
@@ -40,7 +47,7 @@ async function allow(client: number, request: Request): Promise<Target> {
 }
 
 async function handle(client: number, request: Request): Promise<unknown> {
-  const { selector = "", value = "" } = request
+  const { selector, ref, frame, value = "" } = request, where = { selector, ref, frame }
   switch (request.do) {
     case "open": {
       const url = new URL(request.url ?? "")
@@ -56,16 +63,31 @@ async function handle(client: number, request: Request): Promise<unknown> {
     case "close":
       await chrome.tabs.remove((await allow(client, request)).tab)
       return {}
-    case "fill": case "select":
-      await inPage(await allow(client, request), request.do, selector, value)
+    case "read": {
+      const target = await allow(client, request)
+      // One element is read in its own frame, like any other action.
+      if (ref || selector) return (await inPage(target, { do: "read", ...(request.limit && { limit: request.limit }), ...(request.from && { from: request.from }) }, where)).part
+      return readPage(target.tab, await framesOf(target.tab), (host) => target.judge(host) === "allow", request.from, request.limit)
+    }
+    case "inspect":
+      return (await inPage(await allow(client, request), { do: "inspect" }, where)).facts
+    case "fill": case "select": case "check":
+      await inPage(await allow(client, request), { do: request.do, value }, where)
       return {}
-    case "click": case "click_events":
-      return inPage(await allow(client, request), request.do, selector)
-    case "debugger_click":
-      await debuggerClick(await allow(client, request), selector, request.frame)
-      return {}
+    case "click": {
+      const target = await allow(client, request), since = Date.now()
+      const { click } = await inPage(target, { do: "click", ...(request.token && { token: request.token }) }, where)
+      const tabs = openedFrom(target.tab, since)
+      return { ...click, ...(click?.problem && { error: click.problem }), ...(tabs.length && { opened: tabs }) }
+    }
+    case "debugger_click": {
+      const target = await allow(client, request), since = Date.now()
+      await debuggerClick(target, where)
+      const tabs = openedFrom(target.tab, since)
+      return tabs.length ? { opened: tabs } : {}
+    }
     case "debugger_type":
-      await debuggerType(await allow(client, request), selector, value)
+      await debuggerType(await allow(client, request), where, value)
       return {}
     default:
       return measure(request)
