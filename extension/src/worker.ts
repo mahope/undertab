@@ -85,9 +85,8 @@ async function handle(client: number, request: Request): Promise<unknown> {
     }
     case "debugger_click": {
       const target = await allow(client, request), since = Date.now()
-      await debuggerClick(target, where)
-      const tabs = await openedFrom(target.tab, since)
-      return tabs.length ? { opened: tabs } : {}
+      const click = await debuggerClick(target, where, request.token), tabs = await openedFrom(target.tab, since)
+      return { ...click, ...(tabs.length && { opened: tabs }) }
     }
     case "debugger_type":
       await debuggerType(await allow(client, request), where, value)

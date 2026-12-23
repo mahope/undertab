@@ -8,7 +8,7 @@ const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a)
   const open = async (path) => (await a.must({ do: "open", url: site.url + path })).tab
   const same = (name, got, want) => { const pass = isDeepStrictEqual(got, want); cases[name] = { pass, got, ...(!pass && { want }) } }
-  const inPage = async (code) => { site.hits.delete("command"); site.command(code); await until(() => site.hits.delete("command"), "the page to run a command") }
+  const inPage = async (code) => { site.hits.delete("command"); await site.command(code); await until(() => site.hits.delete("command"), "the page to run a command") }
 
   let tab = await open("/press")
   /** One click: the answer, what the page noticed, and what the answer says has changed. */
@@ -62,6 +62,15 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("after the page has moved on", tab, { do: "click", ref: two }, STALE, [])
 
   tab = await open("/press")
+  // The debugger click takes the user's focus in Vivaldi, so there it stays out of this test.
+  if (kind === "chrome") {
+    const pay = await a.must({ do: "inspect", tab, selector: "#pay" })
+    await inPage("amount.value=7000")
+    await check("debugger_click: a form that changed after it was allowed", tab, { do: "debugger_click", selector: "#pay", token: pay.token }, "the element or its form has changed since the click was allowed", [])
+    await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "a download link is not clicked; use download", [])
+    await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'the element is covered by div "Cookies"', [])
+    same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changed.includes("content"), true)
+  }
   const from = performance.now(), dialog = await a.ask({ do: "click", tab, selector: "#ask" })
   cases["a page that asks with confirm()"] = { pass: site.hits.has("ask") && !site.hits.has("said-yes") && performance.now() - from < 12_000, answer: dialog.error ?? dialog.changed, ms: Math.round(performance.now() - from) }
   await a.must({ do: "close", tab })

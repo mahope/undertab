@@ -110,26 +110,36 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
   return at
 }
 
-/** A click from the browser's own input path, for pages that check for one. */
-export async function debuggerClick(target: Target, where: Where): Promise<void> {
+/** A click from the browser's own input path, for pages that check for one. `token` as for a click in the page. */
+export async function debuggerClick(target: Target, where: Where, token?: string): Promise<Page.Click> {
   await refuseMixed(target)
   const { tab } = target
   const frame = await locate(target, where), at = await pointOf(target, frame, where)
-  const { facts } = await askPage(tab, frame, { do: "inspect", ...(where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }) })
+  const which = where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }
+  const look = async (expected?: string) => {
+    const { facts, problem } = await askPage(tab, frame, { do: "watch", ...which })
+    if (!facts) throw new Error(problem)
+    if (expected && facts.token !== expected) throw new Error("the element or its form has changed since the click was allowed")
+    return facts
+  }
+  const facts = await look(token)
+  if (facts.download) throw new Error("a download link is not clicked; use download")
   // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
   // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
-  const modifiers = facts && (facts.newTab || facts.kind === "button") ? 2 : 0
+  const modifiers = facts.newTab || facts.kind === "button" ? 2 : 0
   await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
     await send("Emulation.setFocusEmulationEnabled", { enabled: true })
     await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
+    await look(facts.token) // The drawing took time, and the page may have used it.
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
     // Detaching at once can drop what the click started.
     await new Promise((r) => setTimeout(r, 100))
   })
+  return follow(tab, frame, { sent: true, hit: facts, changed: [] })
 }
 
 /** Only for the comparison in the typing test: this is the method the design rules out. */

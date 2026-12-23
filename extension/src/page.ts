@@ -1,7 +1,7 @@
 /** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
 namespace Page {
   export interface Ask {
-    do: "find" | "read" | "inspect" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "point" | "place" | "outward" | "focus"
+    do: "find" | "read" | "inspect" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "point" | "place" | "outward" | "focus"
     /** From an outline, or a CSS selector that takes the first match. */
     ref?: string
     selector?: string
@@ -36,6 +36,8 @@ namespace Page {
     switch (ask.do) {
       case "find": return {}
       case "inspect": return { facts: facts(el) }
+      // Before a click that comes from outside the page.
+      case "watch": observe(el); return { facts: facts(el) }
       case "fill": return said(await fill(el, ask.value ?? ""))
       case "select": return said(await select(el, ask.value ?? ""))
       case "check": { const r = await check(el, ask.value !== "false"); return r && typeof r === "object" ? r : said(r) }

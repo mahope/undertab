@@ -66,7 +66,7 @@ namespace Page {
 
   /** The click whose effects are being looked for. One is enough: the next click starts over. */
   let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void } | null = null
-  function observe(el: Element): void {
+  export function observe(el: Element): void {
     watch?.stop()
     const seen = new Set<string>(), address = location.href, before = fieldText()
     const observer = new MutationObserver(() => seen.add("content"))

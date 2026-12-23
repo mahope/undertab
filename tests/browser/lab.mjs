@@ -79,7 +79,7 @@ export async function startLab(kind, { where = "profile" } = {}) {
 /** Serves the test pages and collects what they report. No measurement goes through devtools. */
 async function startSite() {
   const site = { user: { loaded: false, value: "", events: [], times: [] }, forms: {}, hits: new Set() }, latest = {}, waiting = []
-  site.command = (code) => { for (const r of waiting.splice(0)) r.writeHead(200).end(code) }
+  site.command = async (code) => { await until(() => waiting.length, "a page that takes commands"); for (const r of waiting.splice(0)) r.writeHead(200).end(code) }
   const server = http.createServer(async (q, r) => {
     const url = new URL(q.url, "http://localhost")
     if (q.method === "POST") {
@@ -100,7 +100,7 @@ async function startSite() {
     if (url.pathname === "/arrived") site.hits.add(url.searchParams.get("id"))
     if (url.pathname === "/slow") await sleep(Number(url.searchParams.get("ms") ?? 300))
     // A page that asks for commands gets the next one when there is one.
-    if (url.pathname === "/command") return void waiting.push(r)
+    if (url.pathname === "/command") { r.on("close", () => { const i = waiting.indexOf(r); if (i >= 0) waiting.splice(i, 1) }); return void waiting.push(r) }
     if (url.pathname === "/never") return // A page that never finishes loading.
     const page = pages(url, site.port)
     if (!page) return r.writeHead(404).end()
