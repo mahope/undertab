@@ -23,6 +23,8 @@ export function theirs(text: string, limit?: number): HTMLElement {
   if (hidden) el.append(h("span", { className: "note" }, words.hidden))
   return el
 }
+/** The name of a site, always whole: its end says whose it is, and no name is longer than this. */
+export const host = (site: string): HTMLElement => theirs(site, 300)
 /** The same for what somebody said or a button says: in quotation marks, which are read aloud too. */
 export function quoted(text: string, limit?: number): HTMLElement {
   const el = theirs(text, limit), [open, close] = words.quote

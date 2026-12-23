@@ -1,7 +1,7 @@
 /** The history: one line for each task, day by day, with the final actions in the open and the routine folded. */
-import { entries, MOST, type Entry } from "./records.js"
-import { fits, summary, tasksOf, type Kind, type Mark, type Task, type Wanted } from "./tasks.js"
-import { begin, button, clock, clocks, date, dayOf, fault, fill, follow, h, mark, pageHead, press, quoted, renew, theirs } from "./ui.js"
+import { entries, MOST, since, type Entry } from "./records.js"
+import { done, fits, summary, tasksOf, underWay, type Kind, type Mark, type Task, type Wanted } from "./tasks.js"
+import { ask, begin, button, clock, clocks, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, quoted, renew } from "./ui.js"
 import { loadWords, words } from "./words.js"
 
 /** So many entries are read for the first picture. The rest comes right after it. */
@@ -15,24 +15,30 @@ begin(w.title)
 pageHead("history")
 for (const el of document.querySelectorAll<HTMLElement>("[data-word]")) el.textContent = String((w as Record<string, unknown>)[el.dataset.word!.split(".")[1]!])
 
-let all: Entry[] = first, tasks: Task[] = tasksOf(first), shown = TASKS, complete = first.length < FIRST
+/** When the worker started. Only asked for when a call has no end, so that a history without such a call does not wait. */
+let started = 0
+const open = (e: Entry) => underWay(e, started)
+const findStarted = async (among: Entry[]) => { if (among.some(open)) ({ started } = await ask("status")) }
+// If there is no answer, `refresh` says so.
+await findStarted(first).catch(() => {})
+let all: Entry[] = first, tasks: Task[] = tasksOf(first, started), shown = TASKS, complete = first.length < FIRST
 const wanted: Wanted = { text: "", agent: "", site: "", kind: "all" }
 
-const outcome = (e: Entry): string => (e.result === "unknown" ? w.unknown : w.results[e.result] ?? e.result.replaceAll("_", " "))
+const outcome = (e: Entry): string => (open(e) ? w.underWay : e.result === "unknown" ? w.unknown : w.results[e.result] ?? e.result.replaceAll("_", " "))
 /** What was done, with the text of the button on its own ground. */
 function deed(e: Entry): (Node | string)[] {
   if (e.by === "user") return [w.did[e.action]?.(e.agent || w.all) ?? e.action, ...(e.label ? [": ", quoted(e.label, 80)] : [])]
-  const what = (e.sent || e.result === "ok" ? w.actions : w.tried)[e.action] ?? e.action
+  const what = (done(e, started) ? w.actions : w.tried)[e.action] ?? e.action
   return [what, ...(e.label ? [" ", quoted(e.label, 80)] : []), ...(e.length ? [`, ${w.characters(e.length)}`] : [])]
 }
 const time = (at: number) => h("time", { dateTime: new Date(at).toISOString() }, clock(at))
 
 function markRow({ kind, entry: e, answer }: Mark): HTMLElement {
   const end = answer === "approve" && e.result === "ok" ? w.allowed : answer === "deny" ? w.denied : e.result === "ok" ? "" : outcome(e)
-  return h("li", { className: kind }, time(e.time), h("span", { className: "kind" }, kind === "final" ? w.final : kind === "refused" ? w.refused : w.kind.unknown), h("span", {}, ...deed(e), ...(e.site ? [" ", ...fill(w.on, { site: theirs(e.site, 60) })] : []), end && h("span", { className: "end" }, `. ${end}`)))
+  return h("li", { className: kind }, time(e.time), h("span", { className: "kind" }, kind === "final" ? w.final : kind === "refused" ? w.refused : w.kind.unknown), h("span", {}, ...deed(e), ...(e.site ? [" ", ...fill(w.on, { site: host(e.site) })] : []), end && h("span", { className: "end" }, `. ${end}`)))
 }
 function steps(task: Task): HTMLElement {
-  const list = h("ol", { className: "steps" }), row = (e: Entry) => h("li", {}, time(e.time), h("span", {}, ...deed(e), ...(task.sites.length > 1 && e.site ? [" ", ...fill(w.on, { site: theirs(e.site, 60) })] : [])), h("span", { className: "end" }, e.by === "user" ? "" : e.result === "ok" ? "" : outcome(e)))
+  const list = h("ol", { className: "steps" }), row = (e: Entry) => h("li", {}, time(e.time), h("span", {}, ...deed(e), ...(task.sites.length > 1 && e.site ? [" ", ...fill(w.on, { site: host(e.site) })] : [])), h("span", { className: "end" }, e.by === "user" ? "" : e.result === "ok" ? "" : outcome(e)))
   const add = (from: number) => {
     list.append(...task.entries.slice(from, from + STEPS).map(row))
     if (from + STEPS < task.entries.length) { const more = h("li", {}, button(w.steps(task.entries.length - from - STEPS), async () => { more.remove(); add(from + STEPS) }, "link")); list.append(more) }
@@ -42,7 +48,7 @@ function steps(task: Task): HTMLElement {
 }
 const known = new Map<string, { el: HTMLElement; made: string }>()
 function taskRow(task: Task): HTMLElement {
-  const made = `${task.entries.length} ${task.to} ${task.marks.length} ${task.entries.at(-1)!.result}`, old = known.get(task.key)
+  const made = `${task.entries.length} ${task.to} ${task.marks.length} ${task.entries.filter((e) => e.result === "unknown").length} ${task.entries.filter(open).length}`, old = known.get(task.key)
   if (old?.made === made) return old.el
   const lone = !task.agent, wasOpen = old?.el.querySelector("details")?.open ?? false, [site, ...others] = task.sites
   const when = h("p", { className: "when" }, h("time", { dateTime: new Date(task.from).toISOString() }, lone ? clock(task.from) : clocks(task.from, task.to)))
@@ -55,7 +61,7 @@ function taskRow(task: Task): HTMLElement {
     const fillIn = () => { if (more.open && !more.querySelector("ol")) more.append(steps(task)) }
     more.addEventListener("toggle", fillIn); fillIn()
     el = h("li", { className: "task" }, when,
-      h("div", { className: "body" }, h("h3", {}, task.agent, ...(site ? [h("span", {}, " ", ...fill(w.on, { site: theirs(site, 60) }), others.length > 0 && ` ${w.more(others.length)}`)] : [])),
+      h("div", { className: "body" }, h("h3", {}, task.agent, ...(site ? [h("span", {}, " ", ...fill(w.on, { site: host(site) }), others.length > 0 && ` ${w.more(others.length)}`)] : [])),
         h("p", {}, told.charAt(0).toLocaleUpperCase() + told.slice(1))),
       marks.length > 0 && h("ul", { className: "marks" }, ...marks.slice(0, MARKS).map(markRow), marks.length > MARKS && h("li", {}, h("span", { className: "quiet" }, w.moreMarks(marks.length - MARKS)))),
       more)
@@ -111,13 +117,15 @@ function choose(): void {
   draw()
 }
 
-/** What is new since the last time. Entries are written over when a call ends, so the newest ones are read again. */
+/** What is new since the last time, however much that is. An entry is written over when its call ends, so those under way are read again. */
 async function refresh(): Promise<void> {
-  const newest = await entries(complete ? 200 : MOST), from = newest.at(-1)?.n ?? 0
-  if (complete && JSON.stringify(newest) === JSON.stringify(all.slice(0, newest.length))) return
-  all = complete ? [...newest, ...all.filter((e) => e.n! < from)].slice(0, MOST) : newest
+  const from = complete ? Math.min((all[0]?.n ?? 0) + 1, ...all.filter(open).map((e) => e.n!)) : 0, before = started
+  const newest = await since(from)
+  await findStarted(newest)
+  if (complete && started === before && JSON.stringify(newest) === JSON.stringify(all.slice(0, newest.length))) return
+  all = [...newest, ...(complete ? all.filter((e) => e.n! < from) : [])].slice(0, MOST)
   complete = true
-  tasks = tasksOf(all)
+  tasks = tasksOf(all, started)
   options()
   draw()
 }

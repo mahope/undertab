@@ -1,8 +1,8 @@
 /** Agents and what they may do, sites, and what is seldom needed. */
 import type { Agent, Finals } from "./policy.js"
 import type { Sites, Status } from "./status.js"
-import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, mark, pageHead, press, say, theirs } from "./ui.js"
-import { siteIn } from "./windows.js"
+import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, say } from "./ui.js"
+import { siteIn, siteState } from "./windows.js"
 import { loadWords, words, type Language } from "./words.js"
 
 await loadWords()
@@ -20,9 +20,11 @@ const pick = (name: string, options: [value: string, text: string][], now: strin
 const lines = (text: string) => text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
 /** Asks once more, in place, before something that cannot be taken back. */
 function sure(question: string, yes: string, work: () => Promise<unknown>, from: HTMLElement): void {
+  const row = from.closest(".buttons")!
+  row.parentElement!.querySelector(":scope>.sure")?.remove()
   const box = h("div", { className: "sure", aria: { role: "group", label: question } }, h("p", {}, question), h("div", { className: "buttons" },
     button(w.cancel, async () => { box.remove(); from.focus() }), button(yes, async () => { await work(); box.remove() }, "stop")))
-  from.closest(".buttons")!.after(box)
+  row.after(box)
   box.querySelector("button")!.focus()
 }
 /** One of two or three, side by side. */
@@ -36,17 +38,19 @@ const secret = by("secret")
 let connecting: { id: string; from: number; heard: boolean } | undefined
 type Platform = keyof typeof w.platforms
 const PLATFORMS = Object.keys(w.platforms) as Platform[]
-/** The key is never in the command: what stands there can be read by every program on the computer. */
-const commands: Record<Platform, (id: string) => string> = { mac: (id) => `pbpaste | undertab key ${id} --replace`, windows: (id) => `Get-Clipboard | undertab key ${id} --replace`, linux: (id) => `undertab key ${id} --replace`, server: (id) => `undertab key ${id} --replace` }
 const { os } = await chrome.runtime.getPlatformInfo()
+/**
+ * The command first and the key after it, so that the key is what has been copied when the command asks. The key is
+ * never in the command: what stands there can be read by every program on the computer.
+ */
 function showSecret(id: string, text: string): void {
   const run = h("div", { className: "run" }), tells: Record<Platform, string> = { mac: w.runMac, windows: w.runWindows, linux: w.runLinux, server: w.runServer }
-  const choose = (p: Platform) => run.replaceChildren(h("p", {}, tells[p]), copyable(commands[p](id), w.copyCommand))
+  const choose = (p: Platform) => run.replaceChildren(h("p", {}, tells[p]), copyable(`undertab key ${id} --replace`, w.copyCommand))
   const now: Platform = os === "mac" ? "mac" : os === "win" ? "windows" : "linux"
   choose(now)
   secret.replaceChildren(h("h3", { tabIndex: -1 }, w.secret(id)), h("ol", { className: "steps-to-take" },
-    h("li", {}, h("strong", {}, w.stepKey), copyable(text, w.copyKey, "key"), h("p", { className: "quiet" }, w.secretText)),
     h("li", {}, h("strong", {}, w.stepRun), pills("platform", w.platform, PLATFORMS.map((p) => [p, w.platforms[p]]), now, (v) => choose(v as Platform)), run),
+    h("li", {}, h("strong", {}, w.stepKey), copyable(text, w.copyKey, "key"), h("p", { className: "quiet" }, w.secretText)),
     h("li", {}, h("strong", {}, w.stepTry), h("p", {}, w.tryText), copyable(`undertab --agent ${id} list`, w.copyCommand), h("p", { id: "heard", aria: { role: "status" } }))),
     h("div", { className: "buttons" }, button(w.secretDone, async () => { secret.replaceChildren(); secret.hidden = true; connecting = undefined; by("agent-id").focus() }, "main")))
   connecting = { id, from: Date.now(), heard: false }
@@ -140,13 +144,6 @@ async function showAgents(): Promise<void> {
 // ---- Sites
 
 const title = (g: Sites["groups"][number]) => words.groups[g.id] ?? g.title
-const group = (list: Sites, site: string) => list.groups.find((g) => g.sites.some((s) => site === s || site.endsWith(`.${s}`)))
-/** The nearest of the user's choices that covers it. */
-const own = (list: Sites, site: string): { closed: boolean; at: string } | undefined => {
-  const parts = site.split(".")
-  for (let i = 0; i < parts.length; i++) { const at = parts.slice(i).join("."); if (list.closed.includes(at)) return { closed: true, at }; if (list.opened.includes(at)) return { closed: false, at } }
-  return undefined
-}
 const state = (closed: boolean) => h("span", { className: closed ? "closed" : "is-open" }, closed ? w.groupClosed : w.groupOpen)
 let sites: Sites | undefined
 async function showSites(): Promise<void> {
@@ -157,8 +154,8 @@ async function showSites(): Promise<void> {
     change(g.closed ? w.openGroup : w.closeGroup, () => ask("setGroup", { id: g.id, closed: !g.closed }), `group-${g.id}`, `${g.closed ? w.openGroup : w.closeGroup}: ${title(g)}`))))
   const closed = list.groups.filter((g) => g.closed).length
   by("groups-now").textContent = w.groupsNow(closed, list.groups.length - closed)
-  const mine = [...list.closed.map((site) => ({ site, closed: true })), ...list.opened.map((site) => ({ site, closed: false }))].sort((a, b) => a.site.localeCompare(b.site))
-  by("mine").replaceChildren(...mine.map(({ site, closed }) => h("li", {}, h("strong", {}, site), state(closed), change(w.forget, () => ask("setSite", { site, closed: null }), `mine-${site}`, `${w.forget}: ${site}`))))
+  const mine = [...list.closed, ...list.opened].sort((a, b) => a.localeCompare(b))
+  by("mine").replaceChildren(...mine.map((site) => h("li", {}, h("strong", {}, site), state(siteState(list, site).closed), change(w.forget, () => ask("setSite", { site, closed: null }), `mine-${site}`, `${w.forget}: ${site}`))))
   by("mine-part").hidden = mine.length === 0
   look()
   if (had) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(had)}"]`)?.focus()
@@ -168,9 +165,11 @@ function look(): void {
   const typed = by<HTMLInputElement>("find-site").value.trim(), site = siteIn(typed), found = by("found")
   if (!typed || !sites) return found.replaceChildren()
   if (!site) return found.replaceChildren(h("p", {}, w.findBad))
-  const chosen = own(sites, site), inGroup = group(sites, site), closed = chosen ? chosen.closed : !!inGroup?.closed
-  found.replaceChildren(h("p", {}, h("strong", { className: closed ? "closed" : "is-open" }, ...fill(closed ? w.isClosed : w.isOpen, { site: theirs(site, 80) })), " ", chosen ? (chosen.at === site ? w.from.user : w.from.under(chosen.at)) : inGroup ? w.from.group(title(inGroup)) : w.from.none),
-    button(closed ? w.open : w.close, async () => { if (!(await ask("setSite", { site, closed: !closed }))) fault(w.findBad); await showSites() }, "", "found"))
+  const { closed, at, by: who } = siteState(sites, site), inGroup = sites.groups.find((g) => g.sites.includes(at))
+  // What closes it may be a site above it. Then that is what has to be opened.
+  const which = closed ? at : site
+  found.replaceChildren(h("p", {}, h("strong", { className: closed ? "closed" : "is-open" }, ...fill(closed ? w.isClosed : w.isOpen, { site: host(site) })), " ", who === "user" ? (at === site ? w.from.user : w.from.under(at)) : inGroup ? w.from.group(title(inGroup)) : w.from.none),
+    button(!closed ? w.close : at === site ? w.open : w.openAt(at), async () => { if (!(await ask("setSite", { site: which, closed: !closed }))) fault(w.findBad); await showSites() }, "", "found"))
 }
 const openGroups = new Set<string>()
 

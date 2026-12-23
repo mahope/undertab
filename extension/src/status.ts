@@ -29,6 +29,8 @@ export interface Asked {
 }
 export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string }
 export interface Status {
+  /** When the worker started. A call without an end from before that was cut off; one from after it is still under way. */
+  started: number
   stopped: boolean
   /** Whether the program that agents connect to is there, and if not, why. */
   connected: boolean
@@ -41,6 +43,7 @@ export interface Status {
   handovers: Handover[]
 }
 export interface Group { id: string; title: string; sites: string[]; /** Closed now. */ closed: boolean; /** Not blocked from the start. */ open: boolean }
+/** `closed` in a group is the choice for all of it. For one site, see `siteState` in `windows.ts`. */
 export interface Sites { groups: Group[]; opened: string[]; closed: string[] }
 
 /** Every message a window can send, and what it gets back. */

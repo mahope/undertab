@@ -3,7 +3,7 @@
  * here opens a window or brings one to the front. Only the user's own click does that.
  */
 import { atWork } from "./doing.js"
-import { plain } from "./plain.js"
+import { plain, siteText } from "./plain.js"
 import type { Status } from "./status.js"
 import { words } from "./words.js"
 
@@ -50,8 +50,8 @@ export class Notices {
       this.shown.add(id)
       void chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, requireInteraction: true, ...more }).catch(() => {})
     }
-    for (const q of questions) tell(`ask:${q.ask}`, words.notice.ask(q.agent, plain(q.site, 60).text), words.notice.askBody(q.action, plain(q.text || q.name, 80).text))
-    for (const h of handovers) tell(`user:${h.tab}:${h.since}`, words.notice.user(h.agent, plain(h.site, 60).text), words.notice.userBody(h.agent, plain(h.message, 240).text), { buttons: [{ title: words.handover.continue }, { title: words.handover.keep }] })
+    for (const q of questions) tell(`ask:${q.ask}`, words.notice.ask(q.agent, siteText(q.site)), words.notice.askBody(q.action, plain(q.text || q.name, 80).text))
+    for (const h of handovers) tell(`user:${h.tab}:${h.since}`, words.notice.user(h.agent, siteText(h.site)), words.notice.userBody(h.agent, plain(h.message, 240).text), { buttons: [{ title: words.handover.continue }, { title: words.handover.keep }] })
     for (const id of this.shown) if (!wanted.has(id)) { this.shown.delete(id); void chrome.notifications.clear(id) }
   }
 }

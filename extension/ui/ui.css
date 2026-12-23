@@ -121,8 +121,10 @@ code, kbd { font-family: ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono
 .copyable button { flex: none; }
 
 /* A tab that has come up over the edge */
-.sheet { position: relative; background: var(--sheet); border-top: 4px solid var(--wait); border-radius: 0 10px 0 0; padding: 14px 16px 16px; display: grid; gap: 10px; margin-top: 44px; }
-.ear { position: absolute; bottom: 100%; left: 0; max-width: 90%; height: 36px; background: var(--wait); color: var(--on-wait); border-radius: 10px 10px 0 0; padding: 6px 16px 0; margin-bottom: 4px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet { padding-top: 4px; }
+/* As high as the name of the site needs. Its end says whose it is, so it is never cut. */
+.ear { width: fit-content; max-width: 90%; background: var(--wait); color: var(--on-wait); border-radius: 10px 10px 0 0; padding: 6px 16px; font-weight: 650; }
+.card { background: var(--sheet); border-top: 4px solid var(--wait); border-radius: 0 10px 0 0; padding: 14px 16px 16px; display: grid; gap: 10px; }
 .ear .theirs bdi { background: none; padding: 0; }
 .ear .note { color: inherit; }
 .sheet h2 { font-size: 16px; font-weight: 400; line-height: 1.5; }

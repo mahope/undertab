@@ -65,6 +65,11 @@ const M = [
   ["yes can be pressed at once", "ask", [], "panel.js", /const ARM_MS = 1000/, "const ARM_MS = 0", "!document.querySelector('.asks .yes').disabled"],
   ["yes chosen beforehand", "ask", [], "panel.js", /querySelector\("\.no"\)\.focus\(\)/, 'querySelector(".yes").focus()'],
   ["Continue can be pressed at once", "handoff", [], "panel.js", /guarded\.set\(b, \{ at: NaN, ready \}\);/, "b.disabled = false;"],
+  ["a second press on stop lifts it", "moments", [], "panel.js", /s\.stopped && guard\(([^\n]*"stop"\)), /, (_, button) => `s.stopped && ((b) => b)(${button}, `],
+  ["the end of a site's name cut", "moments", [], "ui.css", /\.ear \{ /, ".ear { white-space: nowrap; overflow: hidden; "],
+  ["a call under way taken for one that was cut off", "moments", [], "tasks.js", /&& !underWay\(e, started\)/, ""],
+  ["a call that was under way not read again", "moments", [], "history.js", /, \.\.\.all\.filter\(open\)\.map\(\(e\) => e\.n\)/, "", "the end of the handover in the history"],
+  ["only the newest of what is new read", "moments", [], "history.js", /await since\(from\)/, "(await since(from)).slice(0, 200)"],
   ["windows listen to anybody with our id", "ask", [], "windows.js", / && !!sender\.url\?\.startsWith\(chrome\.runtime\.getURL\(""\)\)/, ""],
   ["not looked at again after a yes", "ask", [], "acts.js", /seen = await look\(\)\.catch\([^\n]*/, ""],
   ["a yes that is void acts anyway", "ask", [], "acts.js", /if \("Deny" in decision\)\n\s*throw decision/, 'if ("Deny" in decision && !asked)\n throw decision'],
@@ -97,6 +102,8 @@ const M = [
   ["a new key leaves the old one", "windows", [], "windows.js", /await saveAgent\(\{ rights: known\.rights, key \}\);/, "", "the agent's key"],
   ["calls with the old key go on after a new one", "windows", [], "windows.js", /own\.renewed\(id\);/, ""],
   ["a closed group stays open", "windows", [], "rules.js", /!this\.change\(\{ SetBlocked: \{ sites: blockedSites\(this\.list, choices\) \} \}\)/, "false"],
+  ["the key before the command", "windows", [], "settings-page.js", /(h\("li", \{\}, h\("strong", \{\}, w\.stepRun\)[^]*?), (h\("li", \{\}, h\("strong", \{\}, w\.stepKey\)[^]*?), (?=h\("li", \{\}, h\("strong", \{\}, w\.stepTry\))/, (_, run, key) => `${key}, ${run}, `],
+  ["a site under a closed one told to be open", "windows", [], "windows.js", /shut\.has\(at\)/, "at === site && shut.has(at)"],
   ["final actions not marked", "alone", [], "acts.js", /note\.decision = how;/, ""],
   ["text of the browser's own size", "screens", ["panel"], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
   ["what others wrote looks like ours", "screens", ["panel"], "ui.css", /background: var\(--theirs\);/, ""],
@@ -112,7 +119,7 @@ for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)
-  const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, () => to)
+  const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, typeof to === "function" ? to : () => to)
   let verdict = "NOT APPLIED, the code looks different now", wrong = []
   if (now !== was) {
     fs.writeFileSync(target, now)

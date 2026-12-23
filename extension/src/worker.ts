@@ -17,6 +17,7 @@ import { appears, detachAll, inPage, loaded, locate, named, survey, type Where }
 import { hearWindows } from "./windows.js"
 import { loadWords } from "./words.js"
 
+const started = Date.now()
 export const rules = Rules.load()
 export const policy = rules.then(({ core }) => core)
 
@@ -41,7 +42,8 @@ const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
   const { site = "", label = "", decision, reason = "", ask = 0 } = work.note, { ok, code, sent = false, ms = 0 } = more
   const over = ok !== undefined, result = ok ? "ok" : over ? code! : "unknown"
   return entry({
-    agent: work.agent, action: work.action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
+    // When it began, whether this is written then or at the end.
+    time: Date.now() - ms, agent: work.agent, action: work.action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
     decision: decision ?? (over && !ok && !sent ? "refused" : "allowed"), reason: reason || (over && !ok ? code! : ""),
     length: sizes[work.action] ? String(work.fields[sizes[work.action]!]).length : 0,
   })
@@ -261,7 +263,7 @@ function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, 
 async function status(): Promise<Status> {
   const r = await rules, { stopped, agents, tabs } = r.core.state, { newAgents } = await readSettings()
   return {
-    stopped, connected: connection.on, problem: connection.problem, newAgents,
+    started, stopped, connected: connection.on, problem: connection.problem, newAgents,
     agents: agents.map((a) => {
       const own = tabs.filter((t) => t.agent === a.id), doing = doings.of(a.id)
       return { ...a, tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }

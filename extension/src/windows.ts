@@ -3,10 +3,10 @@
  * beside web pages have the extension's id too, but not its address.
  */
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
-import type { Agent } from "./policy.js"
+import { blockedSites, type Agent } from "./policy.js"
 import type { Rules } from "./rules.js"
 import { readSettings, saveSettings } from "./settings.js"
-import type { Message, Messages } from "./status.js"
+import type { Message, Messages, Sites } from "./status.js"
 
 export const fromOurPage = (sender: { id?: string; url?: string }): boolean => sender.id === chrome.runtime.id && !!sender.url?.startsWith(chrome.runtime.getURL(""))
 
@@ -16,6 +16,19 @@ export function siteIn(text: string): string {
   if (!typed || /\s/.test(typed) || !URL.canParse(address)) return ""
   const { protocol, hostname } = new URL(address)
   return /^https?:$/.test(protocol) ? hostname.replace(/\.$/, "") : ""
+}
+
+/**
+ * Whether the core lets agents in at a site, and what decides it: the closed site that covers it, or the user's own
+ * opening. A closed site closes everything under it, whatever has been opened there.
+ */
+export function siteState({ groups, opened, closed }: Sites, site: string): { closed: boolean; at: string; by: "user" | "group" | "none" } {
+  const shut = new Set(blockedSites({ groups: groups.filter((g) => g.closed).map(({ id, title, sites }) => ({ id, title, sites })) }, { opened, closed, openedGroups: [], closedGroups: [] }))
+  const parts = site.split("."), over = parts.map((_, i) => parts.slice(i).join("."))
+  const why = over.find((at) => shut.has(at))
+  if (why !== undefined) return { closed: true, at: why, by: closed.includes(why) ? "user" : "group" }
+  const mine = over.find((at) => opened.includes(at)), listed = over.find((at) => groups.some((g) => g.sites.includes(at)))
+  return { closed: false, at: mine ?? listed ?? "", by: mine !== undefined ? "user" : listed !== undefined ? "group" : "none" }
 }
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]

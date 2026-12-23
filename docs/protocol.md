@@ -306,7 +306,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: whether agents are stopped, the agents and their rights, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents and their rights, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
@@ -327,4 +327,4 @@ The user's changes to the shipped list are kept as lists of their own, opened an
 
 ## Records
 
-One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): time, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` was begun and never finished, because the browser or the extension stopped. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` are kept as lengths. Codes from `script`, page contents, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` are kept as lengths. Codes from `script`, page contents, secrets and signatures are not kept.

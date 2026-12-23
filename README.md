@@ -33,7 +33,7 @@ The windows are in English and Danish and follow the browser's language until yo
 
 All of the windows, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in `extension/src/words-en.ts` and `words-da.ts`, and a test requires that both have all of them. The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), cut down to Latin letters, under the [SIL Open Font License](extension/ui/schibsted-grotesk-OFL.txt). The icons are drawn in `extension/icons/`, and `make.mjs` there turns them into pictures.
 
-An agent begins like this: add it under Settings, copy its key, and run `undertab key NAME` where the agent runs.
+An agent begins like this: add it under Settings, run `undertab key NAME` where the agent runs, and paste its key when it asks.
 
 ## Layout
 
@@ -107,7 +107,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens speed`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows moments screens speed`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
 

@@ -1,5 +1,9 @@
 // The user's choices, made in the real windows of the extension as it ships: the first page, agents and their keys,
 // rights, sites, real clicks and the history. node windows.mjs <vivaldi|chrome>
+import { spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { load, report, said, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 
@@ -41,7 +45,17 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const { tab } = await a.must({ do: "open", url: url("shop.test", "/shop?quiet") })
   same("the key on the screen lets the agent in, and it can buy on its own", said(await a.ask({ do: "click", tab, selector: "#buy" })), "ok")
   await page.until("document.querySelector('#heard').innerText.includes('helper is connected')")
-  same("the window says when the agent has come, and no command has the key in it", await page.run("return [...document.querySelectorAll('[name=platform]')].map(p=>{p.click();return [p.value,document.querySelector('.run code').textContent]})"), [["mac", "pbpaste | undertab key helper --replace"], ["windows", "Get-Clipboard | undertab key helper --replace"], ["linux", "undertab key helper --replace"], ["server", "undertab key helper --replace"]])
+  same("the window says when the agent has come, and no command has the key in it", await page.run("return [...document.querySelectorAll('[name=platform]')].map(p=>{p.click();return [p.value,document.querySelector('.run code').textContent]})"), ["mac", "windows", "linux", "server"].map((p) => [p, "undertab key helper --replace"]))
+  // As a user does it, on every platform: each button from the top, the command run once it is copied, and what was copied last pasted into it.
+  const saved = []
+  for (const platform of ["mac", "windows", "linux", "server"]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "key-"))
+    const copied = await page.run(`document.querySelector('[name=platform][value=${platform}]').click();const all=[];navigator.clipboard.writeText=async(t)=>{all.push(t)};for(const b of document.querySelectorAll('.steps-to-take>li:nth-child(-n+2) .copyable button')){b.click();await new Promise(r=>setTimeout(r,50))}return all`)
+    const command = copied.find((t) => t.includes("undertab")), r = spawnSync("sh", ["-c", command], { input: copied.at(-1), encoding: "utf8", env: { HOME: home, XDG_CONFIG_HOME: home, PATH: `${path.resolve(import.meta.dirname, "../../build")}:/usr/bin:/bin` } })
+    saved.push([copied.length, r.status, fs.existsSync(`${home}/undertab/helper.key`) && fs.readFileSync(`${home}/undertab/helper.key`, "utf8").trim() === secret])
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+  same("the buttons pressed from the top leave the key where the command wants it", saved, Array(4).fill([2, 0, true]))
   await page.press((await page.run("return [...document.querySelectorAll('#secret button')].at(-1).textContent")), "#secret")
   await page.send("Page.reload"); await page.until("document.querySelectorAll('#agent-list li').length===2")
   same("the key is shown once", await page.run("return [document.body.innerHTML.includes(" + JSON.stringify(secret) + "),document.querySelector('#secret').hidden]"), [false, true])
@@ -75,7 +89,16 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   same("it is told at once whether a site is open, and why", [await look("webmail.example"), await look("https://mail.google.com/mail/u/0"), await look("shop.test")].map((t) => t.split("\n")[0]), ["webmail.example is open to agents. It is on no list.", "mail.google.com is closed to all agents. It is in the group “Webmail”.", "shop.test is open to agents. It is on no list."])
   await flip(); await until(async () => (await us.tell("sites")).closed.length, "the site to close")
   same("the user closes a site: the tab that is there cannot be used either", [(await us.tell("sites")).closed, said(await a.ask({ do: "read", tab })), said(await a.ask({ do: "open", url: url("sub.shop.test", "/shop") }))], [["shop.test"], "blocked_site", "blocked_site"])
-  await page.until("document.querySelector('#mine button')")
+  // What lies under a closed site is closed too, and it is the site above that has to be opened.
+  const under = await look("sub.shop.test"), press = await page.run("return document.querySelector('#found button').textContent")
+  same("a site under a closed one is told to be closed, and what closes it", [under.split("\n")[0], press], ["sub.shop.test is closed to all agents. You decided this for shop.test.", "Open shop.test"])
+  await us.tell("setSite", { site: "sub.shop.test", closed: false }); await page.send("Page.reload"); await page.until("document.querySelectorAll('#mine li').length===2")
+  same("also when it has been opened itself", [(await look("sub.shop.test")).split("\n")[0], await page.run("return [...document.querySelectorAll('#mine .closed')].length"), said(await a.ask({ do: "open", url: url("sub.shop.test", "/shop") }))], ["sub.shop.test is closed to all agents. You decided this for shop.test.", 2, "blocked_site"])
+  await flip(); await until(async () => !(await us.tell("sites")).closed.length, "the site above to open")
+  await page.until("document.querySelector('#found').innerText.includes('is open')")
+  same("one press opens it, and the window says what the core does", said(await a.ask({ do: "open", url: url("sub.shop.test", "/shop?quiet") })), "ok")
+  await us.tell("setSite", { site: "sub.shop.test", closed: null }); await us.tell("setSite", { site: "shop.test", closed: true })
+  await page.send("Page.reload"); await page.until("document.querySelectorAll('#mine li').length===1")
   await page.run("document.querySelector('#mine button').click()"); await until(async () => !(await us.tell("sites")).closed.length, "the choice to go")
   same("and takes it back", said(await a.ask({ do: "read", tab })), "ok")
   same("the browser's own pages are not a choice", [/not a site/i.test(await look("chrome://settings")), await us.tell("setSite", { site: lab.origin, closed: false }), said(await a.ask({ do: "open", url: "chrome://settings" })), said(await a.ask({ do: "open", url: `${lab.origin}settings.html` }))], [true, false, "not_web", "not_web"])
@@ -108,7 +131,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await us.tell("setLanguage", { language: "auto" }); await page.until("document.documentElement.lang==='en'&&document.querySelectorAll('#agent-list li').length===2")
 
   // A new key, and the end of an agent.
-  const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;f.querySelectorAll('.apart>button')[${which}].click();f.querySelector('.sure button.stop').click()`) }
+  const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;for(const i of [1-${which},${which},${which}])f.querySelectorAll('.apart>button')[i].click();if(f.querySelectorAll('.sure').length!==1)throw new Error('asked more than once');f.querySelector('.sure button.stop').click()`) }
   await us.tell("setFinals", { id: "helper", finals: "AskFirst" })
   site.hits.clear()
   const waits = a.ask({ do: "wait", tab, for: { text: "never" } }), asks = a.ask({ do: "click", tab, selector: "#delete" })

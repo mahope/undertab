@@ -20,16 +20,21 @@ export interface Task {
   counts: Record<string, number>
 }
 
+/** Without an end, but its worker still runs. `started` is when that began: what is older was cut off. */
+export const underWay = (e: Entry, started: number): boolean => e.result === "unknown" && e.time >= started
+/** It was carried out. In a handover the user has the tab from when it begins. */
+export const done = (e: Entry, started: number): boolean => e.result === "ok" || e.sent || (e.action === "handoff" && underWay(e, started))
+
 const NOT_REFUSED = new Set(["ok", "unknown", "denied", "ask_expired", "stopped", "timeout", "cancelled", "not_found", "not_supported", "page_gone", "frame_gone", "with_user", "failed", "approval_void"])
-export function kindOf(e: Entry): Kind | "" {
+export function kindOf(e: Entry, started: number): Kind | "" {
   if (e.by === "user") return ""
-  if (e.result === "unknown") return "unknown"
+  if (e.result === "unknown" && !underWay(e, started)) return "unknown"
   if (e.decision === "final" || e.decision === "asked") return "final"
   return e.decision === "refused" && !NOT_REFUSED.has(e.result) ? "refused" : ""
 }
 
 /** From entries with the newest first. The newest task comes first too. */
-export function tasksOf(entries: Entry[]): Task[] {
+export function tasksOf(entries: Entry[], started: number): Task[] {
   const all: Task[] = [], open = new Map<string, Task>(), begin = (e: Entry): Task => {
     const task: Task = { key: `${e.agent}-${e.n}`, agent: e.agent, from: e.time, to: e.time, entries: [], sites: [], marks: [], counts: {} }
     all.push(task)
@@ -42,13 +47,11 @@ export function tasksOf(entries: Entry[]): Task[] {
     task.entries.push(e)
     if (end > task.to) task.to = end
     if (e.site && !task.sites.includes(e.site)) task.sites.push(e.site)
-    const kind = kindOf(e)
+    const kind = kindOf(e, started)
     if (kind) task.marks.push({ kind, entry: e, answer: "" })
-    if (e.by === "user") {
-      // The answer stands with what was asked about. The click is noted before or after it, so both are looked for below.
-      continue
-    }
-    const what = kind === "refused" ? "refused" : e.result === "ok" || e.sent ? e.action : ""
+    // The user's answer stands with what was asked about. It is noted before or after that, so both are looked for below.
+    if (e.by === "user") continue
+    const what = kind === "refused" ? "refused" : done(e, started) ? e.action : ""
     if (what) task.counts[what] = (task.counts[what] ?? 0) + 1
   }
   for (const task of all) for (const mark of task.marks) if (mark.entry.ask) {

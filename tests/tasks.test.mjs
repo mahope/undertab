@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import test, { mock } from "node:test"
 import { atWork, Doings, LATELY_MS, PAUSE_MS } from "../extension/dist/doing.js"
-import { fits, summary, tasksOf } from "../extension/dist/tasks.js"
+import { fits, summary, tasksOf, underWay } from "../extension/dist/tasks.js"
 
 const MINUTE = 60_000
 /** Entries as the history keeps them. They are written the oldest first here, and read the newest first. */
@@ -25,6 +25,15 @@ test("final actions, what was refused and what is unknown are marked, and routin
   assert.deepEqual(marks({ decision: "refused", result: "blocked_site", sent: false }), ["refused"])
   assert.deepEqual(marks({ decision: "final", result: "unknown", sent: false }), ["unknown"], "what may have happened says more than what it was")
   assert.deepEqual(marks({ decision: "refused", result: "not_found", sent: false }), [], "a button that was not there is not a refusal")
+})
+
+test("a call without an end is under way if it began after the worker did, and was cut off if not", () => {
+  const rows = history([1, "a", "click", "x.test", { result: "unknown", sent: false, decision: "final" }], [3, "a", "click", "x.test", { result: "unknown", sent: false, decision: "final" }], [4, "a", "handoff", "x.test", { result: "unknown", sent: false }], [5, "a", "read", "x.test"])
+  const [task] = tasksOf(rows, 2 * MINUTE)
+  assert.deepEqual(task.marks.map((m) => [m.kind, m.entry.time / MINUTE]), [["unknown", 1], ["final", 3]])
+  assert.deepEqual(summary(task), [["read", 1], ["handoff", 1]], "the user has the tab already, and the click is not done")
+  assert.deepEqual(tasksOf(rows, 6 * MINUTE)[0].marks.map((m) => m.kind), ["unknown", "unknown", "unknown"])
+  assert.deepEqual([underWay(rows[0], 0), underWay(rows[1], 4 * MINUTE), underWay(rows[1], 4 * MINUTE + 1)], [false, true, false])
 })
 
 test("the user's answer stands with what was asked, whichever was written first", () => {

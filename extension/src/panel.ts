@@ -1,10 +1,10 @@
 /** The small window under the icon: what waits for the user, what every agent does now, and stop. */
 import { atWork } from "./doing.js"
 import type { Asked, Handover, Status } from "./status.js"
-import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, mark, page, press, quoted, renew, span, theirs, visit } from "./ui.js"
+import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, page, press, quoted, renew, span, theirs, visit } from "./ui.js"
 import { loadWords, words } from "./words.js"
 
-/** Before this a yes or Continue is not taken: the user may have been typing, or pressing something else at that spot. */
+/** Before this a yes, Continue or letting agents go on is not taken: the user may have been typing, or pressing something else at that spot. */
 const ARM_MS = 1000
 
 const shortcuts = chrome.commands.getAll().catch(() => [])
@@ -27,7 +27,8 @@ function guard(b: HTMLButtonElement, ready: (yes: boolean) => void = () => {}): 
 function arm(): void {
   for (const [b, it] of guarded) {
     if (!b.isConnected) { clearTimeout(it.timer); guarded.delete(b); continue }
-    const at = b.getBoundingClientRect().top + scrollY
+    // What stands at the top stays there when the rest is scrolled.
+    const at = b.getBoundingClientRect().top + (top.contains(b) ? 0 : scrollY)
     if (Math.abs(at - it.at) < 4) continue
     it.at = at
     // Whoever has gone to it with the keyboard cannot miss it.
@@ -66,22 +67,22 @@ function question(q: Asked): NonNullable<typeof open> {
     if (!taken) fault(w.gone)
   }
   const el = rise(h("section", { className: "sheet asks", aria: { labelledby: title } },
-    h("p", { className: "ear" }, theirs(q.site, 60)),
+    h("p", { className: "ear" }, host(q.site)), h("div", { className: "card" },
     h("h2", { id: title }, w.title(q.agent, q.action)),
     h("p", { className: "subject" }, what),
     h("p", {}, w.reasons[q.why] ?? q.why),
     // What the site would not lead one to expect is never folded away.
-    to && to !== q.site && h("p", { className: "warn" }, ...fill(sends ? w.elsewhere.form : w.elsewhere.link, { site: theirs(to, 80) })),
+    to && to !== q.site && h("p", { className: "warn" }, ...fill(sends ? w.elsewhere.form : w.elsewhere.link, { site: host(to) })),
     (q.context || q.frame || q.files || (q.name && q.text)) && h("dl", {},
       q.context && row(w.context, theirs(q.context, 240)),
-      q.frame && row(w.frame, theirs(q.frame, 80)),
+      q.frame && row(w.frame, host(q.frame)),
       q.files && row(w.files, theirs(q.files, 400)),
       q.name && q.text && row(w.also, theirs(q.name, 200))),
     h("div", { className: "buttons pair" }, no, yes),
     h("div", { className: "foot" },
       button(w.tab, () => ask("visit", { tab: q.tab }), "link"),
       q.leads && h("details", {}, h("summary", {}, w.details), h("dl", {}, row(sends ? w.leads.form : w.leads.link, theirs(q.leads, 200)))),
-      armed, left), behind))
+      armed, left), behind)))
   return { ask: q.ask, el, behind, left }
 }
 
@@ -95,11 +96,11 @@ function handover(it: Handover, here: boolean): HTMLElement {
   const on = guard(h("button", { type: "button", className: here ? "main wide" : "", data: { key: `${title}-continue` }, on: { click: done("continue") } }, w.continue))
   const keep = guard(h("button", { type: "button", data: { key: `${title}-keep` }, on: { click: done("keep") } }, w.keep))
   const el = h("section", { className: "sheet", data: { since: String(it.since) }, aria: { labelledby: title } },
-    h("p", { className: "ear" }, it.site ? theirs(it.site, 60) : words.name),
+    h("p", { className: "ear" }, it.site ? host(it.site) : words.name), h("div", { className: "card" },
     h("h2", { id: title }, w.title(it.agent)),
     h("figure", {}, h("figcaption", {}, w.says(it.agent)), h("blockquote", {}, quoted(it.message, 500))),
     h("div", { className: "buttons pair" }, ...(here ? [on, keep] : [go, on, keep])),
-    h("p", { className: "quiet" }, here ? w.here : w.text))
+    h("p", { className: "quiet" }, here ? w.here : w.text)))
   // Only when it is new. When the user has gone to the tab it is the same one in another form.
   if (![...cards.keys()].some((k) => k.startsWith(`${it.tab}:${it.since}:`))) rise(el)
   cards.set(key, el)
@@ -111,7 +112,7 @@ const notice = (title: string, text: string, ...more: (HTMLElement | false)[]) =
 
 /** One line for each agent: what it does, in plain words, and for how long. Pressing it shows the tab. */
 function agentRow(s: Status, a: Status["agents"][number], now: number): HTMLElement {
-  const w = words.state, { doing } = a, site = doing?.site ? theirs(doing.site, 60) : ""
+  const w = words.state, { doing } = a, site = doing?.site ? host(doing.site) : ""
   const asks = s.questions.some((q) => q.agent === a.id), yours = s.handovers.some((x) => x.agent === a.id), works = atWork({ ...s, agents: [a] }, now).length > 0
   // The end of the last call that did not go well says more than what was tried.
   const refused = works && doing && !doing.running && site && ["blocked_site", "outside_sites", "read_only", "agent_expired"].includes(doing.result)
@@ -135,9 +136,14 @@ async function show(): Promise<void> {
   const { questions, handovers } = s, working = atWork(s, now), n = questions.length + handovers.length
   const state = s.stopped ? words.stop.stopped : n ? w.waits(n) : !s.agents.length ? words.name : working.length ? w.working(working.length) : w.quiet
   const key = (await shortcuts).find((c) => c.name === "stop")?.shortcut ?? ""
-  if (latest !== (latest = JSON.stringify([s.stopped, state])))
+  if (latest !== (latest = JSON.stringify([s.stopped, state]))) {
+    const had = top.contains(document.activeElement)
+    // It comes where stop was. The second press of two may not undo the first.
+    const resume = s.stopped && guard(button(words.stop.resume, async () => { await ask("resume"); await show() }, "", "stop"),
+      (ready) => { if (ready && had && document.activeElement === document.body) top.querySelector("button")!.focus() })
     renew(top, h("div", { className: "state", aria: { role: "status" } }, h("strong", {}, state)),
-      s.stopped ? button(words.stop.resume, async () => { await ask("resume"); await show() }, "", "stop") : button(words.stop.button, async () => { await ask("stop"); await show() }, "stop", "stop"))
+      resume || button(words.stop.button, async () => { await ask("stop"); await show() }, "stop", "stop"))
+  }
   top.querySelector("button")!.title = s.stopped ? "" : words.stop.hint(key)
 
   const first = questions.find((q) => q.ask === open?.ask) ?? questions[0]
