@@ -1,6 +1,146 @@
 namespace policy
-test "t" {
- let _ = dbg(parse_address("https://WWW.Bank.example.:8443/x"))
- let _ = dbg(parse_address("http://[::ffff:127.0.0.1]/"))
- let _ = dbg(parse_address("chrome://settings"))
+
+const BANKS: [str; 4] = ["bank.example", "xn--bnk-ula.example", "192.0.2.7", "[2001:db8::7]"]
+
+priv fn site_of(text: str) -> Option<Address> {
+    match parse_address(text) { .Web(address) => .Some(address), _ => .None }
+}
+
+/// The address, or one that nothing covers.
+priv fn the(a: Option<Address>) -> Address { a.clone() ?? Address { host: .V4(0), port: 0 } }
+
+priv fn blocked(text: str) -> bool {
+    listed([b.clone() for b in BANKS], site_of(text) ?? return false, true)
+}
+
+test "every spelling of a blocked site is that site" {
+    for text in [
+        "https://bank.example/", "http://bank.example", "HTTPS://BANK.EXAMPLE/x?y#z", "https://bank.example./", "https://a.b.bank.example:8443/"
+        "https://bank.example?@shop.example", "https://bank.example#/shop.example", "https://xn--bnk-ula.example/", "https://www.XN--BNK-ULA.example/"
+        "http://192.0.2.7/", "http://192.0.2.7.:80/", "http://[2001:db8::7]/", "http://[2001:0DB8:0:0:0:0:0:7]:81/", "http://[::ffff:192.0.2.7]/", "http://[::ffff:c000:207]/"
+    ] { expect(blocked(text), text) }
+}
+
+test "names that only look like a blocked site are other sites" {
+    for text in [
+        "https://mybank.example/", "https://bank.example.test/", "https://example/", "https://shop.example/bank.example", "https://shop.example/?u=https://bank.example/"
+        "http://192.0.2.70/", "http://[2001:db8::70]/", "https://192.0.2.7.example/"
+    ] { expect((site_of(text) is .Some(_)) && !blocked(text), text) }
+}
+
+test "only web pages are web pages" {
+    for text in [
+        "chrome://settings/", "vivaldi://settings", "edge://flags", "about:blank", "about:srcdoc", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html"
+        "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "view-source:https://shop.example/", "devtools://devtools", "blob:https://shop.example/1"
+        "filesystem:https://shop.example/x", "ftp://shop.example/", "ws://shop.example/", "CHROME://settings", "httpsx://shop.example/", "mailto:a@shop.example"
+    ] { expect(parse_address(text) is .NotWeb, text) }
+}
+
+test "addresses a browser would read differently are refused" {
+    for text in [
+        "", ":", "null", "//bank.example/", "bank.example", "https:", "https:/bank.example/", "https:bank.example", "https:///bank.example/", "https:\\\\bank.example"
+        "https://user@bank.example/", "https://user:pw@shop.example/", "https://@shop.example/", "https://shop.example\\@bank.example/", "https://shop.example\\.bank.example/"
+        "https://b%61nk.example/", "https://bänk.example/", "https://bank。example/", "https://bank.example../", "https://.bank.example/", "https://a..bank.example/", "https://./"
+        "https:// bank.example/", "https://bank.exa\tmple/", "\u{1}https://bank.example/", " https://bank.example/", "https://bank.example/ x"
+        "https://bank.example:/", "https://bank.example:0/", "https://bank.example:65536/", "https://bank.example:0443/", "https://bank.example:x/", "https://bank.example:443:443/"
+        "http://3221225991/", "http://0xc0000207/", "http://0300.0.2.7/", "http://192.0.519/", "http://192.0.2.256/", "http://1.2.3.4.5/", "http://192.0.2.0x7/", "http://a.1/"
+        "http://[2001:db8::7/", "http://[]/", "http://[::1]x/", "http://[fe80::1%25eth0]/", "http://[1::2::3]/", "http://[1:2:3:4:5:6:7]/", "http://[1:2:3:4:5:6:7:8:9]/", "http://[1:2:3:4:5:6:7::8]/"
+        "http://[12345::1]/", "http://[1:]/", "http://[:1::]/", "http://[::1.2.3]/"
+    ] { expect(parse_address(text) is .Malformed, text) }
+}
+
+test "an entry with a port covers that port only" {
+    let entry = parse_site("dev.example:8080") ?? return
+    assert covers(entry, the(site_of("http://dev.example:8080/"))) && covers(entry, the(site_of("https://www.dev.example:8080/")))
+    assert !covers(entry, the(site_of("http://dev.example/")))
+    let secure = parse_site("dev.example:443") ?? return
+    assert covers(secure, the(site_of("https://dev.example/"))) && !covers(secure, the(site_of("http://dev.example/")))
+}
+
+test "a damaged list blocks, and a damaged list of allowed sites allows nothing" {
+    let shop = the(site_of("https://shop.example/"))
+    assert listed(["not a site"], shop, true) && !listed(["not a site"], shop, false)
+}
+
+priv fn some(mut t: std.Tape, from: str, most: u64) -> str {
+    let out = ""
+    for _ in 0..t.pick(most + 1) { let i = t.pick(from.len()); out.push_byte(from.byte(i)) }
+    out
+}
+
+priv fn any_case(mut t: std.Tape, text: str) -> str {
+    let out = ""
+    for i in 0..text.len() { out.push_byte(if t.pick(2) == 0 { text.byte(i) } else { std.text.ascii_upper(text.byte(i)) }) }
+    out
+}
+
+priv fn label(mut t: std.Tape) -> str { "a${some(mut t, "abcxyz019-_", 8)}" }
+
+priv fn rest(mut t: std.Tape) -> str {
+    match t.pick(4) { 0 => "", 1 => "/${some(mut t, "ab/@:.?#\\%", 12)}", 2 => "?${some(mut t, "ab/@:.?#\\%", 12)}", _ => "#${some(mut t, "ab/@:.?#\\%", 12)}" }
+}
+
+priv fn port(mut t: std.Tape) -> str { if t.pick(2) == 0 { "" } else { ":${t.pick(65535) + 1}" } }
+
+test "property: no spelling hides a blocked name" {
+    verify.property(seed: 1, trials: 3000) { mut t =>
+        let host = BANKS[t.pick(2)].clone()
+        for _ in 0..t.pick(4) { host = "${label(mut t)}.$host" }
+        let dot = if t.pick(2) == 0 { "" } else { "." }
+        let scheme = any_case(mut t, if t.pick(2) == 0 { "http" } else { "https" })
+        blocked("$scheme://${any_case(mut t, host)}$dot${port(mut t)}${rest(mut t)}")
+    }
+}
+
+test "property: a name glued to or followed by something is another site" {
+    verify.property(seed: 2, trials: 3000) { mut t =>
+        let host = if t.pick(2) == 0 { "${label(mut t)}bank.example" } else { "bank.example.${label(mut t)}" }
+        let text = "https://$host${port(mut t)}${rest(mut t)}"
+        (site_of(text) is .Some(_)) && !blocked(text)
+    }
+}
+
+test "property: a user name in the address is always refused" {
+    verify.property(seed: 3, trials: 3000) { mut t =>
+        parse_address("https://${some(mut t, "ab:.%", 8)}@${label(mut t)}.example${port(mut t)}${rest(mut t)}") is .Malformed
+    }
+}
+
+test "property: every spelling of an IPv6 address is the same address" {
+    verify.property(seed: 4, trials: 3000) { mut t =>
+        let groups: Vec<u64> = []
+        for _ in 0..8 { groups.push(if t.pick(2) == 0 { 0 } else { t.pick(65536) }) }
+        // Shortens one run of zeros, anywhere it can.
+        let from = t.pick(8)
+        let to = from
+        while to < 8 && groups[to] == 0 { to += 1 }
+        let long = ""
+        let short = ""
+        for i in 0..8 {
+            let digits = std.text.Builder.new()
+            digits.push_hex(groups[i], if t.pick(2) == 0 { 4 } else { 1 }, .Lower)
+            if i > 0 { long.push(":") }
+            long.push(any_case(mut t, digits.to_str()))
+            if i >= from && i < to { if i == from { short.push("::") } } else {
+                if i > 0 && i != to || (i > 0 && to == from) { short.push(":") }
+                short.push(digits.to_str())
+            }
+        }
+        let a = site_of("http://[$long]/") ?? return false
+        let b = site_of("http://[$short]/") ?? return false
+        a == b
+    }
+}
+
+test "property: any text is read or refused, and what is read is plain" {
+    verify.property(seed: 5, trials: 20000) { mut t =>
+        let start = match t.pick(4) { 0 => "", 1 => "http://", 2 => "https://", _ => "https://[" }
+        match parse_address("$start${some(mut t, "aZ09.:/@[]\\%?#- \txf", 24)}") {
+            .Web(address) => match address.host {
+                .Name(name) => !name.is_empty() && !name.ends_with(".") && !name.starts_with(".") && name == std.text.ascii_lower_str(name) && !name.contains("@") && !name.contains("\\")
+                _ => true
+            }
+            _ => true
+        }
+    }
 }

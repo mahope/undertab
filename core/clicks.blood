@@ -159,8 +159,8 @@ priv fn leads_somewhere(href: str) -> bool {
 /// Why clicking `t` needs the user, or `.None` when it is known to be harmless.
 pub fn click_asks(t: Target) -> Option<Why> {
     if t.kind is .Field { return .None }
-    let text = words(t.text)
-    let name = words(t.name)
+    let text = without(words(t.text), NOT_FINAL)
+    let name = without(words(t.name), NOT_FINAL)
     let context = words(t.context)
     let label = if is_blank(text) { name.clone() } else { text.clone() }
     if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }

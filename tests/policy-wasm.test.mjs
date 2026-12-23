@@ -1,34 +1,65 @@
-// The compiled policy module, loaded the way the extension loads it.
+// The compiled policy core behind the extension's own loader.
 import assert from "node:assert/strict"
-import fs from "node:fs"
 import test from "node:test"
+import { blockedSites } from "../extension/dist/policy.js"
+import { agent, deed, module, newPolicy, siteList, withAgent } from "./core.mjs"
 
-const bytes = fs.readFileSync(new URL("../build/policy.wasm", import.meta.url))
+const denied = (why) => ({ Deny: { why } })
 
 test("the module asks for nothing from outside", () => {
-  assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(bytes)), [])
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
 })
 
-test("decisions match the rules, and memory does not grow", () => {
-  const e = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  e.__wasm_call_ctors?.()
-  const put = (text) => {
-    const b = new TextEncoder().encode(text), at = e.blood_alloc(b.length, 16) >>> 0
-    assert.ok(at)
-    new Uint8Array(e.memory.buffer, at, b.length).set(b)
-    return [at, b.length]
+test("a call, a question, a yes, and one use of it", () => {
+  const p = withAgent(), submit = deed({ action: "Submit" })
+  assert.equal(p.call(deed(), 0), "Allow")
+  assert.deepEqual(p.call(submit, 0), { Ask: { id: 1, why: "AlwaysAsks" } })
+  assert.deepEqual(p.call(submit, 1, 1), { Ask: { id: 1, why: "AlwaysAsks" } })
+  assert.equal(p.change({ Approve: { ask: 1 } }, 2), true)
+  assert.equal(p.call(submit, 3, 1), "Allow")
+  assert.deepEqual(p.call(submit, 4, 1), denied("ApprovalVoid"))
+  p.change("Stop", 5)
+  assert.deepEqual(p.call(deed(), 6), denied("Stopped"))
+})
+
+test("input the core cannot read is refused and changes nothing", () => {
+  const p = withAgent(), before = structuredClone(p.state)
+  for (const bad of [{ action: "Fly" }, { touches: null }, { tab: -1 }, { tab: 1.5 }, { page: undefined }, { target: {} }]) assert.deepEqual(p.call(deed(bad), 0), denied("Malformed"), JSON.stringify(bad))
+  // A missing limit must not read as no limit.
+  for (const missing of ["level", "scope", "script", "until"]) assert.equal(p.change({ SetAgent: { agent: agent("a", { [missing]: undefined }) } }, 0), false, missing)
+  assert.equal(p.change({ Forget: {} }, 0), false)
+  assert.deepEqual(p.state, before)
+})
+
+test("a long text comes back whole", () => {
+  const p = withAgent(), detail = "æ".repeat(300_000)
+  assert.ok(p.call(deed({ action: "Upload", detail }), 0).Ask)
+  assert.equal(p.state.asks[0].deed.detail, detail)
+})
+
+test("memory does not grow", () => {
+  const p = withAgent()
+  for (let i = 0; i < 200; i++) p.call(deed(), i)
+  const { memory } = p.core, before = memory.buffer.byteLength
+  for (let i = 0; i < 5_000; i++) p.call(deed(), i)
+  assert.equal(memory.buffer.byteLength, before)
+})
+
+test("every site on the shipped list is read and blocked, once", () => {
+  const all = siteList.groups.flatMap((g) => g.sites)
+  assert.equal(new Set(all).size, all.length)
+  for (const g of siteList.groups) assert.ok(g.source.includes("http"), g.id)
+  const p = withAgent()
+  assert.equal(p.change({ SetBlocked: { sites: all } }, 0), true)
+  for (const site of all) {
+    // Written as a browser writes it, so a misspelled entry would show here.
+    assert.equal(new URL(`https://${site}/`).hostname, site)
+    for (const url of [`https://${site}/`, `http://login.${site}:8080/x`]) assert.deepEqual(p.call(deed({ action: "Open", touches: [url] }), 0), denied("BlockedSite"), url)
   }
-  const blocked = put("bank.example\nvault.test")
-  const ask = (host, action, flags) => { const h = put(host); const r = e.policy_decide(...h, ...blocked, action, flags); e.blood_free(...h); return r }
-  assert.equal(ask("shop.test", 0, 1), 0)
-  assert.equal(ask("shop.test", 2, 1), 1)
-  assert.equal(ask("shop.test", 2, 5), 0)
-  assert.equal(ask("shop.test", 99, 1), 1)
-  assert.equal(ask("shop.test", 0, 3), 2)
-  assert.equal(ask("shop.test", 0, 0), 3)
-  assert.equal(ask("www.BANK.example", 0, 5), 4)
-  assert.equal(ask("", 0, 1), 5)
-  const before = e.memory.buffer.byteLength
-  for (let i = 0; i < 100_000; i++) ask("www.shop.test", 1, 1)
-  assert.equal(e.memory.buffer.byteLength, before)
+  for (const url of ["https://www.google.com/", "https://github.com/", "https://www.borger.dk/", "https://www.dr.dk/", "https://stripe.example/"]) assert.equal(p.call(deed({ action: "Open", touches: [url] }), 0), "Allow", url)
+})
+
+test("the user's changes to the list win", () => {
+  const sites = blockedSites(siteList, { opened: ["paypal.com"], closed: ["mail.example"] })
+  assert.ok(!sites.includes("paypal.com") && sites.includes("mail.example") && sites.includes("danskebank.dk"))
 })

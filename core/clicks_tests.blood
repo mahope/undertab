@@ -1,0 +1,56 @@
+namespace policy
+
+priv fn plain(text: str) -> Target {
+    Target { kind: .Button, element: "e", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm }
+}
+
+priv fn form_to(address: str, changed: bool) -> Form { .Form { method: "post", address: address.clone(), changed, search: false, password: false } }
+
+test "a word split by something invisible asks, on links too" {
+    for text in ["K\u{200b}øb", "Vis\u{ad} mere", "Bu\u{301}y", "\u{202e}yuB"] {
+        assert click_asks(plain(text)) is .Some(_)
+        assert click_asks(Target { kind: .Link, href: "https://shop.example/a", ..plain(text) }) is .Some(_)
+    }
+}
+
+test "case, spacing, digits and symbols do not hide a word" {
+    for text in ["KØB NU", "  køb\n nu ", "Køb (3)", "→ Køb", "🛒Køb", "kob, KØB!", "Vis og køb", "Kassér"] { expect(click_asks(plain(text)) == .Some(.FinalWord), text) }
+}
+
+test "a button without words asks" {
+    for text in ["", "  ", "✕", "42", "➤"] { expect(click_asks(plain(text)) == .Some(.NoLabel), text) }
+}
+
+test "the accessible name counts as much as the text" {
+    assert click_asks(Target { name: "Slet konto", ..plain("Vis") }) == .Some(.FinalWord)
+    assert click_asks(Target { name: "Luk", ..plain("") }) is .None
+}
+
+test "a link that runs a script or goes nowhere is judged as a button" {
+    for href in ["", "javascript:go()", "https://shop.example/a#", "mailto:a@shop.example"] { expect(click_asks(Target { kind: .Link, href: href.clone(), ..plain("Videre") }) == .Some(.Unplaced), href) }
+    assert click_asks(Target { kind: .Link, href: "https://shop.example/a", ..plain("Videre") }) is .None
+}
+
+test "forms" {
+    let submit = Target { kind: .Submit, ..plain("Vis") }
+    assert click_asks(submit) == .Some(.Unplaced)
+    assert click_asks(Target { form: form_to("https://shop.example/a", true), ..submit.clone() }) == .Some(.ChangedForm)
+    assert click_asks(Target { form: form_to("https://shop.example/a", false), ..submit.clone() }) is .None
+    assert click_asks(Target { form: form_to("https://shop.example/delete/7", false), ..submit.clone() }) == .Some(.FinalTarget)
+    let search = Form.Form { method: "get", address: "https://shop.example/s", changed: true, search: true, password: false }
+    assert click_asks(Target { form: search, ..submit.clone() }) is .None
+    assert click_asks(Target { form: .Form { method: "post", address: "https://shop.example/s", changed: true, search: true, password: false }, ..submit.clone() }) == .Some(.ChangedForm)
+    assert click_asks(Target { form: .Form { method: "get", address: "https://shop.example/s", changed: true, search: true, password: true }, ..submit.clone() }) == .Some(.ChangedForm)
+}
+
+test "a dialog about something final makes its buttons ask, except the one that leaves" {
+    let dialog = "Slet kontoen? Det kan ikke fortrydes."
+    assert click_asks(Target { context: dialog.clone(), ..plain("Luk vindue") }) == .Some(.FinalContext)
+    assert click_asks(Target { context: dialog.clone(), ..plain("Annuller") }) is .None
+    assert click_asks(Target { context: "Annuller din ordre?", ..plain("Annuller") }) == .Some(.FinalWord)
+    assert click_asks(plain("Annuller")) == .Some(.FinalWord)
+}
+
+test "a second action after a harmless one asks" {
+    for text in ["Vis og kvitter", "Show and proceed", "Vis interesse"] { expect(click_asks(plain(text)) is .Some(_), text) }
+}

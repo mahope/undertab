@@ -84,11 +84,18 @@ execute
 close account
 close my account
 show interest
+make public
+start free trial
+start trial
+join
+vote
+redeem
+sell
+invest
 køb
 købe
 betal
 betale
-betalingsgodkendelse
 afgiv
 bestil
 bestille
@@ -167,6 +174,21 @@ arkiver
 forlad
 kør
 vis interesse
+gør offentlig
+prøv gratis
+start prøveperiode
+bliv medlem
+stem
+støt
+indløs
+sælg
+invester
+"""
+
+/// Phrases that hold one of the words above and mean nothing of the kind.
+const NOT_FINAL: str = """
+sign in
+sign out
 """
 
 /// Beginnings of words that make a dialog about something final, in any inflection.
@@ -244,6 +266,7 @@ purchase
 pay
 subscribe
 unsubscribe
+opt out
 donate
 send
 publish

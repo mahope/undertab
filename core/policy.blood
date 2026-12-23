@@ -281,22 +281,26 @@ priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
 /// Judges one call. Refusals come first, so no approval can lift one.
 pub fn call(move s: State, c: Call) -> Answer {
     keep_asks(mut s, { a => is_live(a, c.now) })
+    // An answer is good for one attempt, whatever comes of it, so the question goes away here.
+    let presented: Option<Ask> = .None
+    if c.ask is .Some(id) {
+        for a in s.asks { if a.id == id && a.deed.agent == c.deed.agent { presented = .Some(a.clone()) } }
+        if presented is .Some(_) { keep_asks(mut s, { a => a.id != id }) }
+    }
     if refuse(s, c.deed, c.now) is .Some(why) { return Answer { state: s, decision: .Deny(why) } }
     let why = asks(c.deed) ?? return Answer { state: s, decision: .Allow }
     if c.ask is .Some(id) {
-        for a in s.asks {
-            if a.id != id || a.deed.agent != c.deed.agent { continue }
-            if a.deed == c.deed && a.approved is .None { return Answer { state: s, decision: .Ask { id, why } } }
-            let same = a.deed == c.deed
-            // Used or spoiled, it is gone either way.
-            keep_asks(mut s, { a => a.id != id })
-            return Answer { state: s, decision: if same { .Allow } else { .Deny(.ApprovalVoid) } }
-        }
-        return Answer { state: s, decision: .Deny(.ApprovalVoid) }
+        let a = presented ?? return Answer { state: s, decision: .Deny(.ApprovalVoid) }
+        if a.deed != c.deed { return Answer { state: s, decision: .Deny(.ApprovalVoid) } }
+        if a.approved is .Some(_) { return Answer { state: s, decision: .Allow } }
+        // Not answered yet: keep waiting.
+        s.asks.push(a)
+        return Answer { state: s, decision: .Ask { id, why } }
     }
     let open: u64 = 0
     for a in s.asks {
-        if a.deed == c.deed { return Answer { state: s, decision: .Ask { id: a.id, why } } }
+        // A question that has its answer belongs to the call that is waiting for it.
+        if a.deed == c.deed && a.approved is .None { return Answer { state: s, decision: .Ask { id: a.id, why } } }
         if a.deed.agent == c.deed.agent { open += 1 }
     }
     if open >= MAX_ASKS { return Answer { state: s, decision: .Deny(.TooManyAsks) } }
