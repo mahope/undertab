@@ -1,15 +1,14 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { askPage, confirmCheck, follow, framesOf, type Frame } from "./page-access.js"
-import type { Decision } from "./policy.js"
 
-/** A tab the client may act in, and the policy core's answer for the host of each frame in it. */
-export interface Target { tab: number; judge: (host: string) => Decision }
+/** A tab the client may act in. `judge` says why the policy core refuses these addresses, if it does. */
+export interface Target { tab: number; judge: (touches: string[]) => string | undefined }
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one frame. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined }
 
-/** Every frame of the tab, with the core's decision for the frame's own host. */
+/** Every frame of the tab, with the core's refusal for the frame and the frames it is inside. */
 async function survey({ tab, judge }: Target) {
-  return (await framesOf(tab)).map((f) => ({ ...f, decision: judge(f.host) }))
+  return (await framesOf(tab)).map((f) => ({ ...f, why: judge(f.touches) }))
 }
 type Judged = Awaited<ReturnType<typeof survey>>[number]
 
@@ -19,13 +18,13 @@ async function named(tab: number, frames: Judged[], frame: string): Promise<Judg
   if (!/^\d+(\.\d+)*$/.test(frame)) path = (await askPage(tab, frames[0]!, { do: "place", selector: frame })).place
   const hit = frames.find((f) => f.path === path)
   if (!hit || path === undefined) throw new Error("frame not found")
-  if (hit.decision !== "allow") throw new Error(`refused: ${hit.decision}`)
+  if (hit.why) throw new Error(`refused: ${hit.why}`)
   return hit
 }
 
 /** The one frame to act in: the page itself if it has the element, otherwise the only frame that does. */
 async function locate(target: Target, where: Where): Promise<Judged> {
-  const frames = await survey(target), open = frames.filter((f) => f.decision === "allow")
+  const frames = await survey(target), open = frames.filter((f) => !f.why)
   if (where.ref) {
     // A reference carries the name of its document, so there is nothing to search.
     const home = open.find((f) => f.nonce && where.ref!.startsWith(`${f.nonce}-`))
@@ -53,9 +52,9 @@ export async function inPage(target: Target, ask: Omit<Page.Ask, "ref" | "select
   return answer.click ? { click: await follow(target.tab, frame, answer.click) } : answer
 }
 
-const refusal = (frames: { decision: Decision }[]) => {
-  const refused = frames.find((f) => f.decision !== "allow")
-  return refused && `refused: ${refused.decision}`
+const refusal = (frames: { why: string | undefined }[]) => {
+  const refused = frames.find((f) => f.why)
+  return refused && `refused: ${refused.why}`
 }
 
 /** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */
@@ -102,7 +101,7 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
   let { point: at, problem } = await askPage(target.tab, frame, ask)
   const frames = await survey(target), path = frame.path ? frame.path.split(".") : []
   while (!problem && path.length) {
-    const index = Number(path.pop()), parent = frames.find((f) => f.path === path.join(".") && f.decision === "allow")
+    const index = Number(path.pop()), parent = frames.find((f) => f.path === path.join(".") && !f.why)
     if (!parent) throw new Error("the page changed on the way to the element")
     ;({ point: at, problem } = await askPage(target.tab, parent, { do: "outward", index, at: at! }))
   }

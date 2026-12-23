@@ -62,13 +62,13 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 
 | Action | Level | Notes |
 |---|---|---|
-| `open`, `close`, `list` | read | Own tabs only |
-| `read` (page outline), `wait`, `screenshot` | read | Password fields masked |
-| `fill`, `select`, `check`, `click` | write | Rich text editors: phase 1 finds a way or says they are not supported |
+| `open`, `close`, `list` | read | Own tabs only. `close` also works on a blocked page, so an agent can leave it. Loading an address can do something by itself, such as an unsubscribe link, and `open` does not ask |
+| `read` (page outline), `wait`, `screenshot` | read | Password fields masked in `read`. `screenshot` is refused when any frame in the tab is blocked |
+| `fill`, `select`, `check`, `click` | write | `check` follows the same rules as `click`. Rich text editors: phase 1 finds a way or says they are not supported |
 | `submit`, and clicks that buy, send, delete or publish | final | Always asks |
 | `upload` | final | Its own action: no click opens a file chooser from a background tab. How to set the file is not tested |
 | `download` | final | In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused |
-| `handoff` | read | Gives the tab to the user: login, two-factor, payment |
+| `handoff` | read | Gives the tab to the user: login, two-factor, payment. Also works on a blocked page |
 | `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
 
 **Default rights (decided):** agents read and write without asking on every site that is not blocked. Final actions ask every time. The user can narrow this per agent: to reading only, or to a list of sites.
@@ -95,7 +95,7 @@ This default puts the weight on two things: the block list, and recognising fina
 | A server is compromised | Its ssh key runs only the client, with that agent's rights, revocable alone | What that agent may do, until revoked |
 | Our own update is malicious or broken | Pinned dependencies, no remote code, signed releases, automatic updates off at first | |
 
-**Blocked from the start:** banks and payment providers, password managers and MitID. This is a starting point, not a fixed rule: the user can open and close any site in the extension's settings, and agents may use whatever the user allows. Everything else, including public self-service, health and webmail, starts open, and the first-run page says so and offers to close them. The browser's own pages and all extension pages can never be opened to agents, because the rules are set there.
+**Blocked from the start:** banks and payment providers, brokers, password managers, MitID and extension stores. This is a starting point, not a fixed rule: the user can open and close any site in the extension's settings, and agents may use whatever the user allows. Everything else, including public self-service, health and webmail, starts open, and the first-run page says so and offers to close them. The browser's own pages and all extension pages can never be opened to agents, because the rules are set there.
 
 The core judges the whole address, not only the host name.
 

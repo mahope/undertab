@@ -1,6 +1,6 @@
 /** The service worker: receives requests from the host, asks the policy core, drives the tabs. */
 import { NATIVE_HOST } from "./name.js"
-import { Policy, type LEVEL } from "./policy.js"
+import { blockedSites, Policy, type Action, type Deed, type SiteList } from "./policy.js"
 import { framesOf, readPage } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
 import { debuggerClick, debuggerType, inPage, loaded, type Target } from "./tabs.js"
@@ -21,17 +21,46 @@ interface Request {
 
 const started = performance.timeOrigin
 const loading = performance.now()
-/** Fictional sites. The real list is part of phase 1. */
-const policy = Policy.load(["blocked.test", "bank.example"])
+const siteList = fetch(chrome.runtime.getURL("blocked-sites.json")).then((r) => r.json() as Promise<SiteList>)
+/** The last two are fictional, for the browser tests. */
+const policy = siteList.then((list) => Policy.load([...blockedSites(list, { opened: [], closed: [] }), "blocked.test", "bank.example"]))
 let policyLoadMs = 0
 void policy.then(() => { policyLoadMs = performance.now() - loading })
 
-const owner = new Map<number, number>()
-chrome.tabs.onRemoved.addListener((tab) => owner.delete(tab))
-guardFront((tab) => owner.has(tab), (tab, opener) => owner.set(tab, owner.get(opener)!))
+chrome.tabs.onRemoved.addListener(async (tab) => { (await policy).change({ TabGone: { tab } }, Date.now()) })
 
-const levels: Record<string, keyof typeof LEVEL> = {
-  close: "read", read: "read", inspect: "read", fill: "write", select: "write", check: "write", click: "write", debugger_click: "write", debugger_type: "write",
+/** The core once it is loaded, for events that cannot wait. Before that no agent has a tab. */
+let ready: Policy | undefined
+void policy.then((core) => { ready = core })
+const ownerOf = (tab: number) => ready?.state.tabs.find((t) => t.tab === tab)?.agent
+guardFront((tab) => ownerOf(tab) !== undefined, (tab, opener) => ready!.change({ TabOpened: { tab, agent: ownerOf(opener)! } }, Date.now()))
+
+/**
+ * The page script says what it clicks on (`inspect`), but there is no window to approve in. Until
+ * then clicks are judged as writing, not as `Click`, so final ones do NOT ask in this test build.
+ */
+const actions: Record<string, Action> = {
+  close: "Close", read: "Read", inspect: "Read", fill: "Fill", select: "Select", check: "Fill", click: "Fill", debugger_click: "Fill", debugger_type: "Fill",
+}
+
+const deed = (agent: string, action: Action, tab: number, touches: string[]): Deed =>
+  ({ agent, action, tab, document: "", touches, target: null, page: "", detail: "" })
+
+/** The core's refusal in words, or undefined when the action is allowed. */
+function refusal(core: Policy, d: Deed): string | undefined {
+  const decision = core.call(d, Date.now())
+  if (decision === "Allow") return undefined
+  const why = "Ask" in decision ? "NeedsApproval" : decision.Deny.why
+  return why === "NotWeb" ? "not a web page" : why.replace(/(?!^)[A-Z]/g, "_$&").toLowerCase()
+}
+
+/** Agents have no keys yet, so each connection counts as an agent of its own with the default rights. */
+function agentFor(core: Policy, client: number): string {
+  const id = `client-${client}`
+  if (!core.state.agents.some((a) => a.id === id)) {
+    core.change({ SetAgent: { agent: { id, level: "ReadWrite", scope: "Everywhere", script: [], until: "Forever" } } }, Date.now())
+  }
+  return id
 }
 
 /** Characters in one answer to `read`. The browser refuses a message over 64 MiB. */
@@ -40,12 +69,14 @@ const sizeOf = (limit = 20_000) => Math.min(Math.max(Number(limit) || 0, 500), 1
 /** Checks the tab's live address, not the one it was opened with. Each frame is judged later, by its own. */
 async function allow(client: number, request: Request): Promise<Target> {
   const tab = request.tab ?? -1
-  const ownsTab = owner.get(tab) === client
-  const host = ownsTab ? new URL((await chrome.tabs.get(tab)).url ?? "").hostname : "unknown.invalid"
   const core = await policy
-  const judge = (name: string) => core.decide(levels[request.do] ?? "final", name, { ownsTab, stopped: false, approved: false })
-  const decision = judge(host)
-  if (decision !== "allow") throw new Error(`refused: ${decision}`)
+  const agent = agentFor(core, client)
+  // Asked only about the agent's own tabs, so the answer says nothing about the user's.
+  const own = core.state.tabs.some((t) => t.tab === tab && t.agent === agent)
+  const page = own ? (await chrome.tabs.get(tab)).url ?? "" : ""
+  const judge = (touches: string[]) => refusal(core, deed(agent, actions[request.do] ?? "Script", Math.max(tab, 0), touches))
+  const why = judge([page])
+  if (why) throw new Error(`refused: ${why}`)
   return { tab, judge }
 }
 
@@ -54,12 +85,12 @@ async function handle(client: number, request: Request): Promise<unknown> {
   switch (request.do) {
     case "open": {
       const url = new URL(request.url ?? "")
-      // The core sees only the host, and "settings" in chrome://settings looks like any other.
-      if (!/^https?:$/.test(url.protocol)) throw new Error("refused: not a web page")
-      const decision = (await policy).decide("read", url.hostname, { ownsTab: true, stopped: false, approved: false })
-      if (decision !== "allow") throw new Error(`refused: ${decision}`)
+      const core = await policy
+      const agent = agentFor(core, client)
+      const why = refusal(core, deed(agent, "Open", 0, [url.href]))
+      if (why) throw new Error(`refused: ${why}`)
       const tab = await chrome.tabs.create({ url: url.href, active: false })
-      owner.set(tab.id!, client)
+      core.change({ TabOpened: { tab: tab.id!, agent } }, Date.now())
       try { await loaded(tab.id!) } catch (e) { await chrome.tabs.remove(tab.id!).catch(() => {}); throw e }
       return { tab: tab.id }
     }
@@ -70,7 +101,7 @@ async function handle(client: number, request: Request): Promise<unknown> {
       const target = await allow(client, request)
       // One element is read in its own frame, like any other action.
       if (ref || selector) return (await inPage(target, { do: "read", limit: sizeOf(request.limit), ...(request.from && { from: request.from }) }, where)).part
-      return readPage(target.tab, await framesOf(target.tab), (host) => target.judge(host) === "allow", request.from, sizeOf(request.limit))
+      return readPage(target.tab, await framesOf(target.tab), (touches) => !target.judge(touches), request.from, sizeOf(request.limit))
     }
     case "inspect":
       return (await inPage(await allow(client, request), { do: "inspect" }, where)).facts
@@ -103,11 +134,12 @@ async function measure(request: Request): Promise<unknown> {
     case "blob": return { value: "x".repeat(request.size ?? 0) }
     case "worker": return { started }
     case "policy": {
-      const p = await policy, n = 200_000, hosts = ["shop.test", "www.shop.test", "blocked.test", "a.b.bank.example"]
-      const facts = { ownsTab: true, stopped: false, approved: false }
-      const decisions = hosts.map((h) => p.decide("write", h, facts))
+      const p = await policy, n = 2_000, hosts = ["shop.test", "www.shop.test", "blocked.test", "a.b.bank.example"]
+      const agent = agentFor(p, 0)
+      const open = (host: string) => refusal(p, deed(agent, "Open", 0, [`https://${host}/`])) ?? "allow"
+      const decisions = hosts.map(open)
       const from = performance.now()
-      for (let i = 0; i < n; i++) p.decide("write", hosts[i & 3]!, facts)
+      for (let i = 0; i < n; i++) open(hosts[i & 3]!)
       return { loadMs: policyLoadMs, perCallUs: ((performance.now() - from) * 1000) / n, decisions }
     }
     case "only_user_tab": {

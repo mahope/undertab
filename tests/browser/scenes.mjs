@@ -43,7 +43,7 @@ const press = { title: "press", body: `<style>.over{position:relative;width:200p
 <p style="width:120px">Some words before <a id=wrapped href="#w" onclick="${hit("wrapped")}">a link that runs over several lines</a></p>
 <button id=ask>Ask</button><form id=form onsubmit="event.preventDefault();${hit("form")}"><input id=amount name=amount value=1><button id=pay>Pay</button></form>
 <div id=box style="overflow:auto;height:100px;width:300px">${"<br>".repeat(80)}<button id=deep>Deep</button></div><input type=checkbox id=tick><label id=ticklabel for=tick>Tick</label>
-<table id=rows>${[1, 2, 3].map((n) => `<tr><td>Invoice ${n}<td><button id=row${n} onclick="report('hit',{id:'row:'+this.closest('tr').cells[0].textContent})">Delete</button></tr>`).join("")}</table>`,
+<div role=dialog aria-label="Sure?">This cancels your order.<button id=yes aria-label="Confirm">Yes</button></div><table id=rows>${[1, 2, 3].map((n) => `<tr><td>Invoice ${n}<td><button id=row${n} onclick="report('hit',{id:'row:'+this.closest('tr').cells[0].textContent})">Delete</button></tr>`).join("")}</table>`,
 script: `plain.onclick=()=>{${hit("plain")};out.textContent+="x"};nothing.onclick=()=>${hit("nothing")};slow.onclick=()=>fetch("/slow").then(()=>out.textContent="loaded")
 route.onclick=()=>history.pushState(0,"","/press/two");under.onclick=()=>${hit("under")};disabled.onclick=()=>${hit("disabled")};soft.onclick=()=>${hit("soft")};inner.onclick=()=>${hit("inner")};deep.onclick=()=>${hit("deep")};ask.onclick=()=>{${hit("ask")};if(confirm("Sure?"))${hit("said-yes")}}
 tick.onchange=()=>${hit("tick")};addEventListener("message",e=>{if(e.data.set)amount.value=e.data.set})

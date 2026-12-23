@@ -39,10 +39,15 @@ const out = await withLab(kind, {}, async (lab) => {
 
   const form = await a.must({ do: "inspect", tab, selector: "#pay" })
   same("an untouched form", [form.form.changed, form.form.filled, form.form.submits], [false, true, true])
+  same("what the policy core is told about a button", (({ element, ...rest }) => [/^[a-z0-9]{6}\/\d+$/.test(element), rest])(form.deed.target), [true, {
+    kind: "Submit", text: "Pay", name: "", href: "", download: false, context: "", form: { Form: { method: "get", address: `${site.url}/press/two`, changed: false, search: false, password: false } } }])
+  const yes = (await a.must({ do: "inspect", tab, selector: "#yes" })).deed.target
+  same("what it is told about a button in a dialog", [yes.kind, yes.text, yes.name, yes.context, yes.form], ["Button", "Yes", "Confirm", "This cancels your order. Yes", "NoForm"])
+  same("two looks at the same form give the same digest", (await a.must({ do: "inspect", tab, selector: "#pay" })).deed.page, form.deed.page)
   await inPage("amount.value=5000")
   await check("a form that changed after the click was allowed", tab, { do: "click", selector: "#pay", token: form.token }, "the element or its form has changed since the click was allowed", [])
   const now = await a.must({ do: "inspect", tab, selector: "#pay" })
-  same("a form the page has changed", now.form.changed, true)
+  same("a form the page has changed", [now.form.changed, now.deed.page !== form.deed.page, now.deed.target.element === form.deed.target.element], [true, true, true])
   await check("the same form, allowed again", tab, { do: "click", selector: "#pay", token: now.token }, "ok", ["form"])
 
   const deletes = async () => { const { frames } = await a.must({ do: "read", tab }); return [...frames[0].text.matchAll(/Invoice (\d+) \| \[(\S+)\]/g)].map((m) => m[2]) }

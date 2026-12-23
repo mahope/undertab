@@ -16,7 +16,7 @@ const M = [
   ["no check after the press", "press", [], "page-click.js", /const now = Page\.facts\(el\)/, "const now = hit"],
   ["attributes read the usual way", "press", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
   ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
-  ["blocked frames read", "outline", [], "page-access.js", /allowed\(f\.host\) && /, ""],
+  ["blocked frames read", "outline", [], "page-access.js", /allowed\(f\.touches\) && /, ""],
   ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style\)\)/, "if (false)"],
   ["no input event", "fill", [], "page-fill.js", /el\.dispatchEvent\(new InputEvent\("input"/, 'el.dispatchEvent(new InputEvent("other"'],
   ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],

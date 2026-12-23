@@ -73,7 +73,10 @@ The share of the 28 elements from phase 0 is **19 in both browsers** for a click
 | `form` | Whether it submits, the method, whether anything has changed or is filled in, whether it is a search form or holds a secret |
 | `looseChanges` | A field outside every form was changed. Many pages send without a form |
 | `row` | The row or card it is in, for the approval window |
+| `deed` | `target` and `page` for the core, as [the protocol](../protocol.md) describes them |
 | `token` | Stands for this element with these labels and this form content |
+
+`page` and `token` are SHA-256 digests with a random salt that never leaves the page scripts. Without it an agent could find a short code in a form by trying them all. `page` also covers rich text, and fields outside every form when the button has none.
 
 A click that carries a `token` is refused if anything behind it has changed since. The labels, type and target are compared again between the press and the click itself, because a page can change its button when it is pressed.
 
@@ -118,9 +121,10 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 2. **Debugger clicks in Vivaldi:** off until the user turns them on for a site. The user loses keyboard focus each time.
 3. **Rich text:** supported by paste. Replaces everything, without formatting.
 4. **Click:** refused when the element is covered. The agent deals with what covers it, as a user would.
-5. **Approvals** should carry the `token`, and the click should send it.
-6. **The policy core** should ask when `unnamedImage` or `looseChanges` is set, or when two labels disagree.
-7. **Permissions:** `webNavigation` is new. Without it a tab opened with `noopener` cannot be traced to the agent.
+5. **Clicks do not ask yet.** The extension still judges them as writing, because there is no window to approve in. Everything the core needs for `Click` is in `deed`.
+6. **The policy core** does not get `unnamedImage` or `looseChanges`. It should ask when either is set.
+7. **References** differ from the protocol: they look like `k3m9xa-2`, not `e14`, and die when the element or its row changes. `element` in `target` stays the same.
+8. **Permissions:** `webNavigation` is new. Without it a tab opened with `noopener` cannot be traced to the agent.
 
 ## Limits
 

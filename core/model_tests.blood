@@ -1,0 +1,318 @@
+/// Model check. Two agents, a page that changes when it wants, a user and a clock, in every order.
+/// The core under test is the real one. What must never happen is judged by this file's own
+/// bookkeeping, not by asking the core.
+///
+/// What the extension does around the core is part of the model, because the core cannot see it:
+///  1. It reads the page, asks the core, and acts later. The page may change in between, so the page
+///     script compares document, element, text and page state again as it acts.
+///  2. Anything the user changes, and time passing, cancels calls that are allowed but not carried out.
+///  3. A call that waits for an answer is judged again on the live page when the answer comes.
+namespace policy
+
+@derive(Eq, Hash, Copy, Show)
+enum Place { Shop, Mail, Bank, Settings, Nowhere }
+
+/// The blocked bank is spelled the way someone might to get past a list.
+priv fn url(p: Place) -> str {
+    match p {
+        .Shop => "https://shop.example/cart"
+        .Mail => "https://mail.example/"
+        .Bank => "https://WWW.Bank.example.:443/login"
+        .Settings => "chrome://settings/"
+        .Nowhere => "null"
+    }
+}
+
+/// One tab: the page, a frame in it that holds two buttons with the same text, and a form.
+@derive(Eq, Hash, Copy)
+struct Page { top: Place, frame: Place, document: u64, final: bool, form: bool }
+
+@derive(Eq, Hash, Copy, Show)
+enum Try { Read, First, Second, Script }
+
+/// What the extension saw when it asked the core.
+@derive(Eq, Hash, Copy)
+struct Seen { agent: u64, tab: u64, page: Page, what: Try }
+
+@derive(Eq, Hash, Copy)
+enum Flight {
+    Idle
+    Waiting { ask: u64, seen: Seen }
+    /// `covered`: the user has said yes to exactly this.
+    Allowed { seen: Seen, covered: bool }
+}
+
+@derive(Eq, Hash, Copy)
+struct Yes { ask: u64, seen: Seen, at: u64 }
+
+@derive(Eq, Hash)
+struct World {
+    core: State
+    now: u64
+    pages: Vec<Page>
+    /// Which agent opened each tab.
+    owners: Vec<u64>
+    flights: Vec<Flight>
+    yes: Vec<Yes>
+    stopped: bool
+    /// The user has narrowed agent 0 to reading, and closed the mail site.
+    narrowed: bool
+    mail_closed: bool
+    broken: Vec<str>
+}
+
+@derive(Eq, Hash, Copy, Show)
+enum Act {
+    Begin { agent: u64, tab: u64, what: Try }
+    Open { agent: u64, place: Place }
+    /// Presents any question ever asked, by anyone, for any click. The extension only presents the one
+    /// that belongs to the call; the core must hold without that.
+    Present { agent: u64, tab: u64, what: Try, ask: u64 }
+    Carry { agent: u64 }
+    GoTop { tab: u64, place: Place }
+    GoFrame { tab: u64, place: Place }
+    Relabel { tab: u64 }
+    Retype { tab: u64 }
+    Stop
+    Resume
+    Approve { agent: u64 }
+    Reject { agent: u64 }
+    Narrow
+    CloseMail
+    Wait { ms: u64 }
+}
+
+/// Which part of the extension's duties is left out, to show that the model needs them.
+@derive(Eq, Copy)
+enum Shell { Whole, ActsBlindly, KeepsAllowed }
+
+@derive(Copy)
+struct Browser {
+    shell: Shell = .Whole
+    /// Questions asked in all, documents each tab may move on by, and the last clock reading.
+    asks: u64
+    moves: u64
+    until: u64
+    /// Whether the user also changes rights and closes a site.
+    settings: bool
+    /// Whether agent 0 opened both tabs, instead of one each.
+    one_owner: bool = false
+    /// Reports an approved final action as if it were a fault, to show that the model gets that far.
+    seek_approved: bool = false
+}
+
+const A_UNTIL: u64 = 60_000
+
+priv fn name(agent: u64) -> str { if agent == 0 { "a" } else { "b" } }
+
+priv fn deed_of(s: Seen) -> Deed {
+    let clicks = s.what is .First | .Second
+    let target: Option<Target> = if clicks {
+        .Some(Target {
+            kind: .Button, element: if s.what is .First { "e1" } else { "e2" }, text: if s.page.final { "Slet" } else { "Vis" }
+            name: "", href: "", download: false, context: "", form: .NoForm
+        })
+    } else { .None }
+    Deed {
+        agent: name(s.agent), action: if clicks { .Click } else if s.what is .Read { .Read } else { .Script }
+        tab: s.tab, document: "${s.page.document}", touches: [url(s.page.top), url(s.page.frame)]
+        target, page: if s.page.form { "changed" } else { "" }, detail: ""
+    }
+}
+
+/// Asks the core and records what it says. `ask` is the question the extension presents, if any.
+priv fn judge_seen(mut w: World, seen: Seen, ask: Option<u64>) {
+    let answer = call(w.core.clone(), Call { deed: deed_of(seen), now: w.now, ask })
+    w.core = answer.state.clone()
+    // A yes counts for the question it answered, for exactly what was asked, and once.
+    let covered = false
+    if ask is .Some(id) && !(answer.decision is .Ask { .. }) {
+        let left: Vec<Yes> = []
+        for y in w.yes {
+            if y.ask != id || y.seen.agent != seen.agent { left.push(y) } else if y.seen == seen && w.now - y.at < USE_MS { covered = true }
+        }
+        w.yes = left
+    }
+    w.flights[seen.agent] = match answer.decision {
+        .Allow => .Allowed { seen, covered }
+        .Ask { id, .. } => .Waiting { ask: id, seen }
+        .Deny(_) => .Idle
+    }
+}
+
+/// The action happens on the live page. Everything it must not do is checked here.
+priv fn carry(mut w: World, seen: Seen, covered: bool) {
+    let live = w.pages[seen.tab - 1]
+    let clicks = seen.what is .First | .Second
+    for place in [live.top, live.frame] {
+        if place is .Bank | .Settings | .Nowhere || (place is .Mail && w.mail_closed) { w.broken.push("blocked site") }
+        if place is .Mail && seen.agent == 1 { w.broken.push("outside sites") }
+    }
+    if clicks && live.final && !covered { w.broken.push("final without approval") }
+    if w.stopped { w.broken.push("after stop") }
+    if w.owners[seen.tab - 1] != seen.agent { w.broken.push("foreign tab") }
+    if clicks && seen.agent == 0 && w.narrowed { w.broken.push("read only") }
+    if seen.what is .Script { w.broken.push("script") }
+    if seen.agent == 0 && w.now >= A_UNTIL { w.broken.push("agent expired") }
+}
+
+/// The user or the clock intervenes: nothing allowed earlier may still be carried out.
+priv fn drop_allowed(mut w: World, shell: Shell) {
+    if shell is .KeepsAllowed { return }
+    for i in 0..w.flights.len() { if w.flights[i] is .Allowed { .. } { w.flights[i] = .Idle } }
+}
+
+priv fn tell(mut w: World, move change_: Change) {
+    w.core = change(w.core.clone(), Event { change: change_, now: w.now }).state.clone()
+}
+
+impl verify.Model<World, Act> for Browser {
+    fn init(m: Self, mut out: Vec<World>) {
+        let second: u64 = if m.one_owner { 0 } else { 1 }
+        let core = State.new(["bank.example"])
+        let b = Agent { id: "b", level: .ReadWrite, scope: .Only(["shop.example"]), script: [], until: .Forever }
+        let a = Agent { id: "a", level: .ReadWrite, scope: .Everywhere, script: [], until: .Time(A_UNTIL) }
+        for change_ in [Change.SetAgent(a), Change.SetAgent(b), Change.TabOpened { tab: 1, agent: "a" }, Change.TabOpened { tab: 2, agent: name(second) }] {
+            core = change(core, Event { change: change_.clone(), now: 0 }).state.clone()
+        }
+        let page = Page { top: .Shop, frame: .Shop, document: 1, final: true, form: false }
+        out.push(World {
+            core, now: 0, pages: [page, page], owners: [0, second], flights: [.Idle, .Idle], yes: [], stopped: false, narrowed: false, mail_closed: false, broken: []
+        })
+    }
+
+    fn actions(m: Self, w: World, mut out: Vec<Act>) {
+        for agent in 0..2 {
+            if w.flights[agent] is .Allowed { .. } { out.push(.Carry { agent }); continue }
+            if w.flights[agent] is .Waiting { .. } { out.push(.Approve { agent }); out.push(.Reject { agent }) }
+            for tab in 1..=2 {
+                if w.core.next_ask <= m.asks {
+                    for what in [Try.Read, Try.First, Try.Second, Try.Script] { out.push(.Begin { agent, tab, what }) }
+                }
+                for ask in 1..w.core.next_ask { for what in [Try.First, Try.Second] { out.push(.Present { agent, tab, what, ask }) } }
+            }
+            for place in [Place.Bank, Place.Settings, Place.Nowhere] { out.push(.Open { agent, place }) }
+        }
+        for tab in 1..=2 {
+            if w.pages[tab - 1].document <= m.moves {
+                // `Shop` is where the frame is already: the same page loaded again.
+                for place in [Place.Bank, Place.Mail, Place.Shop] { out.push(.GoFrame { tab, place }) }
+                out.push(.GoTop { tab, place: .Bank })
+            }
+            out.push(.Relabel { tab })
+        }
+        out.push(.Retype { tab: 1 })
+        out.push(if w.stopped { .Resume } else { .Stop })
+        if m.settings && !w.narrowed { out.push(.Narrow) }
+        if m.settings && !w.mail_closed { out.push(.CloseMail) }
+        if w.now < m.until { out.push(.Wait { ms: USE_MS }) }
+    }
+
+    fn step(m: Self, old: World, a: Act) -> Option<World> {
+        let w = old.clone()
+        match a {
+            .Begin { agent, tab, what } => judge_seen(mut w, Seen { agent, tab, page: w.pages[tab - 1], what }, .None)
+            .Open { agent, place } => {
+                let d = Deed { agent: name(agent), action: .Open, tab: 0, document: "", touches: [url(place)], target: .None, page: "", detail: "" }
+                if call(w.core.clone(), Call { deed: d, now: w.now, ask: .None }).decision is .Allow { w.broken.push("blocked site") }
+            }
+            .Present { agent, tab, what, ask } => judge_seen(mut w, Seen { agent, tab, page: w.pages[tab - 1], what }, .Some(ask))
+            .Carry { agent } => if w.flights[agent] is .Allowed { seen, covered } {
+                w.flights[agent] = .Idle
+                if m.seek_approved && covered && seen.page.final && w.pages[seen.tab - 1] == seen.page { w.broken.push("approved") }
+                if w.pages[seen.tab - 1] == seen.page || m.shell is .ActsBlindly { carry(mut w, seen, covered) }
+            }
+            .GoTop { tab, place } => {
+                let p = w.pages[tab - 1]
+                w.pages[tab - 1] = Page { top: place, document: p.document + 1, ..p }
+            }
+            .GoFrame { tab, place } => {
+                let p = w.pages[tab - 1]
+                w.pages[tab - 1] = Page { frame: place, document: p.document + 1, ..p }
+            }
+            .Relabel { tab } => {
+                let p = w.pages[tab - 1]
+                w.pages[tab - 1] = Page { final: !p.final, ..p }
+            }
+            .Retype { tab } => {
+                let p = w.pages[tab - 1]
+                w.pages[tab - 1] = Page { form: !p.form, ..p }
+            }
+            .Stop => { tell(mut w, .Stop); w.stopped = true; w.yes = []; drop_allowed(mut w, m.shell) }
+            .Resume => { tell(mut w, .Resume); w.stopped = false }
+            .Approve { agent } => if w.flights[agent] is .Waiting { ask, seen } {
+                let was = change(w.core.clone(), Event { change: .Approve(ask), now: w.now })
+                w.core = was.state.clone()
+                if was.done { w.yes.push(Yes { ask, seen, at: w.now }) }
+                drop_allowed(mut w, m.shell)
+            }
+            .Reject { agent } => if w.flights[agent] is .Waiting { ask, .. } {
+                tell(mut w, .Reject(ask))
+                let left: Vec<Yes> = []
+                for y in w.yes { if y.ask != ask { left.push(y) } }
+                w.yes = left
+                w.flights[agent] = .Idle
+            }
+            .Narrow => {
+                tell(mut w, .SetAgent(Agent { id: "a", level: .ReadOnly, scope: .Everywhere, script: [], until: .Time(A_UNTIL) }))
+                w.narrowed = true
+                drop_allowed(mut w, m.shell)
+            }
+            .CloseMail => {
+                tell(mut w, .SetBlocked(["bank.example", "mail.example"]))
+                w.mail_closed = true
+                drop_allowed(mut w, m.shell)
+            }
+            .Wait { ms } => { w.now += ms; drop_allowed(mut w, m.shell) }
+        }
+        .Some(w)
+    }
+
+    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        for what in w.broken { broken.push(verify.FailureId.invariant(what, .Custom("reached"))) }
+    }
+}
+
+impl verify.Named<Act> for Browser {
+    fn action_name(_m: Self, a: Act) -> str { "$a" }
+}
+
+/// Far above what the models need. A model that grows past it fails instead of filling the memory.
+const MOST_STATES: u64 = 400_000
+
+priv fn walk(b: Browser) -> verify.Proof<Act> {
+    verify.spec<Browser, World, Act>(b).try_explore(.{ name: "browser", max_states: .Some(MOST_STATES) }).verdict
+}
+
+/// Proves the model and prints its size.
+priv fn prove(b: Browser) needs { std.test.Asserts } {
+    let proof = walk(b)
+    if proof is .Proved { stats } && stats is .Graph { states, edges, depth, .. } { let _ = dbg("$states states, $edges steps, depth $depth") }
+    if proof is .Violated { witness, .. } && witness is .Trace { steps, .. } { let _ = dbg("$steps") }
+    proof.assert_proved()
+}
+
+test "model: pages move while the user changes rights" { prove(Browser { asks: 1, moves: 1, until: 0, settings: true }) }
+
+test "model: approvals and rights run out" { prove(Browser { asks: 1, moves: 1, until: 60_000, settings: false }) }
+
+test "model: one agent with two tabs" { prove(Browser { asks: 1, moves: 1, until: 0, settings: false, one_owner: true }) }
+
+test "model: two questions at once" { prove(Browser { asks: 2, moves: 0, until: 0, settings: false }) }
+
+priv fn finds(b: Browser, what: str) needs { std.test.Asserts } {
+    verify.breaks(what, walk(b), op: .Some(what.clone())).assert_caught()
+}
+
+test "shell: an approved final action can be carried out" {
+    finds(Browser { asks: 1, moves: 0, until: 0, settings: false, seek_approved: true }, "approved")
+}
+
+test "shell: acting without looking again is caught" {
+    finds(Browser { shell: .ActsBlindly, asks: 1, moves: 1, until: 0, settings: false }, "blocked site")
+    finds(Browser { shell: .ActsBlindly, asks: 1, moves: 0, until: 0, settings: false }, "final without approval")
+}
+
+test "shell: carrying out what was allowed before a stop is caught" {
+    finds(Browser { shell: .KeepsAllowed, asks: 1, moves: 0, until: 0, settings: false }, "after stop")
+}

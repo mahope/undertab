@@ -1,0 +1,230 @@
+/// Deciding whether a click is final from what the page script reports about the element. A page can
+/// report anything, so this catches mistakes and fooled agents, not a page that lies about itself.
+namespace policy
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum Kind {
+    Button
+    /// Submits a form.
+    Submit
+    Link
+    Field
+    /// A checkbox, radio button or switch.
+    Toggle
+    Tab
+    Summary
+    /// Anything else that reacts to clicks.
+    Other
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub enum Form {
+    NoForm
+    Form {
+        method: str
+        address: str
+        /// Whether any field differs from how the page loaded.
+        changed: bool
+        /// Whether the page marks it as a search form.
+        search: bool
+        password: bool
+    }
+}
+
+/// The element an action is aimed at.
+@derive(Eq, Hash, Show, std.Json)
+pub struct Target {
+    pub kind: Kind
+    /// Which element it is, in this document. Two buttons with the same text differ here.
+    pub element: str
+    pub text: str
+    /// The accessible name when it differs from the text.
+    pub name: str
+    /// The full address of a link.
+    pub href: str
+    pub download: bool
+    /// The text of the dialog the element is in.
+    pub context: str
+    pub form: Form
+}
+
+/// Why an action needs the user.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum Why {
+    /// `submit`, `upload` and `download` always ask.
+    AlwaysAsks
+    FinalWord
+    FinalTarget
+    FinalContext
+    ChangedForm
+    NoLabel
+    /// Not known to be harmless.
+    Unplaced
+}
+
+/// Lower-case words with one space around each: ` buy now `. Digits and symbols only separate.
+priv fn words(text: str) -> str {
+    let out = " "
+    for c in text.chars() {
+        let l = letter(c)
+        if l != 0 { out.push_scalar(l) } else if !out.ends_with(" ") { out.push(" ") }
+    }
+    if !out.ends_with(" ") { out.push(" ") }
+    out
+}
+
+/// The letter `c` in lower case and without an accent, or 0 when it is no letter.
+priv fn letter(c: u32) -> u32 {
+    let l = if (c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde && c != 0xd7) { c + 32 } else { c }
+    if l == 0xe9 || l == 0xe8 || l == 0xea { 'e' }
+    else if l == 0xe1 || l == 0xe0 { 'a' }
+    else if l == 0xf3 || l == 0xf2 { 'o' }
+    else if (l >= 'a' && l <= 'z') || (l >= 0xdf && l != 0xf7 && !is_symbol(l)) { l }
+    else { 0 }
+}
+
+/// Punctuation, currency, arrows, shapes and emoji.
+priv fn is_symbol(c: u32) -> bool {
+    (c >= 0x2000 && c <= 0x2bff) || (c >= 0x3000 && c <= 0x303f) || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0x1f000 && c <= 0x1ffff)
+}
+
+/// Characters nobody sees, which can split a word the rules look for.
+priv fn hides_something(text: str) -> bool {
+    for c in text.chars() {
+        if c == 0xad || c == 0xfeff || (c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) { return true }
+    }
+    false
+}
+
+/// Whether `label` holds a line of `list` as whole words.
+priv fn has_any(label: str, list: str) -> bool {
+    for line in list.lines() {
+        if !line.is_empty() && label.contains(" $line ") { return true }
+    }
+    false
+}
+
+priv fn has_stem(label: str, list: str) -> bool {
+    for line in list.lines() {
+        if !line.is_empty() && label.contains(" $line") { return true }
+    }
+    false
+}
+
+/// `label` without every line of `list`.
+priv fn without(label: str, list: str) -> str {
+    let left = label.clone()
+    for line in list.lines() {
+        // Twice, because neighbours share the space between them.
+        if !line.is_empty() { left = left.replace(" $line ", "  ").replace(" $line ", "  ") }
+    }
+    left
+}
+
+priv fn is_blank(label: str) -> bool { label.trim().is_empty() }
+
+priv fn starts_with_any(label: str, list: str) -> bool {
+    for line in list.lines() {
+        if !line.is_empty() && label.starts_with(" $line ") { return true }
+    }
+    false
+}
+
+priv fn is_any(label: str, list: str) -> bool {
+    for line in list.lines() {
+        if !line.is_empty() && label.trim() == line { return true }
+    }
+    false
+}
+
+/// Everything after the host, where an address says what it does.
+priv fn after_host(address: str) -> str {
+    let from = (address.find("://") ?? return address.clone()) + 3
+    while from < address.len() && address.byte(from) != '/' && address.byte(from) != '?' { from += 1 }
+    let query = address.find_from("?", from) ?? return address[from..address.len()].clone()
+    let out = address[from..query].clone()
+    for part in address[query + 1..address.len()].clone().split("&") {
+        // `post_status=trash` picks what a list shows. `action=trash` does something.
+        let value = part.find("=") ?? part.len()
+        if !(part[0..value].clone().ends_with("status") || part[0..value].clone().ends_with("filter")) { out.push("&$part") }
+    }
+    out
+}
+
+/// A link that leads to an address, and not one that only runs a script.
+priv fn leads_somewhere(href: str) -> bool {
+    (parse_address(href) is .Web(_)) && !href.ends_with("#")
+}
+
+/// Why clicking `t` needs the user, or `.None` when it is known to be harmless.
+pub fn click_asks(t: Target) -> Option<Why> {
+    if t.kind is .Field { return .None }
+    let text = without(words(t.text), NOT_FINAL)
+    let name = without(words(t.name), NOT_FINAL)
+    let context = words(t.context)
+    let label = if is_blank(text) { name.clone() } else { text.clone() }
+    if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }
+
+    let is_link = (t.kind is .Link) && leads_somewhere(t.href)
+    if is_link && has_any(words(after_host(t.href)), FINAL_TARGETS) { return .Some(.FinalTarget) }
+    if t.form is .Form { address, .. } && has_any(words(after_host(address)), FINAL_TARGETS) { return .Some(.FinalTarget) }
+    if t.kind is .Submit && !is_search(t.form) {
+        match t.form {
+            .Form { changed, .. } => if changed { return .Some(.ChangedForm) }
+            .NoForm => return .Some(.Unplaced)
+        }
+    }
+
+    if dismisses(t, label, context) || declines(t, label, context) { return .None }
+    if is_about_cookies(t, label, context) && !is_blank(label) && is_blank(without(label, COOKIES)) { return .None }
+    let describes = is_link && starts_with_any(label, ABOUT_FIRST)
+    if !describes && (has_any(text, FINAL_WORDS) || has_any(name, FINAL_WORDS)) { return .Some(.FinalWord) }
+    if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
+
+    if is_link || t.kind is .Summary { return .None }
+    if is_blank(label) { return .Some(.NoLabel) }
+    if t.kind is .Tab || t.kind is .Toggle || is_search(t.form) { return .None }
+    if is_harmless(label) { .None } else { .Some(.Unplaced) }
+}
+
+priv fn is_search(f: Form) -> bool {
+    match f {
+        .Form { method, search, password, .. } => search && !password && std.text.eq_ignore_ascii_case(method, "get")
+        .NoForm => false
+    }
+}
+
+/// A button that leaves a dialog. `Cancel` in a dialog about cancelling, or about something that can
+/// be cancelled, could mean either.
+priv fn dismisses(t: Target, label: str, context: str) -> bool {
+    if !(t.kind is .Button) || is_blank(context) || is_blank(label) { return false }
+    if has_stem(context, KEEPING) { return false }
+    if is_any(label, CANCELLING) {
+        if has_stem(context, AGREEMENTS) { return false }
+    } else if !is_blank(without(label, DISMISSING)) { return false }
+    for word in label.trim().split(" ") {
+        if context.contains(" $word") { return false }
+    }
+    true
+}
+
+/// `No thanks` and the like, which mean the same with or without a dialog, except as the answer to
+/// whether something should be kept.
+priv fn declines(t: Target, label: str, context: str) -> bool {
+    t.kind is .Button && !has_stem(context, KEEPING) && starts_with_any(label, "no\nnej") && is_blank(without(label, DISMISSING))
+}
+
+/// Whether accepting means accepting cookies: the label says so, or the dialog is about nothing else.
+priv fn is_about_cookies(t: Target, label: str, context: str) -> bool {
+    if has_any(label, "cookies\ncookie") { return true }
+    if !has_any(context, "cookies\ncookie") { return false }
+    for c in t.context.chars() { if c == '$' || c == 0xa3 || (c >= 0x20a0 && c <= 0x20cf) { return false } }
+    let rest = without(context, COOKIE_TALK)
+    !has_stem(rest, FINAL_STEMS) && !has_stem(rest, AGREEMENTS) && !has_stem(rest, COMMITMENTS) && !has_any(rest, MONEY)
+}
+
+priv fn is_harmless(label: str) -> bool {
+    if is_any(label, HARMLESS_LABELS) { return true }
+    if starts_with_any(label, LOOKING) && !has_any(label, JOINING) { return true }
+    has_any(label, HARMLESS) && is_blank(without(without(label, HARMLESS), FILLER))
+}

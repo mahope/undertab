@@ -1,14 +1,14 @@
 /** The service worker's side of the page scripts: loads them into a document and talks to them. */
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
-const SCRIPTS = ["page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page.js"]
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page.js"]
 
 export interface Frame {
   document: string
   /** Its place: "" for the page itself, "1" for its second frame, "1.0" for the first one in that. Null if it cannot be told. */
   path: string | null
-  /** The host it is judged by. Empty if nobody can say whose it is. */
-  host: string
+  /** What it is judged by: its own origin, and that of every frame around it. */
+  touches: string[]
   address: string
   /** Name of the document in references, once the page scripts are there. */
   nonce: string | undefined
@@ -18,10 +18,9 @@ export interface Frame {
 
 /** Runs in every frame, also in refused ones, so it reads nothing but whose the frame is. */
 const who = () => {
-  // A frame without an address of its own, such as srcdoc, belongs to the page that made it. A
-  // sandboxed one belongs to nobody: its origin is "null", the host is empty, and the core refuses.
-  const web = /^https?:$/.test(location.protocol)
-  const host = web ? location.hostname : origin === "null" ? "" : new URL(origin).hostname
+  // A frame without an address of its own, such as srcdoc, has its maker's origin. A sandboxed one has
+  // "null", which the core refuses.
+  const touches = [origin, ...location.ancestorOrigins]
   // Other sites' windows can be counted and compared, and no page can change what we see of them.
   // A frame in a shadow root is not counted by its parent.
   const path: number[] = []
@@ -33,7 +32,7 @@ const who = () => {
     path.unshift(i)
   }
   const page = Object.getOwnPropertyDescriptor(globalThis, "Page")?.value as { state?: { nonce: string } } | undefined
-  return { host, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
+  return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
 }
 
 /** Every frame of a tab, the page itself first. */
@@ -131,9 +130,9 @@ export interface Outline {
 }
 
 /** The outline of the page and of every frame in it that `allowed` lets through, up to `limit` characters. */
-export async function readPage(tab: number, frames: Frame[], allowed: (host: string) => boolean, from: string | undefined, limit: number): Promise<Outline> {
-  const open = frames.filter((f) => allowed(f.host) && (!f.tiny || f.path === "")), out: Outline = { frames: [] }
-  const refused = frames.filter((f) => !allowed(f.host)).length
+export async function readPage(tab: number, frames: Frame[], allowed: (touches: string[]) => boolean, from: string | undefined, limit: number): Promise<Outline> {
+  const open = frames.filter((f) => allowed(f.touches) && (!f.tiny || f.path === "")), out: Outline = { frames: [] }
+  const refused = frames.filter((f) => !allowed(f.touches)).length
   if (refused) out.refused = refused
   let start = from ? open.findIndex((f) => f.nonce && from.startsWith(`${f.nonce}.`)) : 0
   if (start < 0) throw new Error("the page has changed since the last part; read it from the start")

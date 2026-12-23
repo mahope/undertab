@@ -1,0 +1,725 @@
+/// The words the click rules look for, Danish and English. One entry per line, in lower case, letters
+/// only, matched as whole words. `kasser` and `kassér` are the same word here: accents are removed.
+namespace policy
+
+/// Words that buy, send, delete, publish or commit. They ask wherever they stand.
+const FINAL_WORDS: str = """
+buy
+purchase
+pay
+order
+preorder
+subscribe
+donate
+bid
+book
+reserve
+rent
+hire
+send
+resend
+submit
+forward
+post
+publish
+unpublish
+tweet
+share
+invite
+broadcast
+announce
+go live
+delete
+remove
+erase
+destroy
+discard
+wipe
+purge
+empty
+drop
+overwrite
+unsubscribe
+cancel
+cancellation
+revoke
+refund
+transfer
+withdraw
+deposit
+wire
+confirm
+approve
+accept
+agree
+sign
+authorize
+authorise
+merge
+deploy
+release
+deactivate
+disable
+terminate
+resign
+block
+ban
+report
+freeze
+lock
+install
+uninstall
+enrol
+enroll
+register
+apply
+renew
+upgrade
+downgrade
+download
+leave
+archive
+run
+execute
+close account
+close my account
+show interest
+make public
+start free trial
+start trial
+join
+vote
+redeem
+sell
+invest
+køb
+købe
+betal
+betale
+afgiv
+bestil
+bestille
+forudbestil
+abonner
+tilmeld
+frameld
+afmeld
+doner
+byd
+book
+reserver
+lej
+send
+sende
+gensend
+indsend
+afsend
+videresend
+udsend
+besvar
+del
+publicer
+udgiv
+udgive
+afpublicer
+offentliggør
+opret opslag
+slå op
+læg op
+annoncer
+slet
+slette
+fjern
+fjerne
+kasser
+kassere
+ryd
+tøm
+nedlæg
+overskriv
+opsig
+opsige
+annuller
+annullere
+aflys
+aflyse
+afbestil
+godkend
+bekræft
+accepter
+underskriv
+signer
+overfør
+hæv
+indbetal
+udbetal
+refunder
+inviter
+tilbagekald
+spær
+bloker
+lås
+deaktiver
+luk konto
+luk kontoen
+luk min konto
+forny
+opgrader
+nedgrader
+ansøg
+installer
+afinstaller
+anmeld
+arkiver
+forlad
+kør
+vis interesse
+gør offentlig
+prøv gratis
+start prøveperiode
+bliv medlem
+stem
+støt
+indløs
+sælg
+invester
+clear history
+"""
+
+/// Phrases that hold one of the words above and mean nothing of the kind.
+const NOT_FINAL: str = """
+sign in
+sign out
+cancellation policy
+cancellation terms
+cancellation guide
+refund policy
+refund terms
+refund status
+order history
+order status
+"""
+
+/// Beginnings of words that make a dialog about something final, in any inflection.
+const FINAL_STEMS: str = """
+buy
+purchas
+pay
+charge
+order
+subscri
+unsubscri
+donat
+book
+reserv
+send
+sent
+submit
+publish
+shar
+invit
+delet
+remov
+eras
+destroy
+discard
+permanent
+cancel
+revok
+refund
+transfer
+withdraw
+confirm
+approv
+sign
+merg
+deploy
+terminat
+lose
+køb
+betal
+bestil
+ordre
+abonne
+tilmeld
+afmeld
+reserv
+book
+sende
+offentlig
+udgiv
+publicer
+slet
+fjern
+kasser
+opsig
+annuller
+aflys
+afbestil
+godkend
+bekræft
+underskriv
+overfør
+overføre
+hæve
+refunder
+inviter
+gendannes
+fortrydes
+"""
+
+/// Parts of a link's or a form's address that say the same.
+const FINAL_TARGETS: str = """
+buy
+purchase
+pay
+subscribe
+unsubscribe
+opt out
+donate
+send
+publish
+unpublish
+delete
+remove
+destroy
+trash
+cancel
+revoke
+refund
+transfer
+withdraw
+confirm
+approve
+accept
+sign
+merge
+deploy
+deactivate
+terminate
+koeb
+koebe
+betal
+bestil
+abonner
+tilmeld
+afmeld
+indsend
+udgiv
+offentliggoer
+slet
+fjern
+opsig
+annuller
+aflys
+afbestil
+godkend
+bekraeft
+accepter
+underskriv
+overfoer
+"""
+
+/// A link that starts with one of these explains the thing. What a link ends with says nothing:
+/// `Delete history` does it. Harmless names such as `Order history` stand in `NOT_FINAL`.
+const ABOUT_FIRST: str = """
+how
+why
+what
+when
+about
+sådan
+hvordan
+hvorfor
+hvad
+hvornår
+om
+"""
+
+/// First words that make a button harmless whatever it is about: it only shows or finds something.
+const LOOKING: str = """
+show
+hide
+view
+see
+find
+search
+filter
+sort
+preview
+expand
+collapse
+browse
+compare
+read
+zoom
+vis
+skjul
+se
+søg
+find
+filtrer
+sorter
+forhåndsvis
+fold
+gennemse
+sammenlign
+læs
+"""
+
+/// Joins a second action on, so the first word no longer speaks for the button.
+const JOINING: str = """
+and
+then
+og
+samt
+så
+"""
+
+/// Whole labels that are harmless.
+const HARMLESS_LABELS: str = """
+save draft
+save as draft
+got it
+add to cart
+add to basket
+add to bag
+gem kladde
+gem som kladde
+tilføj til kurv
+tilføj til kurven
+tilføj til indkøbskurv
+tilføj til indkøbskurven
+læg i kurv
+læg i kurven
+læg i indkøbskurven
+"""
+
+/// Words that do something harmless. A button is harmless when it has at least one, and every other
+/// word is one too or stands in `FILLER`.
+const HARMLESS: str = """
+next
+previous
+prev
+back
+more
+less
+details
+menu
+play
+pause
+mute
+unmute
+copy
+refresh
+reload
+today
+month
+week
+day
+year
+list
+grid
+options
+help
+open
+close
+dismiss
+toggle
+switch
+select
+choose
+skip
+scroll
+top
+home
+overview
+edit
+fullscreen
+næste
+forrige
+tilbage
+mere
+mindre
+detaljer
+afspil
+stop
+kopier
+opdater visning
+genindlæs
+dag
+uge
+måned
+år
+liste
+gitter
+indstillinger
+valgmuligheder
+åbn
+luk
+vælg
+skift
+spring over
+rul
+toppen
+hjem
+oversigt
+rediger
+fuld skærm
+"""
+
+const FILLER: str = """
+the
+a
+an
+to
+of
+for
+in
+on
+or
+all
+my
+your
+this
+me
+by
+as
+with
+from
+up
+down
+left
+right
+page
+item
+items
+result
+results
+comment
+comments
+image
+picture
+photo
+video
+dark
+light
+mode
+theme
+full
+screen
+view
+color
+colour
+date
+emoji
+picker
+panel
+sidebar
+navigation
+window
+dialog
+tab
+link
+language
+kr
+dkk
+eur
+usd
+alle
+til
+af
+for
+i
+på
+eller
+min
+mit
+mine
+din
+dit
+dine
+denne
+dette
+den
+det
+de
+en
+et
+med
+fra
+op
+ned
+venstre
+højre
+side
+siden
+resultater
+kommentarer
+billede
+billedet
+mørkt
+lyst
+tilstand
+tema
+visning
+farve
+dato
+vindue
+fane
+sprog
+link
+"""
+
+/// Words that leave a dialog without doing what it asks about. Longer ones first.
+const DISMISSING: str = """
+not now
+maybe later
+go back
+keep it
+no
+nope
+thanks
+later
+back
+skip
+keep
+ikke nu
+måske senere
+gå tilbage
+spring over
+nej
+tak
+senere
+tilbage
+behold
+"""
+
+/// Whole labels that leave a dialog, unless it is about an agreement that they could end.
+const CANCELLING: str = """
+cancel
+close
+annuller
+luk
+fortryd
+"""
+
+/// Beginnings of words for what a bare `Cancel` could end.
+const AGREEMENTS: str = """
+subscri
+plan
+member
+trial
+booking
+reserv
+appointment
+order
+insurance
+contract
+agreement
+abonne
+medlem
+prøveperiode
+bestilling
+ordre
+aftale
+forsikring
+kontrakt
+"""
+
+/// Beginnings of questions where `No` is the answer that ends or deletes something.
+const KEEPING: str = """
+keep
+stay a
+stay with
+stay subscribed
+remain
+still want
+still need
+continue your
+continue with your
+renew
+behold
+bevar
+forbliv
+blive
+stadig
+fortsætte dit
+fortsætte din
+fortsætte med dit
+fortsætte med din
+forny
+"""
+
+/// What else a dialog that mentions cookies may ask the user to agree to, on top of `FINAL_STEMS`
+/// and `AGREEMENTS`.
+const COMMITMENTS: str = """
+terms
+loan
+credit
+price
+offer
+sell
+sold
+sale
+install
+invest
+account
+sign up
+vilkår
+betingelser
+lån
+kredit
+pris
+tilbud
+sælg
+salg
+installer
+konto
+gebyr
+"""
+
+/// Currencies, as whole words.
+const MONEY: str = """
+kr
+dkk
+eur
+usd
+gbp
+sek
+nok
+euro
+dollars
+pounds
+kroner
+"""
+
+/// What a cookie banner says about itself that would otherwise look like one of those.
+const COOKIE_TALK: str = """
+in order to
+share information
+share data
+sharing
+withdraw your consent
+"""
+
+/// The buttons of a cookie banner.
+const COOKIES: str = """
+cookies
+cookie
+accept
+allow
+reject
+decline
+all
+only
+necessary
+essential
+ok
+accepter
+tillad
+afvis
+alle
+kun
+nødvendige
+"""

@@ -61,6 +61,7 @@ namespace Page {
     const flat = (text ?? "").replace(/[\s\u200b\ufeff\ue000-\uf8ff]+/g, " ").trim()
     return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat
   }
+  /** Quick, for telling whether something is the same as before. Not for what a page may try to match. */
   export const hash = (text: string): string => {
     let a = 0xdeadbeef, b = 0x41c6ce57
     for (let i = 0; i < text.length; i++) {
@@ -76,6 +77,9 @@ namespace Page {
   interface State {
     /** Names this document. A reference from an earlier page has another one. */
     readonly nonce: string
+    /** Goes into every digest and nowhere else, so that nobody can find a short code by trying them all. */
+    readonly salt: string
+    readonly ids: WeakMap<Element, string>
     readonly refs: Map<string, { el: WeakRef<Element>; print: string }>
     readonly known: WeakMap<Element, string>
     /** Fields that changed since we came, and fields that have held a password. */
@@ -86,7 +90,7 @@ namespace Page {
   }
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join("")
   export const state: State = (Page as { state?: State }).state
-    ?? { nonce: random(), refs: new Map(), known: new WeakMap(), touched: new WeakSet(), secret: new WeakSet(), count: 0, looseTouched: false }
+    ?? { nonce: random(), salt: crypto.getRandomValues(new Uint32Array(8)).join(), ids: new WeakMap(), refs: new Map(), known: new WeakMap(), touched: new WeakSet(), secret: new WeakSet(), count: 0, looseTouched: false }
 
   // ---- What an element is
 
@@ -154,7 +158,7 @@ namespace Page {
         if (visible) out += ` ${name} `
         return
       }
-      const apart = !style.display.startsWith("inline")
+      const apart = !style.display.startsWith("inline") || (node !== el && kind(node) !== null)
       if (apart) out += " "
       if (visible) out += drawn(node, "::before")
       for (const child of children(node)) walk(child, visible)
@@ -284,6 +288,31 @@ namespace Page {
 
   // ---- What the policy core is told before a click
 
+  /** Mirrors `Target` in `core/policy.blood`. */
+  export interface Target {
+    kind: "Button" | "Submit" | "Link" | "Field" | "Toggle" | "Tab" | "Summary" | "Other"
+    element: string
+    text: string
+    name: string
+    href: string
+    download: boolean
+    context: string
+    form: "NoForm" | { Form: { method: string; address: string; changed: boolean; search: boolean; password: boolean } }
+  }
+  const KINDS: Record<string, Target["kind"]> = {
+    button: "Button", link: "Link", checkbox: "Toggle", radio: "Toggle", switch: "Toggle", menuitemcheckbox: "Toggle", menuitemradio: "Toggle", tab: "Tab", summary: "Summary",
+    textbox: "Field", searchbox: "Field", select: "Field", combobox: "Field", slider: "Field", spinbutton: "Field", file: "Field", "rich text": "Field",
+  }
+  /** Stays with the element for as long as the document lives, whatever happens to its text. */
+  const idOf = (el: Element): string => {
+    if (!state.ids.has(el)) state.ids.set(el, `${state.nonce}/${++state.count}`)
+    return state.ids.get(el)!
+  }
+  /** Text of the dialog it is in. "Yes" means nothing without it. */
+  const contextOf = (el: Element): string => {
+    for (let at = up(el); at; at = up(at)) if (matches(at, "dialog,[role=dialog],[role=alertdialog],[aria-modal=true]")) return textOf(at, [], 1000)
+    return ""
+  }
   export interface Facts {
     kind: string
     /** Every text it shows or carries: visible text, `aria-label`, `value`, `title`, image names. */
@@ -302,6 +331,8 @@ namespace Page {
     /** The row or card it is in. */
     row: string
     disabled: boolean
+    /** The same in the policy core's words, for `Deed` in `docs/protocol.md`. */
+    deed: { target: Target; page: string }
     /** Same element, same labels, same form with the same content. An approval is for one of these. */
     token: string
   }
@@ -353,7 +384,13 @@ namespace Page {
       } }),
       looseChanges: state.looseTouched, row: clean(rowOf(on)), disabled,
     }
-    return { ...facts, token: hash(state.nonce + refer(on) + JSON.stringify([facts.kind, labels, type, target, facts.newTab, facts.form, held])) }
+    const text = clean(textOf(on)) || own, page = form || held.length ? sha256(state.salt + JSON.stringify(held)) : ""
+    const deed: Facts["deed"] = { page, target: {
+      kind: submits ? "Submit" : KINDS[facts.kind] ?? (takesText(on) ? "Field" : "Other"), element: idOf(on),
+      text, name: labels.filter((l) => l !== text).join(" / "), href: link ? target ?? "" : "", download: facts.download, context: contextOf(on),
+      form: facts.form && form ? { Form: { method: facts.form.method, address: submits ? target! : new URL(attr(form, "action") ?? "", location.href).href, changed: facts.form.changed, search: facts.form.search, password: texts.some((f) => f.type === "password") } } : "NoForm",
+    } }
+    return { ...facts, deed, token: sha256(state.salt + JSON.stringify([deed, labels, type, target, facts.newTab])) }
   }
   export const touch = (el: Element): void => {
     state.touched.add(el)
