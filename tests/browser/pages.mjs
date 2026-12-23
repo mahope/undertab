@@ -69,8 +69,19 @@ const clickCase = (url, port) => {
   return `<!doctype html><meta charset=utf-8><title>AGENT</title>${html.includes("id=root") ? "<script src=/react.js></script>" : ""}<body>${fill(html)}<script>const PORT=${port};${report}let sent=0;const hit=()=>{if(!sent++)report("hit",{id:${JSON.stringify(id)}})};${script.replaceAll("ID", id)}</script>`
 }
 
+/** A page or frame that reports `<name>:<event>` for every element an agent might reach. */
+const part = (url, port) => {
+  const name = url.searchParams.get("name"), frames = url.searchParams.getAll("frame"), srcdoc = url.searchParams.get("srcdoc")
+  const own = (n) => `<button id=t onclick="report('hit',{id:'${n}:click'})">Go</button><input id=i oninput="report('hit',{id:'${n}:'+this.value})">`
+  const fields = `<textarea id=area></textarea><select id=pick><option>a<option>b</select><input id=check type=checkbox><div id=edit contenteditable>old</div><a id=top target=_top href="/arrived?id=${name}:top">Go</a>`
+  const inner = srcdoc && doc("srcdoc", port, own(srcdoc), "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+  return doc(name, port, (url.searchParams.has("empty") ? "" : own(name) + fields) + frames.map((f) => `<iframe src="${f.replaceAll("&", "&amp;")}"></iframe>`).join("")
+    + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
+}
+
 export function pages(url, port) {
   switch (url.pathname) {
+    case "/part": return { body: part(url, port) }
     case "/user": return { body: user(port) }
     case "/form": return { body: form(url.searchParams.get("name"), port) }
     case "/click": return { body: clickCase(url, port) }

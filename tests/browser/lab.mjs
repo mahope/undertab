@@ -60,7 +60,7 @@ export async function startLab(kind, { where = "profile" } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${root}/extension/dist`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--window-size=1400,900", `${site.url}/user`])
+    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${root}/extension/dist`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", `${site.url}/user`])
     const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
@@ -96,6 +96,7 @@ async function startSite() {
     }
     if (q.method === "OPTIONS") return r.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }).end()
     if (url.pathname === "/arrived") site.hits.add(url.searchParams.get("id"))
+    if (url.pathname === "/never") return // A page that never finishes loading.
     const page = pages(url, site.port)
     if (!page) return r.writeHead(404).end()
     r.writeHead(200, { "content-type": page.type ?? "text/html; charset=utf-8", ...page.headers }).end(page.body)

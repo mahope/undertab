@@ -1,11 +1,10 @@
-// Question 5: is a click made inside the page enough? node clicks.mjs <vivaldi|chrome> <click|click_events|debugger_click> [part/parts]
+// Question 5: is a click made inside the page enough? node clicks.mjs <vivaldi|chrome> <click|click_events|debugger_click>
 // One click at a time, each on a freshly loaded page in a background tab.
 import { load, sleep, until, withLab } from "./lab.mjs"
 import { CASES } from "./pages.mjs"
 
-const [kind, method, slice = "1/1"] = process.argv.slice(2)
-const [part, parts] = slice.split("/").map(Number)
-const names = Object.keys(CASES).filter((_, i) => i % parts === part - 1)
+const [kind, method] = process.argv.slice(2)
+const names = Object.keys(CASES)
 const out = await withLab(kind, {}, async (lab) => {
   const { site, x } = lab, a = await lab.agent(), results = {}, loadBefore = load(), began = Date.now()
   const windows = () => x("search", "--onlyvisible", "--name", ".").split("\n").filter(Boolean)
@@ -42,7 +41,7 @@ const out = await withLab(kind, {}, async (lab) => {
     if (dialog.length) { x("key", "Escape"); await sleep(300) }
   }
   await reset()
-  if (names.includes("file chooser")) {
+  {
     // The same chooser opened by a real key press, to prove that this test can see one.
     const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=file%20chooser&id=control` }), open = windows()
     await a.must({ do: "show", tab }); await a.must({ do: "click_events", tab, selector: "#t" }); await sleep(300)
@@ -51,7 +50,7 @@ const out = await withLab(kind, {}, async (lab) => {
     x("key", "Escape"); await sleep(300)
     await reset()
   }
-  if (method !== "debugger_click" && part === 1) {
+  if (method !== "debugger_click") {
     const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=${encodeURIComponent("native select, choose option")}&id=set` })
     await a.must({ do: "select", tab, selector: "#t", value: "b" }); await sleep(300)
     results["native select, value set in the page"] = { hit: site.hits.has("set") }

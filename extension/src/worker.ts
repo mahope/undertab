@@ -1,7 +1,7 @@
 /** The service worker: receives requests from the host, asks the policy core, drives the tabs. */
 import { NATIVE_HOST } from "./name.js"
 import { Policy, type LEVEL } from "./policy.js"
-import { debuggerClick, debuggerType, inPage, loaded } from "./tabs.js"
+import { debuggerClick, debuggerType, inPage, loaded, type Target } from "./tabs.js"
 
 interface Request {
   do: string
@@ -27,14 +27,16 @@ const levels: Record<string, keyof typeof LEVEL> = {
   close: "read", fill: "write", select: "write", click: "write", click_events: "write", debugger_click: "write", debugger_type: "write",
 }
 
-/** Checks the tab's live address, not the one it was opened with. */
-async function allow(client: number, request: Request): Promise<number> {
+/** Checks the tab's live address, not the one it was opened with. Each frame is judged later, by its own. */
+async function allow(client: number, request: Request): Promise<Target> {
   const tab = request.tab ?? -1
   const ownsTab = owner.get(tab) === client
   const host = ownsTab ? new URL((await chrome.tabs.get(tab)).url ?? "").hostname : "unknown.invalid"
-  const decision = (await policy).decide(levels[request.do] ?? "final", host, { ownsTab, stopped: false, approved: false })
+  const core = await policy
+  const judge = (name: string) => core.decide(levels[request.do] ?? "final", name, { ownsTab, stopped: false, approved: false })
+  const decision = judge(host)
   if (decision !== "allow") throw new Error(`refused: ${decision}`)
-  return tab
+  return { tab, judge }
 }
 
 async function handle(client: number, request: Request): Promise<unknown> {
@@ -42,21 +44,21 @@ async function handle(client: number, request: Request): Promise<unknown> {
   switch (request.do) {
     case "open": {
       const url = new URL(request.url ?? "")
+      // The core sees only the host, and "settings" in chrome://settings looks like any other.
+      if (!/^https?:$/.test(url.protocol)) throw new Error("refused: not a web page")
       const decision = (await policy).decide("read", url.hostname, { ownsTab: true, stopped: false, approved: false })
       if (decision !== "allow") throw new Error(`refused: ${decision}`)
       const tab = await chrome.tabs.create({ url: url.href, active: false })
       owner.set(tab.id!, client)
-      await loaded(tab.id!)
+      try { await loaded(tab.id!) } catch (e) { await chrome.tabs.remove(tab.id!).catch(() => {}); throw e }
       return { tab: tab.id }
     }
     case "close":
-      await chrome.tabs.remove(await allow(client, request))
+      await chrome.tabs.remove((await allow(client, request)).tab)
       return {}
-    case "fill": case "select": {
-      const result = await inPage(await allow(client, request), request.do, selector, value)
-      if (!result.ok) throw new Error("the field did not keep the value")
+    case "fill": case "select":
+      await inPage(await allow(client, request), request.do, selector, value)
       return {}
-    }
     case "click": case "click_events":
       return inPage(await allow(client, request), request.do, selector)
     case "debugger_click":
@@ -109,6 +111,7 @@ port.onMessage.addListener(async (message: { client?: number; request?: Request 
   const { client, request } = message
   if (client === undefined || !request) return
   const answer = await handle(client, request).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }))
-  port.postMessage({ client, response: answer })
+  // The browser throws on an answer over its size limit. Without this the client would wait forever.
+  try { port.postMessage({ client, response: answer }) } catch { port.postMessage({ client, response: { error: "the answer could not be sent" } }) }
 })
 port.onDisconnect.addListener(() => console.error("host is gone:", chrome.runtime.lastError?.message))

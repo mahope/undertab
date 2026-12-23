@@ -1,5 +1,8 @@
 /// Carries messages between clients on loopback and the extension. Decides nothing.
 ///
+/// A client must keep its writing side open until it has its answers: the end of its stream means it
+/// has left, and answers still on the way are dropped.
+///
 /// One task blocks on standard input and hands whole frames over a channel; everything else runs
 /// on one poll loop. Windows can only poll sockets, so standard input needs a task of its own there,
 /// and using the same shape everywhere leaves one program to test.
