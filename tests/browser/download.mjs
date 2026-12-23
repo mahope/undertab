@@ -29,8 +29,8 @@ const out = await withLab(kind, options, async (lab) => {
   const a = await lab.agent(), us = await ours(lab)
   await us.tell("status")
   const { cases, check, user } = await suite(lab, a), tab = (await a.must({ do: "open", url: site.at("shop.test", "/page") })).tab
-  const folder = `${lab.env.HOME}/Downloads`, there = () => (fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).sort() : [])
-  const browserHas = () => us.inHidden("return (await chrome.downloads.search({})).map(i=>[i.state,i.danger,i.filename.split('/').at(-1)])")
+  const folder = lab.downloads, there = () => (fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).sort() : [])
+  const browserHas = () => us.inHidden("return (await chrome.downloads.search({})).map(i=>[i.state,i.danger,i.filename.split(/[\\\\/]/).at(-1)])")
   const same = (name, got, want) => { cases[name] = { pass: JSON.stringify(got) === JSON.stringify(want), got, want } }
   /** One download, and what lies in the folder that was not there before it. */
   const get = async (request) => { const before = new Set(there()), r = await a.ask({ do: "download", tab, ...request }); await sleep(150); return { r, files: there().filter((f) => !before.has(f)) } }

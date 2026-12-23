@@ -37,26 +37,31 @@ const asText = (blob: Blob) => new Promise<string>((ok, no) => {
   reader.readAsDataURL(blob)
 })
 
+/** How long each try may take. Now and then the browser never draws a tab in the background, and does at once when it is asked anew. */
+const WAITS = [1500, 1500, 3000, 5000]
+
 export async function picture(target: Target, format: "png" | "jpeg"): Promise<Picture> {
   const { tab, signal } = target
   // A frame can come and go between two looks. The browser tells of each.
-  let moved = false
+  let moved = false, silent = 0
   const heard = ({ tabId }: { tabId: number }) => { if (tabId === tab) moved = true }
   chrome.webNavigation.onCommitted.addListener(heard)
   try {
-    for (let tries = 1; ; tries++) {
+    for (let tries = 1; ; ) {
       moved = false
       const before = await cover(target)
       const taken = await attached(tab, async (send) => {
         // A tab in the background has drawn nothing yet. This makes it draw without coming to the front.
         await send("Emulation.setFocusEmulationEnabled", { enabled: true })
         return send<{ data: string }>("Page.captureScreenshot", { format: "png" })
-      }, { signal, limitMs: 5000 }).catch((e: unknown) => { if (e instanceof Silent && tries < 3) return undefined; throw e })
-      // Now and then the browser never draws a tab in the background, and does when it is asked anew.
+      }, { signal, limitMs: WAITS[silent]! }).catch((e: unknown) => { if (!(e instanceof Silent)) throw e
+        if (++silent === WAITS.length) throw new Failure("failed", "the browser does not draw this tab while it is in the background. Open the address again, or use read")
+        return undefined
+      })
       if (!taken) continue
       const after = await cover(target)
       if (moved || JSON.stringify(before) !== JSON.stringify(after)) {
-        if (tries === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")
+        if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")
         continue
       }
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(taken.data), (c) => c.charCodeAt(0))]))

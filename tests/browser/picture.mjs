@@ -1,12 +1,13 @@
 // A picture of a tab that lies behind the user's: what is on it, what is painted over, when there is none, and
-// whether the user notices. node picture.mjs <vivaldi|chrome>
+// whether the user notices. node picture.mjs <vivaldi|chrome> [dots of the screen for each of the page's, as 1.5]
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
-import { report, sleep, suite, until, withLab } from "./lab.mjs"
+import { PLAIN, report, sleep, suite, until, withLab } from "./lab.mjs"
 import { serve } from "./own-site.mjs"
+import { dotsOf } from "./png.mjs"
 
-const [kind] = process.argv.slice(2)
+const [kind, scale] = process.argv.slice(2)
 // Text in a colour that nothing else on the page has. If one dot of it is on the picture, the field could be read.
 const SECRET = "color:#ff00ff;background:#fff;font:bold 30px monospace;border:0;"
 const field = (more) => `<input style="${SECRET}" ${more}>`
@@ -36,33 +37,37 @@ fs.writeFileSync(`${beside}/in.js`, "const f=document.createElement('iframe');f.
 fs.writeFileSync(`${beside}/box.html`, "<p>saved logins")
 
 /** Dots of the picture as red, green and blue. */
-const dots = ({ data }) => execFileSync("ffmpeg", ["-loglevel", "error", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { input: Buffer.from(data, "base64"), maxBuffer: 1 << 28 })
+const dots = ({ data, mime }) => mime === "image/png" ? dotsOf(Buffer.from(data, "base64")) : execFileSync("ffmpeg", ["-loglevel", "error", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { input: Buffer.from(data, "base64"), maxBuffer: 1 << 28 })
 const count = (rgb, near) => { let n = 0; for (let i = 0; i < rgb.length; i += 3) if (near(rgb[i], rgb[i + 1], rgb[i + 2])) n++; return n }
 const pink = (r, g, b) => r > 180 && b > 180 && g < 140, black = (r, g, b) => r + g + b < 20
 
-const out = await withLab(kind, { beside }, async (lab) => {
+const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-factor=${scale}`] : [] }, async (lab) => {
   const a = await lab.agent(), { cases, check, user } = await suite(lab, a), ms = []
   const open = async (host, path) => { const { tab } = await a.must({ do: "open", url: site.at(host, path) }); await sleep(300); return tab }
   const shoot = async (tab, format = "png") => { const from = performance.now(), r = await a.ask({ do: "screenshot", tab, format }); if (!r.error) ms.push(Math.round(performance.now() - from)); return r }
 
   let tab = await open("shop.test", "/plain")
-  for (const format of ["png", "jpeg"]) {
+  for (const format of PLAIN ? ["png"] : ["png", "jpeg"]) { // The other needs ffmpeg.
     const p = await shoot(tab, format), rgb = p.error ? Buffer.alloc(0) : dots(p), green = count(rgb, (r, g, b) => r < 20 && g > 180 && b < 20)
     cases[`a picture as ${format}`] = { pass: p.mime === `image/${format}` && rgb.length === p.width * p.height * 3 && green > rgb.length / 3 * 0.9, answer: p.error ?? `${p.width} x ${p.height}`, kilobytes: Math.round((p.data?.length ?? 0) * 0.75 / 1024) }
   }
-  const covered = async (name, tab, { seen = false } = {}) => {
-    const p = await shoot(tab), rgb = p.error ? Buffer.alloc(0) : dots(p), left = count(rgb, pink)
+  // Vivaldi now and then never draws a tab with frames in frames. Then an agent opens the address again, as it is told.
+  const undrawn = []
+  const covered = async (name, place, { seen = false } = {}) => {
+    let p = await shoot(typeof place === "string" ? await open("shop.test", place) : place)
+    if (typeof place === "string" && /does not draw/.test(p.message)) { undrawn.push(name); p = await shoot(await open("shop.test", place)) }
+    const rgb = p.error ? Buffer.alloc(0) : dots(p), left = count(rgb, pink)
     cases[name] = { pass: !p.error && (seen ? left > 100 : left === 0 && count(rgb, black) > 300), answer: p.message ?? "ok", readable: left, covered: count(rgb, black) }
     if (!cases[name].pass && p.data) fs.writeFileSync(`build/results/${kind}-picture-${name.replace(/\W+/g, "-")}.png`, Buffer.from(p.data, "base64"))
   }
-  await covered("a field without a secret is seen, or the rest proves nothing", await open("shop.test", "/secret?what=none"), { seen: true })
+  await covered("a field without a secret is seen, or the rest proves nothing", "/secret?what=none", { seen: true })
   for (const [what, name] of Object.entries({ password: "a password", card: "a card number", code: "a one-time code", number: "a card number in a field that does not say so", area: "a password in a text area", choice: "a card's month in a list", rich: "a password in rich text that sticks out", zoomed: "a security code in a box that is scaled", turned: "a security code in a box that is turned", shadow: "a code in a closed shadow root" }))
-    await covered(name, await open("shop.test", `/secret?what=${what}`))
+    await covered(name, `/secret?what=${what}`)
   tab = await open("shop.test", "/secret?what=shown")
   await a.must({ do: "read", tab })
   await sleep(2500)
   await covered("a password that the page has made visible since it was read", tab)
-  for (const how of ["plain", "scaled", "turned"]) await covered(`a card number two frames down, ${how}`, await open("shop.test", `/around?how=${how}`))
+  for (const how of ["plain", "scaled", "turned"]) await covered(`a card number two frames down, ${how}`, `/around?how=${how}`)
 
   await check("a secret in a frame that nobody can place", await open("shop.test", "/hidden"), { do: "screenshot", format: "png" }, "not_supported", [])
   await check("a refused frame in the tab", await open("shop.test", "/mixed"), { do: "screenshot", format: "png" }, "blocked_site", [])
@@ -74,14 +79,14 @@ const out = await withLab(kind, { beside }, async (lab) => {
   }
   await check("a secret that will not hold still", await open("shop.test", "/restless"), { do: "screenshot", format: "png" }, "failed", [])
   const others = await open("notes.test", "/other")
-  await check("a frame of another extension", others, { do: "screenshot", format: "png" }, "not_supported: a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff", [])
-  await check("reading beside a frame of another extension", others, { do: "read" }, "ok", [])
+  if (!lab.shared) await check("a frame of another extension", others, { do: "screenshot", format: "png" }, "not_supported: a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff", [])
+  if (!lab.shared) await check("reading beside a frame of another extension", others, { do: "read" }, "ok", [])
   await check("a format that is not known", tab, { do: "screenshot", format: "gif" }, "bad_request", [])
   await check("the browser's own tabs", 1, { do: "screenshot", format: "png" }, "foreign_tab", [])
   const { tabs } = await a.must({ do: "list" })
   const told = await user()
   ms.sort((x, y) => x - y)
-  return { browser: lab.version, tabs: tabs.length, user: told, ms: { median: ms[ms.length >> 1], longest: ms.at(-1), of: ms.length }, cases }
+  return { browser: lab.version, tabs: tabs.length, user: told, undrawn, ms: { median: ms[ms.length >> 1], longest: ms.at(-1), of: ms.length }, cases }
 })
 report(out)
 site.close()

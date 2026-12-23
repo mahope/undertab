@@ -37,7 +37,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("a file from a model", await there("b.txt 12 from"), true)
 
   const one = await cli("download", t, "--selector", "#d"), { text } = await server.tool("download", { tab, url: site.at("shop.test", "/file") })
-  same("files to the disk, by name and never by place", [one, text.includes("report (1).txt"), text.includes(lab.env.HOME) || text.includes("Downloads"), fs.readFileSync(`${lab.env.HOME}/Downloads/report (1).txt`, "utf8")], [{ name: "report.txt", size: 8 }, true, false, "a report"])
+  same("files to the disk, by name and never by place", [one, text.includes("report (1).txt"), text.includes(path.dirname(lab.downloads)) || /downloads[\\/]/i.test(text), fs.readFileSync(path.join(lab.downloads, "report (1).txt"), "utf8")], [{ name: "report.txt", size: 8 }, true, false, "a report"])
 
   same("code without the right", [(await cli("script", t, "1")).error, (await server.tool("script", { tab, code: "1" })).error], ["script_off", "script_off"])
   await rights({ script: [{ site: "shop.test", until: "Forever" }] })
