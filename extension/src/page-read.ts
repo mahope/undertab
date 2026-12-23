@@ -164,7 +164,7 @@ namespace Page {
         if (field && !quiet && getComputedStyle(field).display !== "none") quiet = 1
         const mute = quiet > 0 || !seen || style.fontSize === "0px"
         for (const child of children(node)) {
-          if (closed && !(child instanceof Element && get.tag(child) === "summary")) continue
+          if (closed && !(child instanceof Element && opens(child))) continue
           visit(child, mute && child instanceof Text ? 2 : quiet, pointing, fold)
           if (full) break
         }

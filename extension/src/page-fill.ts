@@ -106,6 +106,7 @@ namespace Page {
     const it = isOn(el) === null ? pressed(el) : el
     if (isOn(it) === on) return null
     const why = await cleared(() => (isOn(it) === null ? no("not_supported", "the element cannot be checked") : locked(it)
+      ?? (reach(it).targets.length ? no("not_supported", "the element lies in a link or a button that acts; use click, which says what that is") : null)
       ?? (!on && (it instanceof HTMLInputElement ? it.type === "radio" : attr(it, "role") === "radio") ? no("not_supported", "a radio button is turned off by choosing another") : null)), go)
     if (why || isOn(it) === on) return why
     focus(it)

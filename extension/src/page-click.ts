@@ -26,12 +26,13 @@ namespace Page {
 
   /** Whether a press on what lies at some point counts as one on the element. */
   function counts(el: Element): (on: Element) => boolean {
-    const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = effect(el)
+    const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = reach(el)
     // What lies inside is as good as the element if it is no button of its own, or one that is called
-    // the same, and if the browser does the same with a click on it.
+    // the same, and if a click on it can get to the same things.
+    const alike = (a: Element[], b: Element[]) => { const x = new Set(a), y = new Set(b); return x.size === y.size && a.every((e) => y.has(e)) }
     const same = (on: Element) => {
-      const does = effect(on)
-      return does.does === wanted.does && (does.control ?? target) === (wanted.control ?? target)
+      const { targets, controls } = reach(on)
+      return alike(targets, wanted.targets) && alike([...controls, target], [...wanted.controls, target])
     }
     const part = (on: Element) => {
       for (let at: Element | null = on; at && at !== el && at !== target; at = over(at)) if (kind(at)) {
@@ -134,12 +135,12 @@ namespace Page {
 
   /** Why this is not something to click, whoever does it. `token`: only if it is still what was looked at when the click was allowed. */
   export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
-    const target = pressed(el), { control } = effect(el)
+    const target = pressed(el), { controls } = reach(el)
     if (token && token !== hit.token) return no("approval_void", "the element or its form has changed since the click was allowed")
     if (matches(target, ":disabled")) return no("not_supported", "the element is disabled")
     if (hit.download) return no("use_download", "a download link is not clicked; use download")
-    if (hit.double) return no("not_supported", "a click here could press two buttons at once")
-    if ([target, control].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")
+    if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
+    if ([target, ...controls].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")
     return target instanceof HTMLSelectElement ? no("not_supported", "a click opens no list here; use select") : null
   }
 
@@ -178,7 +179,7 @@ namespace Page {
     // The page has had the press. If it used it to turn this into another button, stop here.
     if (!get.connected(on)) return no("failed", "the page took the element away as it was pressed")
     const now = facts(el)
-    if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.form?.method !== hit.form?.method)
+    if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.reaches.join("\n") !== hit.reaches.join("\n") || now.form?.method !== hit.form?.method)
       return no("failed", "the page changed the element as it was pressed")
     // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
     // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.

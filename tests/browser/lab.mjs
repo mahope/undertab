@@ -23,9 +23,10 @@ const BROWSERS = {
 
 /**
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
- * default one inside a temporary home folder. The host is registered in the same folder.
+ * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
+ * arguments for the browser.
  */
-export async function startLab(kind, { where = "profile" } = {}) {
+export async function startLab(kind, { where = "profile", args = [] } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
@@ -69,7 +70,7 @@ export async function startLab(kind, { where = "profile" } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", `${site.url}/user`])
+    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
     const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.

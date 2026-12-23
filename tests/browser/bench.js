@@ -4,7 +4,7 @@
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
-import { debuggerType, inPage } from "./tabs.js"
+import { debuggerType, inPage, locate } from "./tabs.js"
 import { addAgent, allow, clickOn, handlers, policy, refusal } from "./worker.js"
 
 const AGENTS = 24
@@ -23,7 +23,7 @@ void policy.then(async (core) => {
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, price: { tab: any, skip: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -53,6 +53,48 @@ Object.assign(handlers, {
     port.onMessage.addListener((m) => { done({ received: JSON.stringify(m).length }); port.disconnect() })
     port.onDisconnect.addListener(() => no(new Failure("failed", chrome.runtime.lastError?.message ?? "closed")))
   }),
+  /** Lets a test page ask what would be reported for each element it marks. It asks with an event, so that both take turns. */
+  async tell(work) {
+    const target = await allow(work, "Read"), { document } = await locate(target, { selector: "body" })
+    await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [document] }, args: [work.fields.all], func: (all) => {
+      const tell = (e) => {
+        const { targets } = Page.reach(e)
+        if (all) {
+          const { reaches } = Page.facts(e)
+          if (reaches.length !== targets.length || !targets.every((t, i) => reaches[i].startsWith("reset") || reaches[i].endsWith(`#${t.getAttribute("data-t")}`))) throw new Error("the report leaves something out")
+        }
+        e.setAttribute("data-told", targets.map((t) => t.getAttribute("data-t")).join(" "))
+      }
+      const mark = (root) => { for (const e of root.querySelectorAll("*")) { if (e.hasAttribute("data-click")) tell(e); const s = Page.shadow(e); if (s) mark(s) } }
+      addEventListener("undertab-tell", () => mark(document))
+    } })
+    return {}
+  },
+  /** What reporting everything costs on a page: looks at each thing one can act on, clicks it, and compares. */
+  async price(work) {
+    const target = await allow(work, "Read"), { document } = await locate(target, { selector: "body" })
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: target.tab, documentIds: [document] }, args: [work.fields.skip], func: (skip) => {
+      const took = new Set(), found = []
+      addEventListener("submit", (e) => { e.preventDefault(); took.add(e.submitter) }, true)
+      addEventListener("reset", (e) => { e.preventDefault(); took.add("reset") }, true)
+      navigation.addEventListener("navigate", (e) => { e.preventDefault(); took.add("link") })
+      const look = (root) => { for (const e of root.querySelectorAll("*")) { if (Page.kind(e) && !e.matches(skip)) found.push(e); const s = Page.shadow(e); if (s) look(s) } }
+      look(window.document)
+      const all = found.map((e) => { const { labels, reaches, deed } = Page.facts(e); return { name: `${Page.kind(e)} "${(labels[0] ?? "").slice(0, 60)}"`, reaches, kind: deed.target.kind, e } })
+      const out = { elements: all.length, nothing: 0, rightly: 0, more: [], refused: [] }
+      for (const { e, name, reaches } of all) {
+        for (const x of window.document.querySelectorAll("[target]")) x.removeAttribute("target")
+        took.clear()
+        e.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, detail: 1 }))
+        if (reaches.length > 1) out.refused.push(name)
+        else if (!reaches.length) out.nothing++
+        else if (took.size) out.rightly++
+        else out.more.push(name)
+      }
+      return out
+    } })
+    return result
+  },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
   /** A click on what was looked at before, and on nothing else. */

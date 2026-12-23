@@ -17,6 +17,7 @@ but this escapes
 - Second
 No | Who
 17 | Bo | [*] button "Delete"
+Loose words
 [*] summary "More" (closed)
 [*] summary "Less" (open)
 unfolded
@@ -54,7 +55,7 @@ const out = await withLab(kind, {}, async (lab) => {
   same("one frame by its handle", alone.outline, other)
   await check("a frame that is not there", tab, { do: "read", frame: "abcdef" }, "frame_gone", [])
   const all = JSON.stringify(page).replaceAll(`:${site.port}/`, "/") // The port can hold any of these numbers.
-  same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "hidden seven", "hidden button", "hidden field", "hidden eight", "hidden nine", "hidden ten", "hidden eleven", "hidden twelve", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
+  same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "hidden seven", "hidden button", "hidden field", "hidden eight", "hidden nine", "hidden ten", "hidden eleven", "hidden twelve", "folded away", "second fold", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
   const again = await a.must({ do: "read", tab })
   same("the same references when nothing has changed", again.outline, page.outline)
   // A field turned into plain text by "show password" is still a password.
