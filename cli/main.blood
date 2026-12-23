@@ -152,6 +152,9 @@ pub enum Command {
     Uninstall { @cli.Command(help: "Only say what would be done") dry_run: bool }
     /// Say what is missing before calls can work.
     Doctor
+    /// Offer all of this as tools to an MCP client, which starts the command itself and speaks to it on
+    /// standard input and output. The client's settings must say who you are.
+    Mcp
 }
 
 /// A command that cannot be carried out as it is written.
@@ -291,7 +294,7 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
         }
         .Script { tab, code, frame } => { r.action = "script"; r.raw("tab", "$tab"); r.text("code", if code == "-" { read_input()? } else { code.clone() }); r.maybe("frame", frame) }
         .Cancel(call) => { r.action = "cancel"; r.text("call", call) }
-        .Key { .. } | .Install { .. } | .Uninstall { .. } | .Doctor => return .None
+        .Key { .. } | .Install { .. } | .Uninstall { .. } | .Doctor | .Mcp => return .None
     }
     .Some(r)
 }
@@ -303,11 +306,16 @@ priv fn reads_input(c: Command) -> bool {
 
 priv fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str(text)) }
 
+/// Who is calling, or what is wrong with the name.
+priv fn caller(o: Options) -> Result<str, str> {
+    let agent = o.agent ?? return .Err("say who you are, with --agent or UNDERTAB_AGENT")
+    if is_agent_name(agent) { .Ok(agent.clone()) } else { .Err("a name is lower-case letters, digits and hyphens, at most 64") }
+}
+
 /// Makes one call and prints what came of it.
 priv fn carry_out(o: Options, move r: Request) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio } {
-    let agent = o.agent ?? return wrong(o, "say who you are, with --agent or UNDERTAB_AGENT")
-    if !is_agent_name(agent) { return wrong(o, "a name is lower-case letters, digits and hyphens, at most 64") }
+    let agent = match caller(o) { .Ok(name) => name, .Err(why) => return wrong(o, why) }
     if o.timeout < 1 || o.timeout > 600 { return wrong(o, "--timeout is 1 to 600 seconds") }
     if o.id is .Some(id) {
         if id.is_empty() || id.len() > 64 || steers_any(id) { return wrong(o, "--id is 1 to 64 characters") }
@@ -328,7 +336,7 @@ priv fn carry_out(o: Options, move r: Request) -> u8
     exit_code(answer)
 }
 
-priv fn steers_any(text: str) -> bool { clean_line(text) != text }
+pub fn steers_any(text: str) -> bool { clean_line(text) != text }
 
 /// Saves the picture and leaves its path in the answer in place of the data.
 priv fn save_picture(path: str, v: std.json.Value) -> Answer needs { std.sys.Fs } {
@@ -359,7 +367,7 @@ pub fn without_keys(text: str, args: [str]) -> str {
 }
 
 priv fn run_command(args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Tty } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Tty, std.tasks.Tasks } {
     let o = try { cli.try_parse_env_as<Options>("", "")? } catch { u => {
         u.message = without_keys(u.message, args)
         return cli.report(u)
@@ -378,6 +386,12 @@ priv fn run_command(args: Vec<str>) -> u8
             let gone = try { uninstall(dry_run)? } catch { Stuck { why } => return failed(o, FAILED, "stuck", why) }
             tell(o, if gone.is_empty() { "Nothing here was made by `$NAME install`." } else if dry_run { "Would remove:" } else { "Removed:" }, gone)
             DONE
+        }
+        .Mcp => {
+            let agent = match caller(o) { .Ok(name) => name, .Err(why) => return wrong(o, why) }
+            let path = o.key_file ?? key_file(agent) ?? return failed(o, NO_KEY, "no_key", "no folder for keys; use --key-file")
+            if path == "-" { return wrong(o, "the key cannot come from standard input, where the MCP client is") }
+            serve_mcp(agent, path)
         }
         _ => diagnose(o)
     }

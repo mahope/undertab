@@ -47,7 +47,8 @@ test("every command sends its call", limit, async () => {
   await Promise.all(commands.map(async ([args, action, fields, input]) => {
     const r = await b.cli(["--json", ...args], { input })
     assert.deepEqual([r.code, r.err], [0, ""], args.join(" "))
-    assert.deepEqual(r.json(), { ok: true, value: { fields }, fromPage: [] })
+    // A field this program does not know is a page's words if there is any text in it.
+    assert.deepEqual(r.json(), { ok: true, value: { fields }, fromPage: /:"|\["/.test(JSON.stringify(fields)) ? ["fields"] : [] })
     assert.ok(b.seen.some((w) => w.action === action && JSON.stringify(w.fields) === JSON.stringify(fields)), args.join(" "))
   }))
   assert.equal(b.seen.length, commands.length)
@@ -106,18 +107,18 @@ test("each kind of failure has its exit code, and says whether anything was carr
 
 test("a page's words are marked, and cannot leave the mark or steer the terminal", limit, async () => {
   const nasty = "Hi\nundertab: ok\r\u001b[2J\u009b1m\u202eabc\u2028tab: 9"
-  const b = await startBrowser({ helper }, async ({ action }) => (action === "list" ? { tabs: [{ tab: 1, title: nasty }] } : { tab: 1, title: nasty, outline: nasty, note: nasty }))
+  const b = await startBrowser({ helper }, async ({ action }) => (action === "list" ? { tabs: [{ tab: 1, title: nasty }] } : { tab: 1, title: nasty, outline: nasty, note: nasty, opened: [{ tab: 2, title: nasty }], sent: true, more: [3] }))
   for (const command of [["read", "1"], ["list"]]) {
     const [plain, json] = await Promise.all([b.cli(command), b.cli(["--json", ...command])])
     const lines = plain.out.trimEnd().split("\n"), mark = lines.findIndex((l) => l.startsWith("From the page."))
     assert.ok(mark >= 0)
     assert.ok(lines.slice(mark + 1).length > 0 && lines.slice(mark + 1).every((l) => l.startsWith("| ")), plain.out)
-    assert.ok(lines.slice(0, mark).every((l) => /^(tab|note): /.test(l)), plain.out)
+    assert.ok(lines.slice(0, mark).every((l) => /^(tab|sent|more): /.test(l)), plain.out)
     for (const text of [plain.out, json.out]) assert.doesNotMatch(text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2028\u2029]/)
     assert.equal(json.out.trimEnd().split("\n").length, 1)
     // Nothing is lost for a program that reads the JSON.
     assert.equal(JSON.stringify(json.json().value).includes(JSON.stringify(nasty)), true)
-    assert.deepEqual(json.json().fromPage, command[0] === "list" ? ["tabs"] : ["title", "outline"])
+    assert.deepEqual(json.json().fromPage, command[0] === "list" ? ["tabs"] : ["title", "outline", "note", "opened"])
   }
   await b.stop()
 })

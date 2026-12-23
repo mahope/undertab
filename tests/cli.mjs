@@ -8,7 +8,7 @@ import path from "node:path"
 import { after } from "node:test"
 import { Calls } from "../extension/dist/calls.js"
 import { newSecret } from "../extension/dist/keys.js"
-import { frame, HOST, reader, startHost } from "./host.mjs"
+import { endAll, frame, HOST, reader, startHost, track } from "./host.mjs"
 
 process.setMaxListeners(0) // One temporary home, one listener.
 
@@ -18,7 +18,7 @@ const secrets = []
 
 /** What a test that failed has left running would keep its file from ending. */
 const open = new Set()
-after(() => { for (const end of open) end() })
+after(() => { for (const end of open) end(); endAll() })
 
 /** An agent's key. Its secret is looked for in everything printed. */
 export async function key() { const k = await newSecret(); secrets.push(k.secret); return k }
@@ -43,7 +43,7 @@ export const tree = (dir) => fs.readdirSync(dir, { recursive: true }).sort().map
 
 /** Runs the program to its end. Nothing of the real user's surroundings reaches it. */
 export async function undertab(args, { dir, env = {}, input = "" }) {
-  const child = spawn(HOST, args, { env: { PATH: process.env.PATH, HOME: dir, ...env }, stdio: ["pipe", "pipe", "pipe"] })
+  const child = track(spawn(HOST, args, { env: { PATH: process.env.PATH, HOME: dir, ...env }, stdio: ["pipe", "pipe", "pipe"] }))
   let out = "", err = ""
   child.stdout.setEncoding("utf8").on("data", (d) => (out += d))
   child.stderr.setEncoding("utf8").on("data", (d) => (err += d))
@@ -63,9 +63,9 @@ export async function startBrowser(agents, run) {
   void (async () => { for (let m; (m = await host.browser.next()); ) { printed.push(m.toString()); void calls.receive(JSON.parse(m)) } calls.end() })()
   void host.exit.then(({ stderr }) => printed.push(stderr))
   for (const [id, { secret }] of Object.entries(agents)) saveKey(dir, id, secret)
-  open.add(() => { host.child.kill("SIGKILL"); calls.end() })
+  open.add(() => calls.end())
   return {
-    dir, host, seen, calls,
+    dir, host, seen, calls, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" },
     cli: (args, { agent = "helper", env, ...more } = {}) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: agent, ...env }, ...more }),
     /** `child` is started so that nothing cleans up after it. */
     kill: () => host.child.kill("SIGKILL"),
@@ -83,14 +83,15 @@ export function saveKey(dir, id, text, mode = 0o600) {
 /** Somebody else at the port. `answer(message, reply, socket)` gets whole messages as objects. */
 export async function startFalseHost(secret, answer) {
   const dir = home(), portFile = path.join(dir, "port"), got = []
-  const server = net.createServer(async (socket) => {
+  const sockets = new Set(), server = net.createServer(async (socket) => {
+    sockets.add(socket)
     socket.on("error", () => {})
     const from = reader(socket)
     for (let m; (m = await from.next()); ) { const message = JSON.parse(m); got.push(message); printed.push(m.toString()); answer(message, (o) => socket.write(frame(JSON.stringify(o))), socket) }
   })
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok))
-  open.add(() => server.close())
+  open.add(() => { server.close(); for (const s of sockets) s.destroy() })
   fs.writeFileSync(portFile, `${server.address().port}\n`)
   saveKey(dir, "helper", secret)
-  return { got, stop: () => server.close(), cli: (args) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" } }) }
+  return { got, dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" }, stop: () => server.close(), cli: (args) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" } }) }
 }

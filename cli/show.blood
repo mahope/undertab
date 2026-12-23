@@ -10,7 +10,8 @@ pub const NOBODY: u8 = 4
 pub const UNKNOWN: u8 = 5
 pub const NO_KEY: u8 = 6
 
-/// Fields of an answer that hold a page's words. Everything else comes from the extension.
+/// Fields of an answer that hold a page's words. So does any other field with text in it that is not in
+/// `OWN_FIELDS`: a later extension may answer with more than this program knows.
 const PAGE_FIELDS: str = """
 url
 title
@@ -20,6 +21,11 @@ tabs
 selected
 returned
 name
+"""
+
+const OWN_FIELDS: str = """
+mime
+saved
 """
 
 /// Codes for something in the way that is neither the rules nor the user.
@@ -53,6 +59,18 @@ page_gone
 
 priv fn holds(list: str, word: str) -> bool {
     for line in list.lines() { if !word.is_empty() && line == word { return true } }
+    false
+}
+
+priv fn is_from_page(name: str, v: std.json.Value) -> bool { holds(PAGE_FIELDS, name) || (has_text(v) && !holds(OWN_FIELDS, name)) }
+
+priv fn has_text(v: std.json.Value) -> bool {
+    match v {
+        .Str(_) => return true
+        .List { items } => for i in 0..items.len() { if has_text(items[i]) { return true } }
+        .Object { values, .. } => for i in 0..values.len() { if has_text(values[i]) { return true } }
+        _ => {}
+    }
     false
 }
 
@@ -119,7 +137,9 @@ pub fn as_json(answer: Answer) -> str {
     match answer {
         .Value(v) => {
             let words: Vec<str> = []
-            for name in PAGE_FIELDS.lines() { if v.get_view(name) is .Some(_) { words.push("\"$name\"") } }
+            if v is .Object { keys, values } {
+                for i in 0..keys.len() { if is_from_page(keys[i], values[i]) { words.push(to_json(.Str(keys[i].clone()))) } }
+            }
             "{\"ok\":true,\"value\":${to_json(v)},\"fromPage\":[${std.text.join(words, ",")}]}"
         }
         .Refused { code, message, .. } => json_error(code, message, may_be_done(answer))
@@ -139,7 +159,7 @@ pub fn as_text(v: std.json.Value) -> str {
     if v is .Object { keys, values } {
         for i in 0..keys.len() {
             let name = clean_line(keys[i])
-            if holds(PAGE_FIELDS, name) { page.push(quote(name, values[i])) } else { out.push("$name: ${plain(values[i])}\n") }
+            if is_from_page(keys[i], values[i]) { page.push(quote(name, values[i])) } else { out.push("$name: ${plain(values[i])}\n") }
         }
     }
     if !page.is_empty() {
