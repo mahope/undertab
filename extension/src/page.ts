@@ -22,6 +22,8 @@ namespace Page {
     changed?: string[]
     /** For "disarm": the press would have hit something else, and was stopped. */
     missed?: boolean
+    /** For "disarm": the click reached the element. */
+    came?: boolean
     /** The page has not shown the outcome yet. */
     later?: boolean
     point?: { x: number; y: number }
@@ -31,7 +33,7 @@ namespace Page {
   export async function run(ask: Ask): Promise<Answer> {
     if (ask.do === "read") { const part = read(ask); return typeof part === "string" ? { problem: part } : { part } }
     if (ask.do === "seen") return { changed: seen() }
-    if (ask.do === "disarm") return { missed: disarm() }
+    if (ask.do === "disarm") return disarm()
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
     if (typeof el === "string") return { problem: ask.do === "checked" ? "the choice was made, but the page replaced the element, so the outcome is unknown; read it again" : el }

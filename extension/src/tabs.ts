@@ -124,10 +124,11 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   }
   const facts = await look(token)
   if (facts.download) throw new Error("a download link is not clicked; use download")
+  if (facts.double) throw new Error("a click here could press two buttons at once")
   // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
   // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
   const modifiers = facts.newTab || (facts.kind === "button" && !facts.deed.target.href) ? 2 : 0
-  await attached(tab, async (send) => {
+  const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
     await send("Emulation.setFocusEmulationEnabled", { enabled: true })
@@ -148,10 +149,14 @@ export async function debuggerClick(target: Target, where: Where, token?: string
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
     // No answer means that the press did something: the page left, or shows a dialog.
-    if ((await askPage(tab, frame, { do: "disarm" }, 1000).catch(() => null))?.missed) throw new Error("the page moved the element just before the press, which was stopped")
+    const guard = await askPage(tab, frame, { do: "disarm" }, 1000).catch(() => null)
+    if (guard?.missed) throw new Error("the page moved the element just before the press, which was stopped")
     // Detaching at once can drop what the click started.
     await new Promise((r) => setTimeout(r, 100))
+    return guard?.came
   })
+  // The page can move another frame over the element, and nothing in this one hears of a press there.
+  if (came === false) throw new Error("the click was not seen to reach the element, so what it did is unknown; read the page again")
   return follow(tab, frame, { sent: true, hit: facts, changed: [] })
 }
 

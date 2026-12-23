@@ -68,22 +68,25 @@ namespace Page {
 
   /**
    * A press from the debugger goes to a point, and the page can put something else there at the last
-   * moment. Armed, the page scripts stop a press that lands on anything else.
+   * moment. Armed, the page scripts stop a press that lands on anything else. They hear nothing of one
+   * that lands in another frame, so they also tell whether the click came.
    */
-  let guard: { good: (on: Element) => boolean; until: number; missed: boolean } | null = null
-  export const arm = (el: Element): void => { guard = { good: counts(el), until: performance.now() + 3000, missed: false } }
-  /** Ends the guard and says whether it stopped the press. */
-  export const disarm = (): boolean => { const { missed } = guard ?? { missed: false }; guard = null; return missed }
+  let guard: { good: (on: Element) => boolean; until: number; missed: boolean; came: boolean } | null = null
+  export const arm = (el: Element): void => { guard = { good: counts(el), until: performance.now() + 3000, missed: false, came: false } }
+  /** Ends the guard. `missed`: it stopped the press. `came`: the click reached the element. Neither is said by a new document. */
+  export const disarm = (): { missed?: boolean; came?: boolean } => { const { missed, came } = guard ?? {}; guard = null; return missed === undefined ? {} : { missed, came: came! } }
   export const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]
   export function onPress(e: MouseEvent): void {
     // Expires by itself, or a click of the user's could meet it if the worker is gone.
     if (!guard || !e.isTrusted || e.timeStamp > guard.until) return
     // The rest of the press goes where this one went. The page may have heard it first and moved things
     // since, so its own target counts. Only what lies in a closed shadow root has to be looked up.
-    if (e.type === "pointerdown") {
+    const { good } = guard, lands = () => {
       const on = e.composedPath()[0], inner = on instanceof Element && shadow(on) ? at(e.clientX, e.clientY) : null
-      guard.missed = !(on instanceof Element && (guard.good(on) || (inner && within(inner, on) && guard.good(inner))))
+      return on instanceof Element && (good(on) || (!!inner && within(inner, on) && good(inner)))
     }
+    if (e.type === "pointerdown") guard.missed = !lands()
+    if (e.type === "click" && !guard.missed) guard.came ||= lands()
     if (guard.missed) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 
@@ -131,6 +134,7 @@ namespace Page {
     if (token && token !== hit.token) return no("the element or its form has changed since the click was allowed")
     if (matches(target, ":disabled")) return no("the element is disabled")
     if (hit.download) return no("a download link is not clicked; use download")
+    if (hit.double) return no("a click here could press two buttons at once")
     if ([target, control].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("a click opens no file chooser here; use upload")
     if (target instanceof HTMLSelectElement) return no("a click opens no list here; use select")
     const place = point(el)

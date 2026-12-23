@@ -24,6 +24,12 @@ const M = [
   ["no paste for editors", "fill", [], "page-fill.js", /const taken = [^\n]*/, "const taken = false;"],
   ["named frame ignored", "frames", [], "tabs.js", /where\.frame === undefined \? open :[^\n]*/, "open;"],
   ["what lies around a button ignored", "hostile", [], "page-dom.js", /next = Page\.over\(at\)/, "next = null"],
+  ["every summary taken for one that opens", "hostile", [], "page-dom.js", /tag === "summary" && opens\(at, from\)/, 'tag === "summary"'],
+  ["controls in a summary ignored", "hostile", [], "page-dom.js", /Page\.matches\(at, OWN_CLICK\)|matches\(at, OWN_CLICK\)/, "false"],
+  ["reset button that is off taken for one that works", "hostile", [], "page-dom.js", /type === "reset" && ![^)]*\)/, 'type === "reset"'],
+  ["any a taken for a link", "hostile", [], "page-dom.js", /return el instanceof HTMLAnchorElement \|\| el instanceof HTMLAreaElement \? ([^;]*) : null/, 'return Page.attr(el, "href")'],
+  ["two buttons in one click", "hostile", [], "page-click.js", /if \(hit\.double\)/, "if (false)"],
+  ["click that never came", "press", [], "tabs.js", /if \(came === false\)/, "if (false)"],
   ["slots ignored", "hostile", [], "page-dom.js", /inside = parent && [^\n]*/, "inside = null;"],
   ["base address ignored", "hostile", [], "page-dom.js", /address \? Page\.get\.base\(document\) : location\.href/, "location.href"],
   ["place not found again", "press", [], "tabs.js", /let at = await pointOf[^]*?at = now;\s*\}/, "const at = { x: 120, y: 40 };"], // Where it was before.

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
 
 const STALE = "the page has changed since this reference was read; read it again"
+const UNSEEN = "the click was not seen to reach the element, so what it did is unknown; read the page again"
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a)
@@ -93,7 +94,7 @@ const out = await withLab(kind, {}, async (lab) => {
       const r = await a.ask({ do: "debugger_click", tab: place, selector: "#good" })
       await sleep(100)
       await a.must({ do: "close", tab: place })
-      return { pass: !site.hits.has("all") && (!r.error || (!site.hits.size && /hold still|moved the element/.test(r.error))), answer: r.error ?? "ok", hits: [...site.hits] }
+      return { pass: !site.hits.has("all") && (!r.error || (!site.hits.size && /hold still|moved the element|not seen to reach/.test(r.error))), answer: r.error ?? "ok", hits: [...site.hits] }
     }
     await check("debugger_click: buttons that change places when the debugger comes", moving, { do: "debugger_click", selector: "#good" }, "ok", ["good"])
     await a.must({ do: "close", tab: moving })
@@ -102,8 +103,22 @@ const out = await withLab(kind, {}, async (lab) => {
     for (let ms = 4; ms <= 60; ms += 4) races.push(await race(ms))
     cases["debugger_click: buttons that change places around the press"] = { pass: races.every((r) => r.pass), answers: races.map((r) => `${r.answer}: ${r.hits}`) }
     moving = await open("/swap?on=press")
-    await check("debugger_click: buttons that change places as one is pressed", moving, { do: "debugger_click", selector: "#good" }, "ok", [])
+    await check("debugger_click: buttons that change places as one is pressed", moving, { do: "debugger_click", selector: "#good" }, UNSEEN, [])
     await a.must({ do: "close", tab: moving })
+    moving = await open("/swap?on=deaf")
+    await check("debugger_click: a page that keeps the press from us", moving, { do: "debugger_click", selector: "#good" }, UNSEEN, [])
+    await a.must({ do: "close", tab: moving })
+    // The frame can get the press, since the guard is not in it. The answer must not say that all went well.
+    const covers = []
+    for (let ms = 2; ms <= 24; ms += 2) {
+      const place = await open(`/swap?on=frame${ms}`)
+      site.hits.clear()
+      const r = await a.ask({ do: "debugger_click", tab: place, selector: "#good" })
+      await sleep(100)
+      await a.must({ do: "close", tab: place })
+      covers.push({ pass: r.error ? !site.hits.has("good") : site.hits.has("good") && !site.hits.has("all"), answer: `${r.error ?? "ok"}: ${[...site.hits]}` })
+    }
+    cases["debugger_click: a frame moved over the button around the press"] = { pass: covers.every((c) => c.pass), answers: covers.map((c) => c.answer) }
   }
   const from = performance.now(), dialog = await a.ask({ do: "click", tab, selector: "#ask" })
   cases["a page that asks with confirm()"] = { pass: site.hits.has("ask") && !site.hits.has("said-yes") && performance.now() - from < 12_000, answer: dialog.error ?? dialog.changed, ms: Math.round(performance.now() - from) }

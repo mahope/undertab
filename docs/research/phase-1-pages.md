@@ -63,7 +63,9 @@ Four agents with 25 React fields each: 0 of 100 wrong in both browsers. The cont
 
 A click is refused if the element is covered (the answer says by what). Something clickable inside it covers it too, unless it has the same name and the browser does the same with a click on it. A click is also refused if the element is disabled, a download link, a file field or a `select`. Otherwise it is sent, and the answer lists what was seen to change: content, address, a value, focus, or that the page went away. An empty list means that nothing was seen within a second, not that nothing happened. A page that changes by itself also gives a change.
 
-**Debugger clicks go to a point, and the page can move things.** It can notice the debugger, the drawing and the pointer. So the place is found again with the pointer already on it, up to three times, and an element that does not hold still is refused. A page can still be faster than that. The page scripts therefore stop a press that lands on anything else, before the page's elements hear of it. In 15 tries with two buttons that changed places 4 to 60 ms after the pointer came, two presses were stopped this way, and the wrong button was never pressed. The guard covers the frame the element is in, not a frame that is moved over it at the last moment.
+**Debugger clicks go to a point, and the page can move things.** It can notice the debugger, the drawing and the pointer. So the place is found again with the pointer already on it, up to three times, and an element that does not hold still is refused. A page can still be faster than that. The page scripts therefore stop a press that lands on anything else, before the page's elements hear of it. In 15 tries with two buttons that changed places 4 to 60 ms after the pointer came, some presses were stopped this way, and the wrong button was never pressed.
+
+**The guard does not reach into another frame.** A page that moves a frame over the button just before the press gets the press into that frame: 7 of 12 tries in Chrome. This cannot be stopped. The scripts do notice that the click never came to the element, and the answer is then an error that says the outcome is unknown. The same goes for a page that moves the button between press and release.
 
 The share of the 28 elements from phase 0 is **19 in both browsers** for a click in the page. The editor that reacts to focus now works; the download link is now refused on purpose. Debugger clicks: 25 in both.
 
@@ -79,6 +81,7 @@ The share of the 28 elements from phase 0 is **19 in both browsers** for a click
 | `labels` | Every text on it: label, visible text, `value`, `title`, image names, text drawn by a style |
 | `unnamedImage` | It shows an image that nothing describes, so the labels may not be the whole truth |
 | `target`, `newTab`, `download` | Where it leads, for links and submit buttons, also when they lie around what is clicked |
+| `double` | The click could press two buttons at once. Such a click is refused |
 | `form` | Whether it submits, the method, whether anything has changed or is filled in, whether it is a search form or holds a secret |
 | `looseChanges` | A field outside every form was changed. Many pages send without a form |
 | `row` | The row or card it is in, for the approval window |
@@ -91,7 +94,9 @@ A click that carries a `token` is refused if anything behind it has changed sinc
 
 **Pages that lie.** The scripts run in the extension's isolated world, so replaced functions do not reach them. Elements are shared, though: `<input name=action>` hides the form's real address from any script that asks for `form.action`, and `<img name=querySelectorAll>` does the same to the document. The scripts therefore take every such property from the browser's own prototypes. The test page does both, and more.
 
-**Buttons in buttons.** A click rises, so a page needs no tricks with functions to hide where it leads: `<a href="…"><span role=button>Read</span></a>` is a button that follows a link. The scripts follow the click outwards, through labels and slots, also in closed shadow roots, to the link or submit button that takes it. They report its address, form and names together with the element's own. Tried out in Chrome: a link around a plain button or a text field is followed, one around a checkbox, a `summary` or a reset button is not, and a submit button wins over a link around it. `deed.target.kind` is then `Link` or `Submit`, since the core judges the address of links only.
+**Buttons in buttons.** A click rises, so a page needs no tricks with functions to hide where it leads: `<a href="…"><span role=button>Read</span></a>` is a button that follows a link. The scripts follow the click outwards, through labels and slots, also in closed shadow roots, to the link or submit button that takes it. They report its address, form and names together with the element's own. A link around a plain button or a text field is followed, one around a checkbox or a working reset button is not, and a submit button wins over a link around it. A `summary` takes the click only if it is the first one directly in a `details`, and not if the click hits a control or a label in it. `deed.target.kind` is then `Link` or `Submit`, since the core judges the address of links only.
+
+The test does not trust these rules. A page nests 64 things inside a link and inside a submit button, clicks each itself, and notes which clicks the outer one took. Every one of those must have been reported. This showed that the browsers differ: a label inside a submit button presses that button too in Vivaldi, but not in Chrome. It is reported in both. If the label also belongs to another submit button, one click could press two, and it is refused. Where the rules are unsure they report the link or button, so a click that does nothing can be reported as one that sends.
 
 **What this cannot tell:** what the page's code does with a click. A "Read more" button can delete an account. Nor can a frame tell that the page around it has covered it, when clicked in the page.
 
@@ -124,7 +129,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 ## Do the tests notice?
 
-`tests/browser/broken.mjs` breaks 24 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+`tests/browser/broken.mjs` breaks 30 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
 
 ## Proposed changes to the spec
 

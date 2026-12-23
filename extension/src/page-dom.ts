@@ -63,8 +63,11 @@ namespace Page {
     return false
   }
   /** A link's address as written. Links in a drawing have an older way to write it, and can be animated. */
-  export const hrefOf = (el: Element): string | null =>
-    (el instanceof SVGAElement && el.href.animVal) || (attr(el, "href") ?? Element.prototype.getAttributeNS.call(el, "http://www.w3.org/1999/xlink", "href"))
+  export const hrefOf = (el: Element): string | null => {
+    if (el instanceof SVGAElement) return el.href.animVal || (attr(el, "href") ?? Element.prototype.getAttributeNS.call(el, "http://www.w3.org/1999/xlink", "href"))
+    // An `a` in a formula is no link, and must not pass for the one around it.
+    return el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement ? attr(el, "href") : null
+  }
 
   export const clean = (text: string | null | undefined, limit = 200): string => {
     // Private use characters are icons. Quotes and brackets are the outline's own marks.
@@ -335,6 +338,8 @@ namespace Page {
     target?: string
     newTab: boolean
     download: boolean
+    /** One click could set off two things, and `target` is only one of them. Such a click is refused. */
+    double: boolean
     /** `changed`: a field differs from how the page was served, or was changed since we came. */
     form?: { submits: boolean; method: string; changed: boolean; filled: boolean; search: boolean; secret: boolean }
     /** A field outside every form was changed. Many pages send without a form. */
@@ -375,44 +380,60 @@ namespace Page {
     control: Element | null
     /** The nearest real button. */
     button: Element | null
+    /** A submit button around a label, which a click on the label can press as well. */
+    also: Element | null
+  }
+  /** Clicks on these in a `summary` do not open it, but rise on. More than Chromium's own list, to be safe. */
+  const OWN_CLICK = "button,input,select,textarea,label,details,iframe,embed,object,audio,video,img[usemap],[tabindex]"
+  /** Whether a `summary` opens its `details` and so takes a click on `el`. Any other `summary` is only text. */
+  function opens(summary: Element, el: Element): boolean {
+    const details = get.parent(summary)
+    if (!(details instanceof HTMLDetailsElement)) return false
+    for (let first = get.first(details); first !== summary; first = get.next(first!)) if (first instanceof Element && get.tag(first) === "summary") return false
+    // What a slot shows in it, or lies in a shadow root in it, may rise on. So it counts as if it did.
+    for (let at: Element | null = el; at !== summary; at = up(at)) if (!at || get.parent(at) instanceof ShadowRoot || matches(at, OWN_CLICK) || get.tag(at).includes("-")) return false
+    return true
   }
   /**
    * What the browser itself does with a click here. The click rises until something takes it, so a page
    * can put another "button" inside the link or the submit button. The rules are Chromium's, tried out:
-   * a link around a plain button is followed, one around a checkbox is not.
+   * a link around a plain button is followed, one around a checkbox is not. Where they differ between a
+   * page's click and a user's, or are not known, the click is taken to rise on.
    */
   export function effect(el: Element): Effect {
-    const out: Effect = { does: null, control: null, button: null }, labels = new Set<Element>()
-    let taken = false, off: Element | null = null
+    const out: Effect = { does: null, control: null, button: null, also: null }, labels = new Set<Element>()
+    let taken = false, off: Element | null = null, from = el
     for (let at: Element | null = el, next: Element | null; at; at = next) {
       next = over(at)
       const button = at instanceof HTMLButtonElement || (at instanceof HTMLInputElement && BUTTON_TYPES.has(at.type)) ? at : null
       const tag = get.tag(at), type = button?.type ?? (at instanceof HTMLInputElement ? at.type : tag)
       out.button ??= button
-      if (hrefOf(at) !== null && (tag === "a" || tag === "area")) return { ...out, does: at }
+      if (hrefOf(at) !== null) return { ...out, does: at }
       if (button && formOf(button)) {
         const submits = type === "submit" || type === "image"
         // The browser passes over one that is turned off, but the page can turn it on again.
         if (submits && matches(button, ":disabled")) off ??= button
         else if (submits) return { ...out, does: button }
-        else if (type === "reset") break
+        else if (type === "reset" && !matches(button, ":disabled")) break
       }
-      if (type === "checkbox" || type === "radio" || tag === "summary") break
+      if (type === "checkbox" || type === "radio" || (tag === "summary" && opens(at, from))) break
       // A label presses its control, and that click rises from there. Not if a control inside it was hit.
       if (at instanceof HTMLLabelElement && at.control && !taken && !labels.has(at)) {
         labels.add(at)
         out.control ??= at.control
-        next = at.control
+        // Vivaldi presses this one too, Chrome does not.
+        for (let x = next; x && !out.also; x = over(x)) if (x instanceof HTMLButtonElement && x.type === "submit" && formOf(x)) out.also = x
+        next = from = at.control
       } else taken ||= !!button || at instanceof HTMLInputElement || tag === "select" || tag === "textarea"
     }
-    return { ...out, does: off }
+    return { ...out, does: off ?? out.also }
   }
   export function facts(el: Element): Facts {
-    const on = pressed(el), { all: labels, images } = names(on), { does, control, button } = effect(el)
+    const on = pressed(el), { all: labels, images } = names(on), { does, control, button, also } = effect(el)
     const own = on === el ? "" : textOf(el, images)
     if (own && !labels.some((l) => l.includes(own))) labels.push(own)
     // What lies around it says what the click does as much as its own text.
-    for (const x of new Set([does, control, button])) if (x && x !== on) {
+    for (const x of new Set([does, control, button, also])) if (x && x !== on) {
       const more = names(x)
       labels.push(...more.all.filter((l) => !labels.includes(l))); images.push(...more.images)
     }
@@ -433,7 +454,7 @@ namespace Page {
     const texts = fields.filter((f) => takesText(f)) as HTMLInputElement[]
     const facts = {
       kind: kind(on) ?? get.tag(on), labels, unnamedImage: images.includes("") || (!labels.length && getComputedStyle(on).backgroundImage !== "none"), type,
-      ...(target !== undefined && { target }), newTab: !["", "_self", "_parent", "_top"].includes(goes.toLowerCase()), download: link && attr(does, "download") !== null,
+      ...(target !== undefined && { target }), newTab: !["", "_self", "_parent", "_top"].includes(goes.toLowerCase()), download: link && attr(does, "download") !== null, double: !!also && does !== also,
       ...(form && { form: {
         submits, method: ((submits && attr(does, "formmethod")) || attr(form, "method") || "get").toLowerCase(),
         changed: fields.some((f) => state.touched.has(f) || fieldState(f) !== servedState(f)), filled: texts.some((f) => f.value !== ""),
