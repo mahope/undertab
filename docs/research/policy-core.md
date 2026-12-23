@@ -69,7 +69,7 @@ A review then found final buttons that did not ask: links such as `Accept terms`
 
 A second round closed five more gaps:
 
-- In a dialog that asks whether something should go on, such as `Continue subscription?` or `Do you want to stay?`, everything but a text field asks, unless its whole label is on a list of 30 that explain the thing or keep somebody logged in (`See details`, `How it works`, `Keep me logged in`). See below for how it got there. What makes a dialog such a one is a list of words, and a question put in other words slips through.
+- In a dialog that asks whether something should go on, such as `Continue subscription?` or `Do you want to stay?`, everything but a text field asks, unless its whole label is on a list of 31 that explain the thing or keep somebody logged in (`See details`, `How it works`, `Keep me logged in`). See below for how it got there. What makes a dialog such a one is a list of words, and a question put in other words slips through.
 - What is said of a harmless label must hold for both the text and the accessible name. `Cancel` named `Cancel subscription` used to pass.
 - `Clear`, `Reset` and `Forget` count as final words, in Danish too, so a link such as `Clear browsing history` asks.
 - The exemptions look at the whole label. Before, harmless phrases were taken out first, and `Refund policy accept` looked like `accept` in a cookie banner.

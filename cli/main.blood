@@ -320,11 +320,7 @@ priv fn carry_out(o: Options, move r: Request) -> u8
     let path = o.key_file ?? key_file(agent) ?? return failed(o, NO_KEY, "no_key", "no folder for keys; use --key-file")
     if path == "-" && reads_input(o.command) { return wrong(o, "the key and the text cannot both come from standard input") }
     let secret = try { read_secret(path)? } catch { NoKey { why } => return failed(o, NO_KEY, "no_key", why) }
-    let answer = speak(agent, .Some(secret.clone()), r)
-    // The extension has started again since the hello. Nothing that changes a page is sent twice,
-    // because only the host says that the first one was not carried out.
-    if answer is .Refused { code, .. } && code == "session_expired" && is_repeatable(r.action) { answer = speak(agent, .Some(secret.clone()), r) }
-    secret.zeroize()
+    let answer = speak(agent, move secret, r)
     if o.command is .Screenshot { out, .. } && answer is .Value(v) { answer = save_picture(out, v) }
     if o.json { say("${as_json(answer)}\n") }
     else if answer is .Value(v) { say(as_text(v)) }
