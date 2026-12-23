@@ -94,7 +94,7 @@ async function measure(request: Request): Promise<unknown> {
       await chrome.tabs.update(request.tab!, { active: true })
       return {}
     case "eval_blocked":
-      try { return { allowed: new Function("return 1")() === 1 } } catch (e) { return { allowed: false, error: String(e) } }
+      try { return { allowed: new Function("return 1")() === 1 } } catch (e) { return { allowed: false, message: String(e) } }
     case "raw_host": return new Promise((done) => {
       const port = chrome.runtime.connectNative(`${NATIVE_HOST}.limit_${request.size}`)
       port.onMessage.addListener((m: unknown) => { done({ received: JSON.stringify(m).length }); port.disconnect() })

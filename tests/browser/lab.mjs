@@ -75,14 +75,20 @@ export async function startLab(kind, { register = "profile" } = {}) {
 
 /** Serves the test pages and collects what they report. No measurement goes through devtools. */
 async function startSite() {
-  const site = { user: { loaded: false, value: "", events: [] }, forms: {}, hits: new Set() }
+  const site = { user: { loaded: false, value: "", events: [] }, forms: {}, hits: new Set() }, latest = {}
   const server = http.createServer(async (q, r) => {
     const url = new URL(q.url, "http://localhost")
     if (q.method === "POST") {
       let body = ""; for await (const part of q) body += part
       const data = JSON.parse(body)
-      if (url.pathname === "/report/user") { site.user.loaded = true; if ("value" in data) site.user.value = data.value; else if ("focused" in data) site.user.focused = data.focused; else site.user.events.push(data.event) }
-      if (url.pathname === "/report/form") site.forms[data.name] = data.values
+      const newer = (key) => data.nr > (latest[key] ?? 0) && (latest[key] = data.nr)
+      if (url.pathname === "/report/user") {
+        site.user.loaded = true
+        if ("value" in data) { if (newer("value")) site.user.value = data.value }
+        else if ("focused" in data) { if (newer("focused")) site.user.focused = data.focused }
+        else site.user.events.push(data.event)
+      }
+      if (url.pathname === "/report/form" && newer(data.name)) site.forms[data.name] = data.values
       if (url.pathname === "/report/hit") site.hits.add(data.id)
       return r.writeHead(204, { "access-control-allow-origin": "*" }).end()
     }

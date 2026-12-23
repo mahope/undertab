@@ -9,15 +9,15 @@ export async function inPage(tab: number, action: PageAction, selector: string, 
 }
 
 export async function loaded(tab: number): Promise<void> {
-  if ((await chrome.tabs.get(tab)).status === "complete") return
-  await new Promise<void>((done) => {
-    const seen = (id: number, change: { status?: string }) => {
-      if (id !== tab || change.status !== "complete") return
-      chrome.tabs.onUpdated.removeListener(seen)
-      done()
-    }
-    chrome.tabs.onUpdated.addListener(seen)
-  })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const seen = (id: number, change: { status?: string }) => { if (id === tab && change.status === "complete") resolve() }
+  // Listen before asking, or a page that finishes in between is waited for forever.
+  chrome.tabs.onUpdated.addListener(seen)
+  try {
+    if ((await chrome.tabs.get(tab)).status !== "complete") await promise
+  } finally {
+    chrome.tabs.onUpdated.removeListener(seen)
+  }
 }
 
 const attached = async <T>(tab: number, work: (send: (method: string, params: object) => Promise<unknown>) => Promise<T>): Promise<T> => {

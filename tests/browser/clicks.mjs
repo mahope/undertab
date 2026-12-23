@@ -7,7 +7,7 @@ const [kind, method, slice = "1/1"] = process.argv.slice(2)
 const [part, parts] = slice.split("/").map(Number)
 const names = Object.keys(CASES).filter((_, i) => i % parts === part - 1)
 const out = await withLab(kind, {}, async (lab) => {
-  const { site, x } = lab, a = await lab.agent(), results = {}, loadBefore = load()
+  const { site, x } = lab, a = await lab.agent(), results = {}, loadBefore = load(), began = Date.now()
   const windows = () => x("search", "--onlyvisible", "--name", ".").split("\n").filter(Boolean)
   // Every case starts with one tab, the user's, with the caret in its field.
   const reset = async () => {
@@ -17,6 +17,7 @@ const out = await withLab(kind, {}, async (lab) => {
       await until(() => site.user.focused, "", 400).catch(() => {})
       if (site.user.focused) return
       if (tries === 10) { lab.screenshot(`/tmp/lab-${kind}-reset.png`); throw new Error("the user's field does not get focus") }
+      if (tries) x("key", "Escape") // Vivaldi asks about downloads in a dialog over the user's page.
       x("mousemove", ...field(), "click", "1")
     }
   }
@@ -24,6 +25,7 @@ const out = await withLab(kind, {}, async (lab) => {
   for (const name of names) {
     await reset()
     const id = name.replace(/\W+/g, "-")
+    console.error(Math.round((Date.now() - began) / 1000), name)
     const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=${encodeURIComponent(name)}&id=${id}` })
     await sleep(150)
     if (site.hits.has(id)) throw new Error(`${name}: counted before the click`)
@@ -54,6 +56,6 @@ const out = await withLab(kind, {}, async (lab) => {
     await a.must({ do: "select", tab, selector: "#t", value: "b" }); await sleep(300)
     results["native select, value set in the page"] = { hit: site.hits.has("set") }
   }
-  return { kind, method, version: lab.version, load: [loadBefore, load()], cases: names.length, enough: names.filter((n) => results[n].hit).length, results }
+  return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, results }
 })
 console.log(JSON.stringify(out, null, 1))

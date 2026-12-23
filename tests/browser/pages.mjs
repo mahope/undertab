@@ -11,7 +11,8 @@ const reactBundle = () => `(()=>{const m={
 };const c={};const req=(n)=>{if(!c[n]){c[n]={exports:{}};m[n](c[n],c[n].exports,req)}return c[n].exports};
 globalThis.process={env:{NODE_ENV:"production"}};globalThis.React=req("react");globalThis.createRoot=req("react-dom/client").createRoot})()`
 
-const report = `const report=(where,data)=>fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true});`
+// Reports can overtake each other on the way, so each carries its number.
+const report = `let reports=0;const report=(where,data)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true}));`
 const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><title>${title}</title><body>${body}<script>const PORT=${port};${report}${script}</script>`
 
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
