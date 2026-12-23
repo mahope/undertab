@@ -5,9 +5,9 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 | Question | Answer |
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 431,776 states and 6,494,272 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 27 more were caught by other tests |
-| Do final buttons ask? | **75 of 75**, of which 25 were held out while the rules were written |
-| Do harmless buttons ask too? | **26 of 75.** Of the held-out ones, 10 of 25 |
+| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 32 more were caught by other tests |
+| Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
+| Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
 
 ## Order of the rules
@@ -17,7 +17,7 @@ The first that applies decides. No approval lifts a refusal, because refusals co
 1. Everything is stopped.
 2. The agent is unknown, or its access has run out.
 3. The tab belongs to someone else. `close` and `handoff` need no more than this, so an agent can leave a page that turned out to be blocked.
-4. Any touched address is not a web page, cannot be read, is blocked, or is outside the agent's sites. All are judged: page, frames, and where a link or form leads.
+4. Any touched address is not a web page, cannot be read, is blocked, or is outside the agent's sites. All are judged: page, frames, the file to download, and where a link or form leads. An action that does not name its element or file is refused too.
 5. The agent may only read, or has no right to run scripts there.
 6. `submit`, `upload` and `download` ask. `click` and `check` ask unless they are known to be harmless.
 
@@ -63,11 +63,13 @@ Each is exhaustive within its limits, and fails if it grows past 400,000 states.
 
 A link, tab, checkbox, search form or text field is harmless unless its label, its target or the dialog around it says something final. A button is final unless every word in it is known to be harmless, or it starts by saying that it shows or finds something. A form with changed content always asks, also when it is a login. The words are in `core/words.blood`.
 
-150 buttons in Danish and English, half of them final, were written before the rules, by a separate author who had not seen the design. A third was kept aside, unopened by the author of the rules until the rules were committed. They were not changed afterwards.
+150 buttons in Danish and English, half of them final, were written before the rules, by a separate author who had not seen the design. A third was kept aside, unopened by the author of the rules until the rules were committed.
+
+A review then found final buttons that did not ask: links such as `Accept terms` and `Delete history`, `No, cancel it` as the answer to `Keep your subscription?`, and `Accept` in a dialog that mentioned cookies next to a loan. The rules were tightened, and 15 buttons (`b151` to `b165`) were added to the ones in use. The held-out ones played no part in that, and gave the same result before and after.
 
 | | Final that ask | Harmless that also ask |
 |---|---|---|
-| Used while writing the rules | 50 of 50 | 16 of 50 (32 %) |
+| Used while writing the rules | 60 of 60 | 16 of 55 (29 %) |
 | Held out | **25 of 25** | **10 of 25 (40 %)** |
 
 What asks without need: labels the lists do not know (`Quote`, `Skip intro`, `Skriv ny mail`), final words in harmless places (`Remove filter`, `Show advanced publish settings`), filters and logins sent as forms.
@@ -75,8 +77,10 @@ What asks without need: labels the lists do not know (`Quote`, `Skip intro`, `Sk
 **How far to trust it**
 
 - None missed in 25 is compatible with a true rate of up to 11 % (95 % confidence).
+- It says little about the word lists. With the rule about final words removed, 55 of the 60 in use and all 25 held-out ones still ask, because what is unknown asks. The lists matter most where that default does not reach: links, and ways out of a dialog. The review found its mistakes there, and the held-out ones had missed them.
+- A bare `Cancel` in a dialog counts as leaving it, unless the dialog mentions something on a list of what can be cancelled, such as a subscription or an order. What the list does not know slips through. So does `No` as the answer to a question that is not in a dialog the page script can see.
 - The collection was made up, though to look like real sites. It was written by a language model, and so were the rules, so they may share blind spots.
-- Buttons are safe by default. Links and switches are not: a final link with bland text *and* a bland address does not ask, nor does a switch that takes effect at once. The collection has only seven final links and one final switch.
+- Buttons are safe by default. Links and switches are not: a final link with bland text *and* a bland address does not ask, nor does a switch that takes effect at once. The collection has only eleven final links and one final switch.
 - Two in five is a lot of questions. People who are asked too often stop reading. This should be measured on real sites before the lists are widened.
 - `open` can load an address that does something by being loaded, such as an unsubscribe link. It does not ask.
 - A page that lies about its own buttons is not caught.
@@ -85,8 +89,8 @@ What asks without need: labels the lists do not know (`Quote`, `Skip intro`, `Sk
 
 | | Phase 0 | Now |
 |---|---|---|
-| Module | 6,140 bytes, 2,595 compressed | 380,952 bytes, 116,946 compressed |
-| One decision | 2 to 4 µs in the browser | About 60 µs for a read and 80 µs for a click, in Node, with the full block list of 436 sites |
+| Module | 6,140 bytes, 2,595 compressed | 387,705 bytes, 118,659 compressed |
+| One decision | 2 to 4 µs in the browser | About 70 µs for a read and 90 µs for a click, in Node, with the full block list of 436 sites |
 
 In a real browser (Chrome 151, empty profile) a decision about opening a page took 96 µs, and the core was ready 31 ms after the worker started. The 28 frame tests from phase 0 pass there with the new core, and the same 19 of 28 test elements react to a click in the page. The extension judges those clicks as writing for now, so none of them ask.
 
@@ -99,5 +103,7 @@ The growth is reading and writing JSON, and Unicode text. The state goes in and 
 - German savings and cooperative banks each have their own domain, and most are missing.
 - Card issuers choose their own hosts for 3-D Secure, and change them.
 - Eight Danish bank sites refused automated reading, so their ownership rests on other sources.
+
+`js.stripe.com` and `m.stripe.network` sit as invisible frames on many ordinary shops. `screenshot` and clicks with the debugger touch every frame in the tab, so they are refused there. That is the safe side, since the same hosts show the card fields. Reading and clicking in the page's other frames still work.
 
 Extension stores are on the list as well, so that agents cannot install extensions.

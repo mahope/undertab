@@ -16,7 +16,8 @@ priv fn button(text: str) -> Target {
 }
 
 priv fn deed(action: Action) -> Deed {
-    Deed { agent: "a", action, tab: 1, document: "d", touches: ["https://shop.example/"], target: .None, page: "", detail: "" }
+    let target: Option<Target> = if action is .Check | .Click | .Submit | .Upload | .Download { .Some(button("Slet")) } else { .None }
+    Deed { agent: "a", action, tab: 1, document: "d", touches: ["https://shop.example/"], target, page: "", detail: "" }
 }
 
 priv fn decide(s: State, d: Deed) -> Decision { call(s.clone(), Call { deed: d.clone(), now: 0, ask: .None }).decision }
@@ -67,6 +68,30 @@ test "a link or form that leads to a blocked site is refused" {
 test "a download link must use the download action" {
     let link = Target { kind: .Link, href: "https://shop.example/a.zip", download: true, ..button("Zip") }
     assert decide(ready(), Deed { target: .Some(link), ..deed(.Click) }) == .Deny(.UseDownload)
+}
+
+test "the address of a download is judged" {
+    let shop = told(ready(), .SetAgent(Agent { scope: .Only(["shop.example"]), ..agent("a") }), 0)
+    let by_address = Deed { target: .None, ..deed(.Download) }
+    for d in [by_address.clone(), deed(.Download)] {
+        assert decide(ready(), Deed { detail: "https://shop.example/a.pdf", ..d.clone() }) is .Ask { .. }
+        assert decide(ready(), Deed { detail: "https://bank.example/a.pdf", ..d.clone() }) == .Deny(.BlockedSite)
+        assert decide(ready(), Deed { detail: "chrome://settings/", ..d.clone() }) == .Deny(.NotWeb)
+        assert decide(ready(), Deed { detail: "a.pdf", ..d.clone() }) == .Deny(.Malformed)
+        assert decide(shop, Deed { detail: "https://files.example/a.pdf", ..d.clone() }) == .Deny(.OutsideSites)
+    }
+    // Only an element without a web address of its own may come without the address.
+    assert decide(ready(), by_address) == .Deny(.Malformed)
+    assert decide(ready(), deed(.Download)) is .Ask { .. }
+    let link = Target { kind: .Link, href: "https://shop.example/a.pdf", ..button("Pdf") }
+    assert decide(ready(), Deed { target: .Some(link), ..deed(.Download) }) == .Deny(.Malformed)
+}
+
+test "an action on an element must name it" {
+    for a in [Action.Check, Action.Click, Action.Submit, Action.Upload] {
+        expect(decide(ready(), Deed { target: .None, ..deed(a) }) == .Deny(.Malformed), "$a")
+        expect(decide(ready(), Deed { target: .Some(Target { element: "", ..button("Slet") }), ..deed(a) }) == .Deny(.Malformed), "$a")
+    }
 }
 
 test "narrowing an agent" {
@@ -127,7 +152,7 @@ test "an approval works once and runs out" {
 
 test "an approval covers exactly one thing" {
     let d = deed(.Submit)
-    let target = Option.Some(button("Slet"))
+    let target = Option.Some(Target { element: "e2", ..button("Slet") })
     for other in [
         Deed { document: "d2", ..d.clone() }, Deed { page: "x", ..d.clone() }, Deed { detail: "x", ..d.clone() }, Deed { target: target.clone(), ..d.clone() }
         Deed { touches: ["https://shop.example/", "https://shop.example/"], ..d.clone() }, Deed { action: .Upload, ..d.clone() }

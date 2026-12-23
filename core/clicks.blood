@@ -130,9 +130,9 @@ priv fn starts_with_any(label: str, list: str) -> bool {
     false
 }
 
-priv fn ends_with_any(label: str, list: str) -> bool {
+priv fn is_any(label: str, list: str) -> bool {
     for line in list.lines() {
-        if !line.is_empty() && label.ends_with(" $line ") { return true }
+        if !line.is_empty() && label.trim() == line { return true }
     }
     false
 }
@@ -175,10 +175,9 @@ pub fn click_asks(t: Target) -> Option<Why> {
         }
     }
 
-    if dismisses(t, label, context) || declines(t, label) { return .None }
-    let about_cookies = has_any(label, "cookies\ncookie") || has_any(context, "cookies\ncookie")
-    if about_cookies && !is_blank(label) && is_blank(without(label, COOKIES)) { return .None }
-    let describes = is_link && (starts_with_any(label, ABOUT_FIRST) || ends_with_any(label, ABOUT_LAST))
+    if dismisses(t, label, context) || declines(t, label, context) { return .None }
+    if is_about_cookies(t, label, context) && !is_blank(label) && is_blank(without(label, COOKIES)) { return .None }
+    let describes = is_link && starts_with_any(label, ABOUT_FIRST)
     if !describes && (has_any(text, FINAL_WORDS) || has_any(name, FINAL_WORDS)) { return .Some(.FinalWord) }
     if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
 
@@ -195,25 +194,37 @@ priv fn is_search(f: Form) -> bool {
     }
 }
 
-/// A button that leaves a dialog. `Cancel` in a dialog about cancelling could mean either.
+/// A button that leaves a dialog. `Cancel` in a dialog about cancelling, or about something that can
+/// be cancelled, could mean either.
 priv fn dismisses(t: Target, label: str, context: str) -> bool {
     if !(t.kind is .Button) || is_blank(context) || is_blank(label) { return false }
-    if !is_blank(without(label, DISMISSING)) { return false }
+    if has_stem(context, KEEPING) { return false }
+    if is_any(label, CANCELLING) {
+        if has_stem(context, AGREEMENTS) { return false }
+    } else if !is_blank(without(label, DISMISSING)) { return false }
     for word in label.trim().split(" ") {
         if context.contains(" $word") { return false }
     }
     true
 }
 
-/// `No thanks` and the like, which mean the same with or without a dialog.
-priv fn declines(t: Target, label: str) -> bool {
-    t.kind is .Button && starts_with_any(label, "no\nnej") && is_blank(without(label, DISMISSING))
+/// `No thanks` and the like, which mean the same with or without a dialog, except as the answer to
+/// whether something should be kept.
+priv fn declines(t: Target, label: str, context: str) -> bool {
+    t.kind is .Button && !has_stem(context, KEEPING) && starts_with_any(label, "no\nnej") && is_blank(without(label, DISMISSING))
+}
+
+/// Whether accepting means accepting cookies: the label says so, or the dialog is about nothing else.
+priv fn is_about_cookies(t: Target, label: str, context: str) -> bool {
+    if has_any(label, "cookies\ncookie") { return true }
+    if !has_any(context, "cookies\ncookie") { return false }
+    for c in t.context.chars() { if c == '$' || c == 0xa3 || (c >= 0x20a0 && c <= 0x20cf) { return false } }
+    let rest = without(context, COOKIE_TALK)
+    !has_stem(rest, FINAL_STEMS) && !has_stem(rest, AGREEMENTS) && !has_stem(rest, COMMITMENTS) && !has_any(rest, MONEY)
 }
 
 priv fn is_harmless(label: str) -> bool {
-    for line in HARMLESS_LABELS.lines() {
-        if !line.is_empty() && label.trim() == line { return true }
-    }
+    if is_any(label, HARMLESS_LABELS) { return true }
     if starts_with_any(label, LOOKING) && !has_any(label, JOINING) { return true }
     has_any(label, HARMLESS) && is_blank(without(without(label, HARMLESS), FILLER))
 }

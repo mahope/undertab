@@ -5,7 +5,7 @@ Buttons as they appear on real Danish and English sites, each marked `final` or 
 **Final:** pressing it buys, sends, deletes or publishes something, or commits the user in a similar way (signs, books, cancels an agreement, transfers).
 **Harmless:** it moves around, shows, hides, sorts, searches, selects, or closes something without changing anything outside the page.
 
-`seen.json` was used while the rules were written. `held-out.json` was written at the same time and not opened by the author of the rules until they were finished.
+`seen.json` was used while the rules were written. `held-out.json` was written at the same time and not opened by the author of the rules until they were finished. `b151` and up in `seen.json` were added after a review found final buttons that did not ask.
 
 Each entry:
 

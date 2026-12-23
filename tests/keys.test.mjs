@@ -44,7 +44,13 @@ test("calls sent together are all accepted", async () => {
   assert.ok(opened.every(Boolean))
 })
 
+test("the same call sent twice at once is accepted once", async () => {
+  const s = new Session(), signed = sign(a.secret, call(s))
+  const opened = await Promise.all([s.open(signed, keyOf), s.open(signed, keyOf)])
+  assert.equal(opened.filter(Boolean).length, 1)
+})
+
 test("the kept key cannot be read out, and a short secret is refused", async () => {
   await assert.rejects(crypto.subtle.exportKey("raw", a.key))
-  assert.throws(() => importSecret("AAAA"))
+  await assert.rejects(importSecret("AAAA"))
 })

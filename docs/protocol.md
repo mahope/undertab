@@ -127,7 +127,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `click` | element, `position`: `{x, y}` from its corner, optional | `sent`, `changed`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
-| `download` | element or `url` | `name`, `size` | final |
+| `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
 | `cancel` | `call`: the `id` of another call. No `tab` | `cancelled` | |
 
@@ -155,8 +155,8 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `stopped` | The user has stopped all agents | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
 | `foreign_tab` | Not one of the agent's tabs | No |
-| `malformed`, `not_web` | An address that cannot be read or is not a web page | No |
-| `blocked_site`, `outside_sites` | The page, a frame, or where the element leads is off limits | No |
+| `malformed`, `not_web` | An address that cannot be read or is not a web page, or an action that does not say which element or file it is about | No |
+| `blocked_site`, `outside_sites` | The page, a frame, the file, or where the element leads is off limits | No |
 | `read_only`, `script_off` | The agent lacks the right | No |
 | `use_download` | A download link must go through `download` | With `download` |
 | `too_many_asks` | Five questions from this agent are open | When one is answered |
@@ -197,9 +197,9 @@ What the extension fills in for each call (`Deed`):
 | `agent` | The name whose signature was checked |
 | `document` | The browser's `documentId` for the frame the action runs in |
 | `touches` | For one frame: its address and that of every frame around it, up to the page. For `screenshot` and debugger input: every frame in the tab. For `open`: the address after `new URL(…).href`, which is then opened as it is |
-| `target` | What the page script reports about the element. Required for `click`, `check`, `submit`, `upload` and `download` |
+| `target` | What the page script reports about the element. Required, with its `element`, for `click`, `check`, `submit`, `upload`, and for `download` of an element. The core refuses the call without it. `null` for `download` with `url` |
 | `page` | A SHA-256 of the names and values in the element's form, `""` without a form. Not of things that change by themselves, or every approval would be void |
-| `detail` | File names and sizes for `upload`, the address for `download` |
+| `detail` | File names and sizes for `upload`. For `download`: the address of the file, which is `url` after `new URL(…).href`, or the link's `href`. The core judges it like the addresses in `touches`. `""` only for an element that has no web address itself, such as a button or a `blob:` link |
 
 An address comes from the browser: `tabs.get` for the page, `origin` and `location.ancestorOrigins` read in the extension's isolated world for frames. A frame without an address of its own has its maker's origin. A sandboxed one has `"null"`, which the core refuses.
 
@@ -212,7 +212,8 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
 4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
-6. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
+6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. The extension puts every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) to the core as an `Open` call, and cancels the download and deletes the file if one is refused.
+7. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
 
 ## Between the extension and the user's windows
 

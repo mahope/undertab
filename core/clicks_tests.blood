@@ -54,3 +54,38 @@ test "a dialog about something final makes its buttons ask, except the one that 
 test "a second action after a harmless one asks" {
     for text in ["Vis og kvitter", "Show and proceed", "Vis interesse"] { expect(click_asks(plain(text)) is .Some(_), text) }
 }
+
+test "a link that ends by naming a thing still does what it says" {
+    let link = Target { kind: .Link, href: "https://shop.example/next", ..plain("") }
+    for text in ["Accept terms", "I accept the terms", "Accepter vilkår", "Accepter betingelser", "Delete history", "Slet historik", "Clear history", "Terms: accept", "Hjælp: slet konto"] {
+        expect(click_asks(Target { text: text.clone(), ..link.clone() }) == .Some(.FinalWord), text)
+    }
+    for text in ["Order history", "Free cancellation policy", "Refund policy", "How to cancel", "Vilkår", "Hvordan sletter jeg min konto"] {
+        expect(click_asks(Target { text: text.clone(), ..link.clone() }) is .None, text)
+    }
+}
+
+test "a button that ends an agreement is not a way out of the dialog" {
+    for pair in [
+        ["No, cancel it", "Keep your subscription?"], ["Nej, annuller", "Vil du beholde dit abonnement?"], ["Cancel now", "Your Premium plan"]
+        ["Annuller nu", "Dit abonnement"], ["Cancel", "Your Premium plan"], ["Annuller", "Dit abonnement"], ["Cancel", "Keep your photos?"]
+        ["No", "Keep your subscription?"], ["Nej tak", "Vil du beholde dine billeder?"], ["Go", "Ready?"], ["No, cancel it", ""], ["Nej, annuller", ""]
+    ] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}")
+    }
+    for pair in [["No thanks", "Upgrade your plan"], ["Keep it", "Cancel your subscription?"], ["Nej tak", ""], ["Ikke nu", "Slet kontoen?"], ["Cancel", "Rename the file"]] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}")
+    }
+}
+
+test "accepting cookies is harmless only when nothing else is accepted" {
+    for pair in [
+        ["Accept", "By accepting you agree to the loan terms and our cookies policy"], ["Accepter", "Tilbud på 12.000 kr. Vi bruger cookies"]
+        ["Accept", "Only 20 kr a month. We use cookies"], ["Accept", "Only €20. We use cookies"], ["Accept", "Start your membership. We use cookies"], ["Accept cookies and terms", "We use cookies"]
+    ] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}")
+    }
+    for pair in [["Accept all", "We use cookies in order to improve the site and share information with partners."], ["Accepter", "Vi bruger cookies til statistik."], ["Accept cookies", "Read our terms"]] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}")
+    }
+}

@@ -183,12 +183,21 @@ støt
 indløs
 sælg
 invester
+clear history
 """
 
 /// Phrases that hold one of the words above and mean nothing of the kind.
 const NOT_FINAL: str = """
 sign in
 sign out
+cancellation policy
+cancellation terms
+cancellation guide
+refund policy
+refund terms
+refund status
+order history
+order status
 """
 
 /// Beginnings of words that make a dialog about something final, in any inflection.
@@ -311,39 +320,20 @@ underskriv
 overfoer
 """
 
-/// A link that starts with one of these, or ends with one of the next, is about the thing.
+/// A link that starts with one of these explains the thing. What a link ends with says nothing:
+/// `Delete history` does it. Harmless names such as `Order history` stand in `NOT_FINAL`.
 const ABOUT_FIRST: str = """
 how
 why
 what
 when
 about
-guide
-help
-terms
 sådan
 hvordan
 hvorfor
 hvad
 hvornår
 om
-vilkår
-betingelser
-hjælp
-"""
-const ABOUT_LAST: str = """
-policy
-history
-terms
-help
-guide
-faq
-status
-historik
-politik
-vilkår
-betingelser
-hjælp
 """
 
 /// First words that make a button harmless whatever it is about: it only shows or finds something.
@@ -581,35 +571,136 @@ sprog
 link
 """
 
-/// Words that leave a dialog without doing what it asks about.
+/// Words that leave a dialog without doing what it asks about. Longer ones first.
 const DISMISSING: str = """
-cancel
-close
+not now
+maybe later
+go back
+keep it
 no
 nope
 thanks
-not
-now
-maybe
 later
 back
-go
 skip
 keep
-it
-annuller
-luk
+ikke nu
+måske senere
+gå tilbage
+spring over
 nej
 tak
-ikke
-nu
-måske
 senere
 tilbage
-gå
 behold
+"""
+
+/// Whole labels that leave a dialog, unless it is about an agreement that they could end.
+const CANCELLING: str = """
+cancel
+close
+annuller
+luk
 fortryd
-spring over
+"""
+
+/// Beginnings of words for what a bare `Cancel` could end.
+const AGREEMENTS: str = """
+subscri
+plan
+member
+trial
+booking
+reserv
+appointment
+order
+insurance
+contract
+agreement
+abonne
+medlem
+prøveperiode
+bestilling
+ordre
+aftale
+forsikring
+kontrakt
+"""
+
+/// Beginnings of questions where `No` is the answer that ends or deletes something.
+const KEEPING: str = """
+keep
+stay a
+stay with
+stay subscribed
+remain
+still want
+still need
+continue your
+continue with your
+renew
+behold
+bevar
+forbliv
+blive
+stadig
+fortsætte dit
+fortsætte din
+fortsætte med dit
+fortsætte med din
+forny
+"""
+
+/// What else a dialog that mentions cookies may ask the user to agree to, on top of `FINAL_STEMS`
+/// and `AGREEMENTS`.
+const COMMITMENTS: str = """
+terms
+loan
+credit
+price
+offer
+sell
+sold
+sale
+install
+invest
+account
+sign up
+vilkår
+betingelser
+lån
+kredit
+pris
+tilbud
+sælg
+salg
+installer
+konto
+gebyr
+"""
+
+/// Currencies, as whole words.
+const MONEY: str = """
+kr
+dkk
+eur
+usd
+gbp
+sek
+nok
+euro
+dollars
+pounds
+kroner
+"""
+
+/// What a cookie banner says about itself that would otherwise look like one of those.
+const COOKIE_TALK: str = """
+in order to
+share information
+share data
+sharing
+withdraw your consent
 """
 
 /// The buttons of a cookie banner.

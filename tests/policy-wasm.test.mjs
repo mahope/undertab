@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { blockedSites } from "../extension/dist/policy.js"
-import { agent, deed, module, newPolicy, siteList, withAgent } from "./core.mjs"
+import { agent, button, deed, module, newPolicy, siteList, withAgent } from "./core.mjs"
 
 const denied = (why) => ({ Deny: { why } })
 
@@ -11,7 +11,7 @@ test("the module asks for nothing from outside", () => {
 })
 
 test("a call, a question, a yes, and one use of it", () => {
-  const p = withAgent(), submit = deed({ action: "Submit" })
+  const p = withAgent(), submit = deed({ action: "Submit", target: button })
   assert.equal(p.call(deed(), 0), "Allow")
   assert.deepEqual(p.call(submit, 0), { Ask: { id: 1, why: "AlwaysAsks" } })
   assert.deepEqual(p.call(submit, 1, 1), { Ask: { id: 1, why: "AlwaysAsks" } })
@@ -33,7 +33,7 @@ test("input the core cannot read is refused and changes nothing", () => {
 
 test("a long text comes back whole", () => {
   const p = withAgent(), detail = "æ".repeat(300_000)
-  assert.ok(p.call(deed({ action: "Upload", detail }), 0).Ask)
+  assert.ok(p.call(deed({ action: "Upload", target: button, detail }), 0).Ask)
   assert.equal(p.state.asks[0].deed.detail, detail)
 })
 

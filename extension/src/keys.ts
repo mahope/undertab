@@ -32,7 +32,7 @@ const signedText = (c: Omit<SignedCall, "mac">) => encoder.encode(`undertab-call
 export const isAgentId = (id: string) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id)
 
 /** A key that can check calls but not be read out again. Keep it in IndexedDB, which stores it as it is. */
-export function importSecret(secret: string): Promise<CryptoKey> {
+export async function importSecret(secret: string): Promise<CryptoKey> {
   const bytes = toBytes(secret)
   if (bytes?.length !== 32) throw new Error("the secret must be 32 bytes")
   return crypto.subtle.importKey("raw", bytes, HMAC, false, ["verify"])
@@ -52,7 +52,8 @@ export class Session {
 
   /** The agent and its call, or undefined when the signature, session or count is wrong. */
   open(call: SignedCall, keyOf: (agent: string) => Promise<CryptoKey | undefined>): Promise<{ agent: string; body: string } | undefined> {
-    // One at a time, or a later call that is checked faster would make an earlier one look repeated.
+    // One at a time, or the same call sent twice at once would pass both times, and a later call that is
+    // checked faster would make an earlier one look repeated.
     const opened = this.queue.then(() => this.check(call, keyOf))
     this.queue = opened.catch(() => {})
     return opened
