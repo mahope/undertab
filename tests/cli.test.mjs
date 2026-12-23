@@ -86,10 +86,12 @@ test("each kind of failure has its exit code, and says whether anything was carr
     throw new Failure(code, "why")
   })
   const expected = {
-    "not_found": [1, "no"], "frame_gone": [1, "no"], "not_kept sent": [1, "no"], "not_supported": [1, "no"], "failed": [1, "no"], "timeout": [1, "no"], "session_expired": [1, "no"],
+    "not_found": [1, "no"], "frame_gone": [1, "no"], "not_kept": [1, "no"], "not_supported": [1, "no"], "failed": [1, "no"], "timeout": [1, "no"], "session_expired": [1, "no"],
     "bad_request": [2, "no"],
     "denied": [3, "no"], "blocked_site": [3, "no"], "foreign_tab": [3, "no"], "stopped": [3, "no"], "a_later_code": [3, "no"],
     "failed sent": [5, "unknown"], "timeout sent": [5, "unknown"], "page_gone sent": [5, "unknown"], "cancelled sent": [5, "unknown"],
+    // Whatever the code, also one this client does not know.
+    "not_kept sent": [5, "unknown"], "blocked_site sent": [5, "unknown"], "stopped sent": [5, "unknown"], "frame_gone sent": [5, "unknown"], "bad_request sent": [5, "unknown"], "unknown_agent sent": [5, "unknown"], "a_later_code sent": [5, "unknown"],
     "agent_expired": [6, "no"], "unknown_agent": [6, "no"],
   }
   await Promise.all(Object.entries(expected).map(async ([what, [exit, carriedOut]]) => {

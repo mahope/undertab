@@ -43,7 +43,7 @@ unknown_agent
 agent_expired
 """
 
-/// Codes that can come after something has been carried out.
+/// Codes that can come after something has been carried out, for an answer that does not say `sent`.
 const PERHAPS_DONE: str = """
 cancelled
 timeout
@@ -88,11 +88,12 @@ priv fn four(c: u32) -> str {
     out
 }
 
-/// Whether nobody can say if the call was carried out. Other refusals say what happened.
+/// Whether nobody can say if the call was carried out. After `sent` it is so whatever the code is, also
+/// one from a later version.
 pub fn may_be_done(answer: Answer) -> bool {
     match answer {
         .Lost(_) => true
-        .Refused { code, sent, .. } => holds(PERHAPS_DONE, code) && sent != .Some(false)
+        .Refused { code, sent, .. } => sent ?? holds(PERHAPS_DONE, code)
         _ => false
     }
 }
