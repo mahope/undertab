@@ -192,7 +192,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 ## Do the tests notice?
 
-`tests/browser/broken.mjs` breaks 52 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+`tests/browser/broken.mjs` breaks 83 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
 
 One of them was not noticed at first: without the guard on the press, a later rule stopped the click anyway, and the test left it to luck to see the difference. Both rules now have a test that does not depend on timing.
 
@@ -202,8 +202,8 @@ One of them was not noticed at first: without the guard on the press, a later ru
 2. **Debugger clicks:** off in every browser until the user turns them on for a site. The spec has them on, and lets the user turn them off.
 3. **Rich text:** supported by paste. Replaces everything, without formatting.
 4. **Click:** refused when the element is covered. The agent deals with what covers it, as a user would. Also refused when it could get to more than one link or submit button.
-5. **Clicks do not ask yet.** The extension still judges them as writing, because there is no window to approve in. Everything the core needs for `Click` is in `deed`.
-6. **The policy core** does not get `unnamedImage` or `looseChanges`. It should ask when either is set.
+5. **Errors guess at what only the user can do.** `needs` goes by password fields, fields for codes, and frames of well-known checks for robots. A page of its own making may be missed.
+6. **What the page shows after Continue is read.** A site that writes a password or a code in its address or its text shows it to the agent, as it does to everybody.
 7. **Permissions:** `webNavigation` and `storage` are new. Without the first a tab opened with `noopener` cannot be traced to the agent. The second keeps the user's settings.
 
 ## Limits

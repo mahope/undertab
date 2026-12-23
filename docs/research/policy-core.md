@@ -4,8 +4,8 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 
 | Question | Answer |
 |---|---|
-| Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 431,776 states and 6,494,272 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 47 more were caught by other tests |
+| Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 808,032 states and 12,842,496 steps, within the limits below |
+| Can the model find mistakes? | **Yes.** 26 rules were removed one at a time, and each broke the model in the way expected. 51 more were caught by other tests |
 | Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
 | Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
@@ -16,10 +16,12 @@ The first that applies decides. No approval lifts a refusal, because refusals co
 
 1. Everything is stopped.
 2. The agent is unknown, or its access has run out.
-3. The tab belongs to someone else. `close` and `handoff` need no more than this, so an agent can leave a page that turned out to be blocked.
+3. The tab belongs to someone else, or the user has it. Then the agent can only wait for it. `close` and `handoff` need no more than this, so an agent can leave a page that turned out to be blocked.
 4. Any touched address is not a web page, cannot be read, is blocked, or is outside the agent's sites. All are judged: page, frames, the file to download, and where a link or form leads. An action that does not name its element or file is refused too.
 5. The agent may only read, or has no right to run scripts there.
 6. `submit`, `upload` and `download` ask. The file of an allowed download is judged again when the browser says where it comes from, without asking: a web address like any other, `blob:` by the origin in it, `data:` by the page that started it. `click` and `check` ask unless they are known to be harmless.
+
+"Ask" is for an agent that asks first. For one that is on its own the same actions are allowed and marked as final, with the reason. Steps 1 to 5 are the same for both. Only the user's own change moves an agent from one to the other, and new rights that say something else about it are refused as a whole.
 
 ## Addresses
 
@@ -36,14 +38,16 @@ The core accepts one narrow form and refuses the rest, because the danger is an 
 
 `core/model_tests.blood` runs the real core. Whether something went wrong is judged by the model's own bookkeeping of what the user said yes to and which sites are closed.
 
-In it: two agents, one with default rights that run out and one limited to one site; a tab each, or both tabs with one agent; a page and a frame in each tab. The page may at any moment go to a blocked site, load again, change its button from harmless to final or back, or change its form. An agent may read, click either of two buttons with the same text, run a script, open a blocked page, and present any question ever asked for any click. The user may stop, resume, approve, reject, limit an agent to reading, and close a site.
+In it: two agents, one with default rights that run out and one limited to one site; a tab each, or both tabs with one agent; a page and a frame in each tab. The page may at any moment go to a blocked site, load again, change its button from harmless to final or back, or change its form. An agent may read, click either of two buttons with the same text, run a script, open a blocked page, and present any question ever asked for any click. The user may stop, resume, approve, reject, limit an agent to reading, close a site, and move an agent between asking and not. An agent may hand over any tab, and the user gives it back or keeps it.
 
 | Model | States | Steps |
 |---|---|---|
-| Pages move while the user changes rights | 174,112 | 2,567,520 |
-| Approvals and rights run out | 184,416 | 2,816,832 |
+| Pages move while the user changes rights | 205,920 | 3,080,000 |
+| Approvals and rights run out | 204,064 | 2,941,536 |
 | One agent with two tabs | 14,240 | 265,792 |
-| Two questions at once | 59,008 | 844,128 |
+| Two questions at once | 66,560 | 927,584 |
+| The user lets an agent work on its own, and takes it back | 153,120 | 2,212,992 |
+| Tabs are handed to the user and back | 164,128 | 3,414,592 |
 
 Each is exhaustive within its limits, and fails if it grows past 400,000 states.
 
@@ -55,7 +59,7 @@ Each is exhaustive within its limits, and fails if it grows past 400,000 states.
 
 - Small numbers: two agents, two tabs, one frame level, one or two questions, one navigation per tab, clock steps of 30 seconds. Two questions are not combined with navigation or time.
 - Buttons are either plainly final or plainly harmless. Whether real buttons are recognised is a separate question, below.
-- It assumes the extension's duties in [protocol.md](../protocol.md). Leaving out the look before acting, or the dropping of allowed calls after a stop, is shown to break it. The extension does not carry out these duties yet.
+- It assumes the extension's duties in [protocol.md](../protocol.md). Leaving out the look before acting, or the dropping of allowed calls after a stop, a handover or a move to asking, is shown to break it. The tests in the browser show that the extension carries them out.
 - It does not model a restarted worker, a lying host, downloads or uploads.
 - Clicks with the debugger go to a point. Between the last look and the click there is a gap that the model does not have.
 
@@ -76,6 +80,10 @@ A second round closed five more gaps:
 - A cookie dialog is known by what it may say, no longer by what it may not. Every word must be on a list of about 260, and there may be no currency sign. The old way let through `We use cookies. Your parcel goes out today.` A banner with one unknown word, such as the name of the site, asks. The collection has only three such dialogs in use, so the price of this on real sites is not known.
 
 **Dialogs about staying took four tries.** First only `No` and `Close` on buttons asked. Then a review found links and labels such as `Stop` and `Skip`, and the rule became "ask unless the label begins by showing or explaining something". That let through `See you`, `Show me out`, and links such as `What? No`, while tabs and switches such as `Never` and `Off` were never looked at. An exemption by first word fails because a goodbye can begin with any word, so there is none left: the label is known whole, or the click asks. The price is that every tab and switch in a dialog that says `keep`, `still` or `continue` now asks, also in an ordinary settings dialog. The collection has nothing of the kind, so it does not show how often that happens.
+
+**A picture without a name, or a changed field outside every form, asks.** The first may be a button that says something only to those who see it. The second may be what a button sends on a page that uses no forms. After a user of such a page has changed a field, every button there asks.
+
+**The whole chain gives the same answer.** `tests/browser/chain.mjs` puts each of the 165 buttons on a page of its own and clicks it through the command line or the MCP server, the host, the extension and the page script. All came out as from the core alone, in both browsers. It found one fault: the page script counted the button's own text as part of the dialog, so `Cancel` asked.
 
 The table below was the same before and after the second round, after the review of it, and after the fourth try, for both parts of the collection.
 
@@ -101,10 +109,10 @@ What asks without need: labels the lists do not know (`Quote`, `Skip intro`, `Sk
 
 | | Phase 0 | Now |
 |---|---|---|
-| Module | 6,140 bytes, 2,595 compressed | 387,705 bytes, 118,659 compressed |
+| Module | 6,140 bytes, 2,595 compressed | 421,281 bytes, 126,222 compressed |
 | One decision | 2 to 4 µs in the browser | About 70 µs for a read and 90 µs for a click, in Node, with the full block list of 436 sites |
 
-In a real browser (Chrome 151, empty profile) a decision about opening a page took 96 µs, and the core was ready 31 ms after the worker started. The 28 frame tests from phase 0 pass there with the new core, and the same 19 of 28 test elements react to a click in the page. The extension judges those clicks as writing for now, so none of them ask.
+In a real browser (Chrome 151, empty profile) a decision about opening a page took 96 µs, and the core was ready 31 ms after the worker started. The 28 frame tests from phase 0 pass there with the new core, and the same 19 of 28 test elements react to a click in the page.
 
 The growth is reading and writing JSON, and Unicode text. The state goes in and out as JSON on every call, so that the extension can keep it as it is and the core stays a pure function.
 

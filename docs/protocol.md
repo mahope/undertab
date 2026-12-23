@@ -2,9 +2,9 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `read`, `wait`, `fill`, `select`, `check`, `click` and `cancel`, the page's part of them through the [page scripts](research/phase-1-pages.md). `select` takes one value. It answers `not_supported` to the rest.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), the [extension's side](../extension/src/calls.ts), and the [user's windows](../extension/src/windows.ts). The page's part of the actions is in the [page scripts](research/phase-1-pages.md).
 
-**Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
+**Not built yet:** `upload`, `download`, `screenshot` and `script`. They answer `not_supported`, and what this document says of them is for the next jobs. `select` takes one value.
 
 ## Who decides what
 
@@ -49,7 +49,7 @@ client                               extension
   hello ───────────────────────────▶
   ◀─────────────────────────────────  welcome (session)
   call, signed ────────────────────▶
-  ◀─────────────────────────────────  waiting (only if the user must answer)
+  ◀─────────────────────────────────  waiting (only if it waits for the user)
   ◀─────────────────────────────────  result
 ```
 
@@ -76,7 +76,7 @@ The session is a random challenge for this connection. It ends with the connecti
 | `timeoutMs` | Optional, 1,000 to 600,000. Default 60,000. Time spent waiting for the user does not count |
 | The rest | Depends on the action, below |
 
-Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came, also when one that waits is given up.
+Calls in one session may overlap, and answers come in any order. Calls that change the same tab run one at a time, in the order they came, also when one that waits is given up. A `handoff` lets go of the tab once the user has it, so what comes after is answered with `with_user` at once.
 
 ## Keys
 
@@ -125,15 +125,15 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `do` | Fields | `value` in the result | Level |
 |---|---|---|---|
 | `open` | `url` | `tab`, `url`, `title`, `loading` | read |
-| `list` | | `tabs`: `[{tab, url, title}]`, the agent's own | read |
+| `list` | | `tabs`: `[{tab, url, title}]`, the agent's own. One that the user has says `withUser: true`, with `url` and `title` empty | read |
 | `close` | | | read |
-| `handoff` | `message`, required, 1 to 500 characters | | read |
+| `handoff` | `message`, required, 1 to 500 characters: what the user should do | `back` | read |
 | `read` | `frame`, or an element, optional. `from`: the `next` of an earlier answer, and `limit`: characters, 500 to 1,000,000, 20,000 if left out; both optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]`, `next` if there is more, `changed` if the page has changed since the part before | read |
-| `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met`, and `loading` for `"load"` | read |
+| `wait` | `for`: `"load"`, `"user"`, or `{selector, frame}`, or `{text, frame}` | `met`, and `loading` for `"load"`. `back` for `"user"` | read |
 | `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
-| `check` | element, `checked` | `checked` | write; asks by the rules for clicks |
+| `check` | element, `checked` | `checked` | write or final |
 | `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
@@ -151,7 +151,8 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 - `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
 - `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
-- After `handoff` the tab belongs to the user and is a foreign tab to the agent.
+- `handoff` and `wait` for `"user"`: see [When only the user can go on](#when-only-the-user-can-go-on).
+- A final action asks the user first or is carried out and noted as final, whichever the user has chosen for the agent. The agent is not told which.
 - Size of `upload`: the 1 MiB limit covers the whole call. Larger files need a later version.
 
 ## Results
@@ -160,6 +161,8 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 { "v": 1, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
 { "v": 1, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
+
+`needs`, when it is there, names what only the user can do about it: `login`, `code`, `robot`, or `click` for a page that takes a click from nobody else. The `message` then suggests `handoff`. It comes with `not_found` for a `selector`, with `timeout` from `wait`, and with refused real clicks, and is a guess from what the page shows.
 
 `message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [1]` in `error`.
 
@@ -176,6 +179,7 @@ Clients act on `code`:
 | `stopped` | The user has stopped all agents | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
 | `foreign_tab` | Not one of the agent's tabs | No |
+| `with_user` | The user has the tab, after `handoff` | After `wait` with `"user"` |
 | `malformed`, `not_web` | An address that cannot be read or is not a web page, an action that does not say which element or file it is about, or a selector that cannot be read | No |
 | `blocked_site`, `outside_sites` | The page, a frame, the file, or where the element leads is off limits | No |
 | `read_only`, `script_off` | The agent lacks the right | No |
@@ -216,13 +220,34 @@ Each call has a connection of its own. Those that change the same tab are sent o
    { "v": 1, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
    ```
 
-2. The extension's window shows what the core stored in the question, not what the agent said about it: agent, site, action, the button's text and name, where it leads, and the files.
+   Nothing opens and nothing comes in front of what the user is doing. The extension's icon gets a mark, and there is a notification. The user opens the window.
+
+2. The window shows what the core stored in the question, not what the agent said about it: agent, site, action, the button's text and name, the text of the dialog around it, where it leads, and the files. "Don’t allow" has the focus, and "Allow once" cannot be pressed for the first second. More questions stand in a queue, and the one on screen stays until it is answered or gone.
 3. **Yes:** the extension reads the live page again and puts the call to the core once more with the number of the question. The core allows it only if agent, action, tab, document, addresses, element, its text and target, and the state of the page are what the user saw. Anything else is `approval_void`.
 4. **No:** `denied`. **No answer in five minutes:** `ask_expired`. A yes must be used within 30 seconds and works for one attempt, whatever comes of it.
 
-The agent never sees the number of the question and cannot refer to it. A question ends when the client sends `cancel`, the connection ends, the tab closes, the call's frame navigates or the user stops everything. The extension then tells the core `Reject`, and closes the question on screen.
+The agent never sees the number of the question and cannot refer to it. A question ends when the client sends `cancel`, the connection ends, the tab closes, the call's frame navigates or the user stops everything. The extension then tells the core `Reject`, and closes the question on screen. No question or answer outlives the worker, and its number is never used again: the core counts from the time at which the worker started.
 
 `cancel` is best effort. It reaches the same agent's calls on other connections, because the one that waits is usually another process. If the action has already been sent, the call's own result says so.
+
+An agent that is on its own gets `AllowFinal` with the same reason in place of `Ask`. The call goes on at once, and the record says `final`. Everything else, such as the block list and stop, is the same for both.
+
+## When only the user can go on
+
+A login, a code or a check for robots is not the agent's to solve. It calls `handoff` with a message, and the call waits:
+
+```json
+{ "v": 1, "type": "waiting", "id": "9", "reason": "user_has_tab" }
+```
+
+- There is no `expiresInMs`: the wait has no limit, and does not count in `timeoutMs`. A client may still give up. The tab stays with the user, and the agent can wait again with `wait` and `for: "user"`.
+- The user gets the mark on the icon and a notification with the agent's name, the site and the message, marked as the agent's words. They go to the tab when they like. **Continue** and **Keep the tab** are in the extension's window and in the notification, never in the page.
+- While the user has the tab, the agent can only wait for it. `read`, `close` and everything else answer `with_user`, calls under way there end with it, and `list` does not say where the user is. Tabs that the page opens meanwhile are the user's own.
+- After **Continue** the result is `{"back": true}`. Every handle from before is dead, also if the page is the same. Fields that held a password or a code while the user had the tab stay masked. What the page itself shows or writes in its address afterwards is read as on any page.
+- After **Keep the tab** it is `{"back": false}`, and the tab is a foreign one to the agent. If the user closes it, the call ends with `page_gone`.
+- Continue pressed while nobody listens is kept: `wait` for `"user"` on a tab the agent has answers `{"back": true}` at once. So the agent can always ask.
+- If the problem is still there, the agent hands the tab over again with a new message.
+- A handover lasts through a restart of the worker or the extension. After a restart of the browser, tabs have new numbers and the old ones are nobody's.
 
 ## Between the extension and the core
 
@@ -236,19 +261,21 @@ What the extension fills in for each call (`Deed`):
 | `document` | The browser's `documentId` for the frame the action runs in |
 | `touches` | For one frame: its address and that of every frame around it, up to the page. For `screenshot` and debugger input: every frame in the tab. For `open`: the address after `new URL(…).href`, which is then opened as it is |
 | `target` | What the page script reports about the element. Required, with its `element`, for `click`, `check`, `submit`, `upload`, and for `download` of an element. The core refuses the call without it. `null` for `download` with `url` |
-| `page` | A SHA-256 of the names and values in the element's form, `""` without a form. Not of things that change by themselves, or every approval would be void |
+| `page` | A SHA-256 with a secret of the page's own of the names and values in the element's form, `""` without a form. Not of things that change by themselves, or every approval would be void |
 | `detail` | File names and sizes for `upload`. For `download`: the address of the file, which is `url` after `new URL(…).href`, or the link's `href`. The core judges it like the addresses in `touches`. `""` only for an element that has no web address itself, such as a button or a `blob:` link |
 
 An address comes from the browser: `tabs.get` for the page, `origin` and `location.ancestorOrigins` read in the extension's isolated world for frames. A frame without an address of its own has its maker's origin. A sandboxed one has `"null"`, which the core refuses.
 
-`target` has the fields described in [tests/buttons](../tests/buttons/README.md), plus `element`: a handle that stays with the element for as long as the document lives. Two buttons with the same text must differ in it.
+`target` has the fields described in [tests/buttons](../tests/buttons/README.md), plus `element`: a handle that stays with the element for as long as the document lives. Two buttons with the same text must differ in it. `context` is the text of the dialog without the element's own, so that `Cancel` does not look like a dialog about cancelling. `unnamed_image` and `loose_changes` make the core ask: a picture without a name is shown on it, or a field outside every form has been changed.
+
+Whether an agent asks is `finals` in its rights, `AskFirst` or `OnItsOwn`. Only the change `SetFinals` moves it. `SetAgent` with another value than the agent has is refused, so that a window with old settings cannot move it by accident.
 
 **The extension's duties.** The core cannot check these. The model check assumes them, and shows what goes wrong without the first two.
 
 1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched. The script asks the worker right before it acts whether the call still stands: a busy page runs a script when it has time, and by then the call may have been cancelled.
 2. **Drop what is under way when the user intervenes.** After any change by the user (stop, rights, block list, an answer), calls that are allowed but not carried out are cancelled. So is one that is not carried out within five seconds.
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
-4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop. So are the user's settings, under `settings`: `realClicks` is the list of sites where `click` may use the browser's own input, each with everything under it, and empty from the start. The site is that of the page in the tab, whatever frame the element is in. No call can change it.
+4. **Write it down before acting.** The record of a call is in the history before it is carried out, and nothing is done if it cannot be written. Questions and answers are only in memory, so a restarted worker cannot use an approval at all. What lasts is in `chrome.storage.local`, below, and if it cannot be read, everything is refused.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
 6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
 
@@ -262,19 +289,41 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
    This holds for files only. `open` and `download` with `url` still refuse `blob:` and `data:`.
 7. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
 
+What lasts, in `chrome.storage.local`. No call can change any of it:
+
+| Key | |
+|---|---|
+| `stopped` | `true` after a stop. Anything but `false` or nothing at all is a stop |
+| `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
+| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in |
+| `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
+
+Agents, their rights and their keys are in IndexedDB, and so is the history.
+
 ## Between the extension and the user's windows
 
 The windows are pages of the extension and use `chrome.runtime.sendMessage`. The worker accepts a message only if `sender.id` is the extension's own and `sender.url` starts with `chrome.runtime.getURL("")`. Page scripts share the `id` but not the address, so both must be checked. The manifest has no `externally_connectable` and no `web_accessible_resources`: no page can write to the windows or show them in a frame.
 
 | Message | |
 |---|---|
-| `{ "type": "status" }` | Answer: the state without the block list, and the last 100 records |
-| `{ "type": "change", "change": … }` | One `Change` from the core. Answer: `done`. `TabOpened` and `TabGone` come from the browser, never from a window |
-| `{ "type": "sites" }` | Answer: the shipped groups, and what the user has opened and closed |
-| `{ "type": "newAgent", "id": … }` | Answer: the secret, once |
+| `status` | Answer: whether agents are stopped, the agents and their rights, open questions, tabs the user has, and whether the host is there |
+| `stop`, `resume` | Stop is never kept waiting by another message |
+| `answer` | `ask`, `yes`. Answer: whether the question was still open |
+| `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
+| `visit` | `tab`. Brings an agent's tab to the front |
+| `newAgent`, `newKey` | `id`. Answer: the secret, once |
+| `setAgent`, `setFinals`, `removeAgent` | Rights, whether it asks, and the end of it. `setAgent` cannot change whether it asks |
+| `setNewAgents` | What new agents get |
+| `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
+| `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
+| `history` | `limit`, `before`. Answer: records, the newest first |
 
-The user's changes to the shipped list are kept as two lists, opened and closed. An update of the shipped list then keeps them. A site the user types goes through `new URL("https://" + text).hostname` before the core sees it, so `bänk.example` works.
+The answer is `{"ok": true, "value": …}` or `{"ok": false, "problem": …}`. [`status.ts`](../extension/src/status.ts) has the types. The worker sends `{"type": "changed"}` when there is something new to ask about.
+
+**Text from others.** What a page or an agent has written goes in as text, never as markup, on a ground of its own. Line breaks become spaces, signs that turn or hide text are left out and the window says so, and what is long is cut with `…`.
+
+The user's changes to the shipped list are kept as lists of their own, opened and closed. An update of the shipped list then keeps them. Some shipped groups are open from the start (`open` in the list): webmail, public self-service and health. The first page offers to close each. A site the user types goes through `new URL("https://" + text).hostname` before the core sees it, so `bänk.example` works.
 
 ## Records
 
-One record per call and per answer from the user: time, agent, action, site, tab, the button's label, decision with reason, result, and the number of the question. Texts from `fill` are kept as lengths. Codes from `script`, page contents, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): time, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` was begun and never finished, because the browser or the extension stopped. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` are kept as lengths. Codes from `script`, page contents, secrets and signatures are not kept.
