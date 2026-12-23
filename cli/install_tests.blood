@@ -1,0 +1,16 @@
+namespace host
+
+test "a registry key is left empty only if all in it goes" {
+    let ours: Vec<str> = ["HKCU\\Software\\Chromium\\NativeMessagingHosts\\undertab.host", "HKCU\\Software\\Chromium\\NativeMessagingHosts"]
+    // As `reg query` prints it: the long name of the root, any letter case, and nothing for an empty key.
+    for text in ["", "\r\n", "\r\nHKEY_CURRENT_USER\\Software\\Chromium\\NativeMessagingHosts\\undertab.host\r\n", "\r\nHKEY_CURRENT_USER\\SOFTWARE\\Chromium\\NativeMessagingHosts\r\n"] {
+        assert is_left_empty(text, ours)
+    }
+    for text in [
+        "\r\nHKEY_CURRENT_USER\\Software\\Chromium\\NativeMessagingHosts\\undertab.host\r\nHKEY_CURRENT_USER\\Software\\Chromium\\NativeMessagingHosts\\other\r\n"
+        "\r\nHKEY_CURRENT_USER\\Software\\Chromium\\Extensions\r\n", "\r\nHKEY_CURRENT_USER\\Software\\Chromium\r\n    Version    REG_SZ    1\r\n\r\n"
+        "\r\nHKEY_CURRENT_USER\\Software\\Chromium\\NativeMessagingHosts\\undertab.host2\r\n"
+    ] {
+        assert !is_left_empty(text, ours)
+    }
+}

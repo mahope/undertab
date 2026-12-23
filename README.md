@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so are the policy core that holds the rules, the command line and the keys that tell agents apart. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, it cannot read a page or take a picture, and there is no window to add an agent in. Do not install this in your own browser.
+**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so are the policy core that holds the rules, the command line, the MCP server and the keys that tell agents apart. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, it cannot read a page or take a picture, and there is no window to add an agent in. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -19,9 +19,9 @@ A layer that lets AI agents work in background tabs of the browser you already u
 |---|---|
 | `core/` | The policy core: a pure function in Blood, its model check, and the list of blocked sites |
 | `wasm/` | The core as a WebAssembly module for the extension |
-| `cli/` | `undertab`: the command line for agents, and the native messaging host the browser starts |
+| `cli/` | `undertab`: the command line and the MCP server for agents, and the native messaging host the browser starts |
 | `extension/` | The extension (Manifest V3, TypeScript) |
-| `tests/` | Host, command line, policy and key tests, the button collection, and `mutants*.mjs`, which remove one rule at a time; `tests/browser/` needs real browsers |
+| `tests/` | Host, command line, MCP, policy and key tests, the button collection, and `mutants*.mjs`, which remove one rule at a time; `tests/browser/` needs real browsers |
 
 ## The command line
 
@@ -33,6 +33,46 @@ undertab install              # `undertab uninstall` removes exactly that again
 undertab key mail-helper      # asks for the agent's key and keeps it in a file only you can read
 undertab doctor               # says what is missing
 ```
+
+## MCP
+
+`undertab mcp` offers the same actions as tools to any MCP client that starts its servers itself and speaks to them on standard input and output. It speaks versions 2026-07-28, 2025-11-25 and 2025-06-18. Save the key with `undertab key` first. Many clients take settings of this form:
+
+```json
+{
+  "mcpServers": {
+    "undertab": { "command": "/home/you/bin/undertab", "args": ["--agent", "mail-helper", "mcp"] }
+  }
+}
+```
+
+The key stays in its file. Do not put it in the client's settings: an argument can be read by every program on the computer, and `undertab` does not take a key there.
+
+Text from a page comes on lines that start with `| `, and the tools tell the model not to follow it. That helps, but a model can still be fooled. What an agent may do is decided by the rules in the extension.
+
+A call that waits for the user can take minutes. The client hears of it every ten seconds if it asks for progress. If yours gives up after a minute anyway, raise its time limit.
+
+### Agents on another machine
+
+The browser and `undertab` stay on your computer, and the other machine only needs `ssh`. Make an agent and an ssh key for that machine alone, and let the ssh key do one thing. In `~/.ssh/authorized_keys` on your computer, on one line:
+
+```
+restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 AAAA… build-server
+```
+
+`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer. The client on the other machine then starts `ssh`:
+
+```json
+{
+  "mcpServers": {
+    "undertab": { "command": "ssh", "args": ["-T", "-o", "BatchMode=yes", "you@your-computer"] }
+  }
+}
+```
+
+To stop that machine, remove the line, and the agent in the extension. A connection that is already open lasts until it is closed, but the extension refuses its calls once the agent is removed.
+
+`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines, or with `sshd` on Windows.
 
 ## Build and test
 
