@@ -47,6 +47,8 @@ Median round trip from client to extension and back: 0.2 to 1.5 ms in both brows
 
 **Do the tests catch mistakes?** Four deliberate faults in the host (answers sent to the first client, JSON not checked, limit one byte too high, line feeds expanded as in text mode) and one in the policy core (block list ignored) each failed at least one test aimed at them.
 
+A client must keep its writing side open until it has its answers. If it shuts that side down after a request, the host takes it as gone and drops the answer.
+
 The port has no key per agent yet. Any program on the computer can connect. That is phase 1.
 
 ## 2. Windows
@@ -90,9 +92,29 @@ Four agents fill 25 fields each in React 19 forms in background tabs of the user
 
 The active window never changed. "Wrong" compares what React holds with what was sent, not what the field shows. The Vivaldi control began `start the user keeps wriaaatian2g1 03fheffrf000e0`, so the test does see the fault it looks for.
 
-A fill takes about 55 ms with four agents working at once.
+A fill took about 55 ms with four agents working at once. Finding the right frame first (see Frames) adds a step: in one later run per browser it took about 60 ms in Chrome and 110 ms in Vivaldi, at loads of 2.4 to 3.9, again with 0 of 100 wrong. The clicks below were also repeated once after that change, with the same counts.
 
 **Timers do not work in background tabs.** The first version waited with `setTimeout` before reading the value back, and each fill took about a second: the browser runs timers in hidden tabs once a second. Waiting on a `MessageChannel` fixed it.
+
+**Only real fields count.** Setting `value` on anything else, such as a `contenteditable` element, only adds a property in the extension's own world. It reads back as set while the page shows the old text, so the first version reported success. `fill` now refuses everything but text inputs, `textarea` and `select`. Rich text editors therefore cannot be filled yet. The measurements above are not affected, because there the page itself reports its values.
+
+### Frames
+
+The first version ran each action in every frame that had the element, and checked only the address of the tab. A review found, and a new test confirmed in both browsers, that one click pressed a button in the page and in each frame, and that a blocked site inside a frame got both text and clicks. A bank's payment box in a shop is such a frame.
+
+Now the core judges each frame by its own host, and an action runs in one frame:
+
+| Situation | Result |
+|---|---|
+| The page itself has the element | Only the page is touched |
+| One allowed frame has it | That frame is touched |
+| Several allowed frames have it, the page does not | Refused |
+| Only a blocked frame has it, at any depth | Refused, with the same answer if it is not there at all |
+| `srcdoc` frame | Judged as the page that made it |
+| Sandboxed frame without an address | Refused: nobody can say whose it is |
+| Debugger click or keys, with any refused frame in the tab | Refused, because input goes to a point or the focus, not to a frame |
+
+The action is tied to the document that was judged, so a frame that has moved on since is not touched. For debugger input a short gap remains between the check and the click. `tests/browser/frames.mjs` holds 28 cases; 21 failed before the change and all pass now, in both browsers. They also cover the browser's own pages, a tab closed while loading and an answer over the browser's limit.
 
 ## 5. Clicks
 
@@ -141,7 +163,11 @@ Every run gave the same result: four with debugger clicks, three with events and
 6. **Downloads:** a download link should not be clicked in Vivaldi. Refuse it or ask first, until another way has been tested.
 7. **Page scripts must not wait on timers,** because background tabs run them once a second.
 8. **Acceptance, phase 0:** the Windows points stay open. Phase 2 should not start before `windows-spike.ps1` has passed and Vivaldi on Windows has started the host.
-9. **Browser support:** the extension declares Chromium 125 as its minimum, but only 156 and 159 have been tested.
+9. **Block list, frames:** check the address of every frame an action touches, not only the tab's. Refuse debugger input in a tab that holds a blocked frame.
+10. **Block list, whole address:** the core sees only the host name. `open` refuses everything but `http` and `https` in the extension; in phase 1 the core should get the whole origin and decide that itself.
+11. **Selectors:** an action must hit one frame. When several frames match, the agent needs a way to name the frame.
+12. **Rich text editors:** `fill` does not handle `contenteditable`. Phase 1 must find a way or say that it is not supported.
+13. **Browser support:** the extension declares Chromium 125 as its minimum, but only 156 and 159 have been tested.
 
 The fallback to Rust for the host is not needed on Linux. For Windows, decide after the script has run.
 

@@ -28,7 +28,7 @@ Needs Linux on x86-64, Node 22 or newer, and Clang and LLD 19 (`clang-19`, `lld-
 ```sh
 scripts/check.sh                    # check, lint, build and every test that needs no browser
 scripts/build-windows-objects.sh    # compile the host for Windows, without linking
-tests/browser/run-all.sh            # the browser measurements; disposable machine only
+tests/browser/run-all.sh            # the browser measurements and frame tests; disposable machine only
 ```
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It has not been run yet.
