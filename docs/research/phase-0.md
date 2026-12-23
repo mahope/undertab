@@ -129,7 +129,7 @@ Every run gave the same result: four with debugger clicks, three with events and
 - **Focus:** in Vivaldi every debugger click took keyboard focus from the user's page. In Chrome only those that opened a tab did.
 - **Chrome's debugging bar** appears while a debugger click runs and pushes the user's page down.
 
-**A debugger click in a fresh background tab hits nothing** unless the tab has drawn a frame. The obvious code scored 0 of 28 in both browsers and reported success. `mouseMoved` alone never gets an answer. Turning on focus emulation is not quite enough: an iframe from another site was hit 4 of 12 times in Chrome and 0 of 12 in Vivaldi. Focus emulation plus one screenshot before the click hit 24 of 24 in each. A debugger click takes about 0.4 to 0.5 s this way, against 0.06 to 0.08 s in the page.
+**A debugger click in a fresh background tab hits nothing** unless the tab has drawn a frame. The obvious code scored 0 of 28 in both browsers and reported success. `mouseMoved` alone never gets an answer. Turning on focus emulation is not quite enough: an iframe from another site was hit 4 of 12 times in Chrome and 0 of 12 in Vivaldi. Focus emulation plus one screenshot before the click hit 24 of 24 in each. A debugger click takes 0.2 to 0.5 s this way, against 0.02 to 0.08 s in the page (medians, lowest and highest load).
 
 ## Proposed changes to the spec
 
