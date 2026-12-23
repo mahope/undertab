@@ -1,5 +1,6 @@
 // The MCP server with the official client, in every version we say we speak. The slow parts run at once.
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import test, { after, describe } from "node:test"
 import { Client } from "@modelcontextprotocol/client"
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
@@ -65,6 +66,20 @@ for (const version of [...VERSIONS, "auto"]) {
 }
 
 describe("what takes time", { concurrency: true, timeout: 85_000 }, () => {
+  test("a cancelled call that nobody ends costs no work", { skip: process.platform !== "linux" }, async () => {
+    const f = await startFalseHost(helper.secret, (m, reply) => { if (m.type === "hello") reply(welcome) }), s = startServer(f)
+    const ticks = () => { const all = fs.readFileSync(`/proc/${s.child.pid}/stat`, "utf8").split(" "); return Number(all[13]) + Number(all[14]) }
+    const { id } = s.call("wait", { tab: 1, for: "load" }, { _meta: { progressToken: 1 } })
+    // Just before the client would have heard of it again.
+    await new Promise((r) => setTimeout(r, 9000))
+    s.tell("notifications/cancelled", { requestId: id })
+    await new Promise((r) => setTimeout(r, 500))
+    const before = ticks()
+    await new Promise((r) => setTimeout(r, 2000))
+    assert.ok(ticks() - before < 50, `${ticks() - before} hundredths of a second in two seconds`)
+    assert.ok(!s.lines.some((l) => JSON.parse(l).id === id))
+    await s.stop(); f.stop()
+  })
   for (const version of VERSIONS) test(`${version}: a call of 60 seconds is carried through`, async () => {
     const b = await startBrowser({ helper }, async () => { await new Promise((r) => setTimeout(r, MINUTE)); return { met: true } }), { client } = await connect(b, version), beats = []
     // The client gives up after 15 seconds of silence, so this also shows that it hears of the call.

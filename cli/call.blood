@@ -109,6 +109,7 @@ pub fn find_port() -> Result<u16, str> needs { std.sys.Env, std.sys.Fs } {
     .Ok(port.to_u16())
 }
 
+@derive(Copy)
 enum Stage {
     /// Not begun, or over.
     Idle

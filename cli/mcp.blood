@@ -118,9 +118,8 @@ priv fn name_of(v: std.json.Value) -> Option<str> {
 priv fn text_of(v: std.json.Value, key: str) -> Option<str> { v.get_view(key)?.as_str() }
 
 priv fn Server.take(mut s: Server, line: [u8], mut poll: std.sys.Poller)
-    needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
-    let blank = true
-    for b in line { if b > ' ' { blank = false; break } }
+    needs { std.sys.Clock, std.sys.Poll, std.sys.Random } {
+    let blank = for b in line { if b > ' ' { break false } } else { true }
     if blank { return }
     if !line.is_valid_utf8() { s.refuse("", BAD_JSON, "not JSON in UTF-8", ""); return }
     let m = std.json.Value.parse_bytes(line) ?? { s.refuse("", BAD_JSON, "not JSON in UTF-8", ""); return }
@@ -291,7 +290,7 @@ priv fn Server.next(s: Server, now: u64) -> Option<u64> {
     for p in s.pending {
         let times: Vec<u64> = []
         if p.call.until > 0 { times.push(p.call.until) }
-        if !p.progress_token.is_empty() { times.push(p.beat_at) }
+        if !p.progress_token.is_empty() && !p.id.is_empty() { times.push(p.beat_at) }
         for at in times { first = .Some(std.num.min(first ?? at, at)) }
     }
     if first is .Some(at) { .Some(if at > now { at - now } else { 0 }) } else { .None }
