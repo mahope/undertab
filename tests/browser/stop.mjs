@@ -28,7 +28,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       const calls = [begin({ do: "wait", tab: slow, for: { text: "never" } }), begin({ do: "pause", ms: 9000 }), begin({ do: "click", tab, selector: "#delete" }), begin({ do: "handoff", tab: given, message: "Log in" })]
       const q = await question(us, a.id)
       await until(async () => (await status()).handovers.length, "the handover")
-      return { q, calls, last: async (from) => { const all = await Promise.all(calls); return { all, within: Math.max(...ends) - from < 1000, ms: Math.max(...ends) - from } } }
+      return { q, calls, last: async (from) => { const all = await Promise.all(calls.map((c) => Promise.race([c, sleep(3000).then(() => "goes on")]))); return { all, within: ends.length === 4 && Math.max(...ends) - from < 1000, ms: Math.max(...ends) - from } } }
     }
     let now = await busy(), from = Date.now()
     x("key", "ctrl+shift+period")
@@ -56,7 +56,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const pending = a.ask({ do: "wait", tab: again, for: { text: "never" } })
     await sleep(300); from = Date.now()
     await panel.press("Stop all agents")
-    same("the button does the same", [said(await pending), Date.now() - from < 1000], ["stopped", true])
+    same("the button does the same", [said(await Promise.race([pending, sleep(3000).then(() => ({ error: "goes on" }))])), Date.now() - from < 1000], ["stopped", true])
     return { kind, part, version: lab.version, load: load(), cases }
   }
 
@@ -91,7 +91,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.tell("continue", { tab: given, since: h.since })
   same("Continue counts after it", [(await back).back, said(await a.ask({ do: "read", tab: given }))], [true, "ok"])
   call = a.ask({ do: "click", tab, selector: "#delete" }); const next = await question(us, a.id)
-  same("the same click is a new question with another number", [next.ask !== q.ask, await us.tell("answer", { ask: q.ask, yes: true }), await us.tell("answer", { ask: next.ask, yes: true }), said(await call)], [true, false, true, "ok"])
+  same("the same click is a new question with another number", [next.ask > q.ask, await us.tell("answer", { ask: q.ask, yes: true }), await us.tell("answer", { ask: next.ask, yes: true }), said(await call)], [true, false, true, "ok"])
 
   await lab.restart(); await us.again(); await connected(); a = await lab.agent(a.id)
   same("and so they do when the browser starts again", await kept(), want)

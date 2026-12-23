@@ -108,7 +108,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   // The page leaves, and the tab.
   call = click("#delete"); q = await question(us, a.id)
   await inPage("location.href='/shop?again'")
-  same("a question ends when the page goes on", [said(await call), await us.tell("answer", { ask: q.ask, yes: true })], ["approval_void", false])
+  same("a question ends when the page goes on", [said(await Promise.race([call, sleep(5000).then(() => ({ error: "still asking" }))])), await us.tell("answer", { ask: q.ask, yes: true })], ["approval_void", false])
   await a.must({ do: "wait", tab, for: "load" })
   call = click("#delete"); q = await question(us, a.id)
   const b = await a.ask({ do: "list" })

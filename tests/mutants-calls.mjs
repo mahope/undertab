@@ -32,13 +32,18 @@ const MUTANTS = [
   ["nothing says that something was hidden", "plain.js", /const hidden = [^\n]*/, "const hidden = false;", "text from others"],
   ["any script of ours is taken for a window", "windows.js", " && !!sender.url?.startsWith(chrome.runtime.getURL(\"\"))", "", "only our own pages"],
   ["another extension is taken for a window", "windows.js", "sender.id === chrome.runtime.id && ", "", "only our own pages"],
+  ["numbers of questions are used again", "rules.js", "core.askFrom(now);", "", "questions never get a number"],
+  ["tab numbers are trusted after a restart", "rules.js", "const same = alive ?", "const same = true ?", "after a restart a tab"],
+  ["a handover is forgotten at a restart", "rules.js", "if (note.withUser)", "if (false)", "after a restart a tab"],
+  ["a stop that cannot be read is none", "rules.js", "stopped !== undefined && stopped !== false", "stopped === true", "a stop that cannot be read"],
+  ["finals that cannot be read are the free ones", "rules.js", 'rights.finals === "OnItsOwn" ? "OnItsOwn" : "AskFirst"', 'rights.finals === "AskFirst" ? "AskFirst" : "OnItsOwn"', "an agent whose way"],
   ["what cannot be read opens every site", "rules.js", /throw new Error\("the user's sites cannot be read"\)/, "return NO_CHOICES", "choices that cannot be read"],
   ["nobody says that a call had begun", "calls.js", "sent = true;", "", "a call that takes too long"],
 ]
 
 const run = (dir) => new Promise((done) => {
   let out = ""
-  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs"], { cwd: dir, timeout: 30_000 })
+  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs", "tests/rules.test.mjs"], { cwd: dir, timeout: 30_000 })
   p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d))
   p.on("close", () => done([...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])))
 })
@@ -48,7 +53,8 @@ async function attempt([name, file, from, to, test]) {
   try {
     fs.cpSync(path.join(root, "extension/dist"), path.join(dir, "extension/dist"), { recursive: true })
     fs.mkdirSync(path.join(dir, "tests"))
-    for (const f of ["calls.test.mjs", "keys.test.mjs", "windows.test.mjs", "client.mjs"]) fs.copyFileSync(path.join(root, "tests", f), path.join(dir, "tests", f))
+    for (const f of ["calls.test.mjs", "keys.test.mjs", "windows.test.mjs", "rules.test.mjs", "core.mjs", "client.mjs"]) fs.copyFileSync(path.join(root, "tests", f), path.join(dir, "tests", f))
+    for (const f of ["build/policy.wasm", "core/blocked-sites.json"]) fs.cpSync(path.join(root, f), path.join(dir, f))
     const target = path.join(dir, "extension/dist", file), source = fs.readFileSync(target, "utf8")
     if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
     fs.writeFileSync(target, source.replace(from, () => to))

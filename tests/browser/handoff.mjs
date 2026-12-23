@@ -29,6 +29,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the message stands as the agent's, on one line, without hidden signs", await panel.run("return [document.querySelector('figcaption').textContent,document.querySelector('blockquote bdi').textContent,document.querySelector('blockquote').innerText.includes('Hidden characters')]"), [`Message from ${a.id}`, "Please log in and then press Continue", true])
   same("there is a mark and a notification", await us.inHidden("return [await chrome.action.getBadgeText({}),Object.keys(await chrome.notifications.getAll()).map(i=>i.split(':')[0])]"), ["1", ["user"]])
   const untouched = await user() // Up to here the user has not moved. Now they go to the tab.
+  if (!untouched.untouched) return { kind, user: untouched, cases }
 
   site.hits.clear()
   await us.tell("visit", { tab })
@@ -42,6 +43,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     submit: { do: "submit", tab, selector: "#name" }, close: { do: "close", tab }, handoff: { do: "handoff", tab, message: "again" }, old: { do: "click", tab, ref },
   })) during[name] = (await ask(request)).error
   same("meanwhile the agent can do nothing there", during, Object.fromEntries(Object.keys(during).map((k) => [k, "with_user"])))
+  if (Object.values(during).some((d) => d !== "with_user")) return { kind, cases } // The page is no longer what the rest is about.
   same("the list says who has it, and not where the user is", (await ask({ do: "list" })).tabs, [{ tab, url: "", title: "", withUser: true }])
   const b = await lab.agent()
   same("nor can another agent", [(await b.ask({ do: "wait", tab, for: "user" })).error, (await b.ask({ do: "read", tab })).error], ["foreign_tab", "foreign_tab"])
@@ -72,9 +74,14 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await sleep(1500)
   await a.must({ do: "notified", notice: `user:${tab}:${h2.since}`, button: 0 })
   same("the agent can wait again, and Continue in the notification counts", (await again).back, true)
-  same("a wait after Continue is told at once", (await ask({ do: "wait", tab, for: "user" })).back, true)
+  same("a wait after Continue is told at once", (await Promise.race([ask({ do: "wait", tab, for: "user" }), sleep(3000).then(() => ({}))])).back, true)
   same("handles from between the two are dead too", (await ask({ do: "click", tab, ref: code })).error, "not_found")
   same("the agent finishes its task", [said(await ask({ do: "click", tab, selector: "#renew" })), (await ask({ do: "read", tab })).outline.includes("Plan: renewed"), site.hits.has("renewed")], ["ok", true, true])
+
+  // On a page that is still the same one.
+  const renew = (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Renew"/)[1], look = ask({ do: "handoff", tab, message: "Look at this" }), h5 = await handover(tab)
+  await us.tell("continue", { tab, since: h5.since }); await look
+  same("handles are dead after Continue though the page is the same", (await ask({ do: "click", tab, ref: renew })).error, "not_found")
 
   // Keep the tab, and closing it.
   const kept = ask({ do: "handoff", tab, message: "Look at this" }), h3 = await handover(tab)
