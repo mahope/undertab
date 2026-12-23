@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0|1|2|3>: a quarter of them each, one to two minutes, so that four can run side by side.
+// node broken.mjs <0|1|2|3>: a quarter of them each, about two minutes, so that four can run side by side.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -39,8 +39,12 @@ for (const [name, test, args, file, from, to] of M.filter((_, i) => i % 4 === pa
       const out = JSON.parse(r.stdout)
       wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)
       if (out.user?.untouched === false) wrong.push("the user's tab was touched")
-    } catch { wrong = [r.stderr.match(/Error: .*/)?.[0] ?? "no result"] }
-    verdict = r.status ? "caught" : "NOT CAUGHT"
+      verdict = r.status ? "caught" : "NOT CAUGHT"
+    } catch {
+      // An answer from the extension that stops the test counts. Trouble with the machine does not.
+      wrong = [r.stderr.match(/Error: .*/)?.[0] ?? "no result"]
+      verdict = /^Error: [a-z_]+: /.test(wrong[0]) ? "caught" : "NO RESULT"
+    }
   }
   if (verdict !== "caught") process.exitCode = 1
   console.log(`${verdict}: ${name}${wrong.length ? ` -> ${wrong.slice(0, 3).join("; ")}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ""}` : ""}`)

@@ -1,0 +1,149 @@
+# Phase 1, page scripts: reading, filling and clicking
+
+Measured 2026-12-23 in Vivaldi 8.3.4191.64 and Chrome for Testing 159.0.8154.112 on Linux, on empty profiles, while a simulated user typed in their own tab. Reading, filling and clicking in the page left the user's tab, focus and text untouched in both browsers. Clicks through the debugger did not.
+
+| Question | Answer |
+|---|---|
+| Do React, Vue, AngularJS and Angular register every fill? | **Yes**, all 44 cases in each browser |
+| Can rich text editors be filled in the background without the debugger? | **Yes**: ProseMirror, Lexical, Quill and a plain `contenteditable`. An editor that refuses is reported as refusing |
+| Can a page lie about its buttons? | **Not in the ways we tried**, 14 checks on one page |
+| Can a click in the page put another tab in front? | **No**, in none of ten cases |
+| Can a debugger click? | **Yes, for a moment.** In Chrome only if the page opens the tab later. In Vivaldi often, and it takes the user's focus every time |
+| What does `read` cost? | About 0.1 to 0.2 s for 20,000 characters, also on a page with 57,000 elements |
+
+## Reading
+
+`read` gives short lines of text. Everything one can act on has a reference:
+
+```
+# Orders today
+Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
+[k3m9xa-2] textbox "Name" = "Anna" (required) [k3m9xa-3] password field "Password" = (hidden)
+17 | Bo | [k3m9xa-9] button "Delete"
+[k3m9xa-10] button "Read more" (also "Pay now")
+```
+
+**References.** The first part names the document and is random, so a reference from an earlier page cannot match. Before each use the element is compared with what it was when it was read: its labels, type, target, and the text of its row or card. If one of them differs, the answer is "the page has changed since this reference was read; read it again". The row matters because lists reuse their elements as they scroll: the same "Delete" button belongs to another invoice a moment later. The price is that a row holding a running clock needs a new `read` before each click.
+
+**Left out:** text that is not displayed, is transparent, has no size, is clipped to a pixel or lies outside the page. A page can use such text to speak to an agent behind the user's back. Text in the background's own colour is not detected. Blocked frames are counted and never read.
+
+**Never shown:** the value of password fields, also after "show password" if the field was read as a password before; card number, security code and one-time code fields, found by their autofill type, by Danish and English names, by a value that is a valid card number, or by being one of several single-digit boxes. A secret the page writes as plain text is shown.
+
+**Size.** One answer holds 20,000 characters unless asked otherwise, at most a million, and says how to read on. If the page has changed between two parts, the next part says so. A modal dialog comes first.
+
+| Page | Answer | Chrome, first / median of 5 | Vivaldi |
+|---|---|---|---|
+| 300 rows, 3,600 elements, first part | 19,915 characters | 54 / 57 ms | 61 / 86 ms |
+| 300 rows, all of it | 54,030 | 209 / 145 ms | 434 / 168 ms |
+| 57,000 elements, first part | 19,973 | 457 / 68 ms | 359 / 208 ms |
+| 57,000 elements, all of it | 596,624 | 1.6 / 2.0 s | 6.2 / 3.8 s |
+
+Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button.
+
+## Filling
+
+71 cases per browser, all correct. The page reports what its own model holds.
+
+- **Frameworks:** React 19.3.1, Vue 3.5.48, AngularJS 1.8.3 and Angular 22.3.4, each with text, text area, select, checkbox, radio button and a checkbox made of a `div`. A step took 13 to 214 ms in Chrome and 9 to 76 ms in Vivaldi.
+- **Fields that register when left:** a background tab gets no focus events from the browser, so the page scripts send them. Such a field registers when the next action moves on, as it would for a user. Fill, then read the form, and it is not registered yet.
+- **`select` goes by the text the user sees.** AngularJS and Angular put codes of their own in `value`.
+- **Rich text** gets a paste event with a clipboard of our own, over a selection of everything, and a cut event to empty it. The user's clipboard is not involved. This replaces the whole content, and formatting is lost.
+- **Refused with a reason:** disabled and read-only fields, more characters than the field takes, options that do not exist or are disabled. If the page changes the value, the answer is an error with what the field now holds, unless the field is secret.
+
+Four agents with 25 React fields each: 0 of 100 wrong in both browsers. The control with debugger keys still fails, 100 of 100.
+
+## Clicking
+
+A click is refused if the element is covered (the answer says by what), disabled, a download link, a file field or a `select`. Otherwise it is sent, and the answer lists what was seen to change: content, address, a value, focus, or that the page went away. An empty list means that nothing was seen within a second, not that nothing happened. A page that changes by itself also gives a change.
+
+The share of the 28 elements from phase 0 is **19 in both browsers** for a click in the page. The editor that reacts to focus now works; the download link is now refused on purpose. Debugger clicks: 25 in both.
+
+**Dialogs.** A page that calls `confirm()` got "no" at once in Chrome. In Vivaldi the page hangs, and the client gets an error after 8 s. The user noticed nothing in either.
+
+## What the policy core is told
+
+`inspect`, and every `click`, gives:
+
+| Field | Meaning |
+|---|---|
+| `kind`, `type` | Such as `button` and `submit` |
+| `labels` | Every text on it: label, visible text, `value`, `title`, image names, text drawn by a style |
+| `unnamedImage` | It shows an image that nothing describes, so the labels may not be the whole truth |
+| `target`, `newTab`, `download` | Where it leads, for links and submit buttons |
+| `form` | Whether it submits, the method, whether anything has changed or is filled in, whether it is a search form or holds a secret |
+| `looseChanges` | A field outside every form was changed. Many pages send without a form |
+| `row` | The row or card it is in, for the approval window |
+| `token` | Stands for this element with these labels and this form content |
+
+A click that carries a `token` is refused if anything behind it has changed since. The labels, type and target are compared again between the press and the click itself, because a page can change its button when it is pressed.
+
+**Pages that lie.** The scripts run in the extension's isolated world, so replaced functions do not reach them. Elements are shared, though: `<input name=action>` hides the form's real address from any script that asks for `form.action`, and `<img name=querySelectorAll>` does the same to the document. The scripts therefore take every such property from the browser's own prototypes. The test page does both, and more.
+
+**What this cannot tell:** what the page's code does with a click. A "Read more" button can delete an account. Nor can a frame tell that the page around it has covered it, when clicked in the page.
+
+## New tabs
+
+Ten ways to open a tab, with the user typing.
+
+**Click in the page: the user noticed nothing**, in both browsers. Links open behind, because the click carries Ctrl. Chromium trusts an extension's Ctrl on a `MouseEvent` only; with a `PointerEvent` the tab came in front, and phase 0 did not show that. What `window.open` would open is stopped by the browser, since there was no real click.
+
+**Debugger click.** The spec names two ways, and we found a third:
+
+| Way | Chrome | Vivaldi |
+|---|---|---|
+| Put the user's tab back at once | Away 25 to 82 ms | Away 30 to 213 ms, focus 84 to 384 ms |
+| | Typed characters were lost | Typed characters were lost |
+| Hold Ctrl during the click, and put back what still comes in front | **Nine of ten cases not noticed.** A tab opened a second later: away 53 to 59 ms | Links open behind. Others: away 26 to 241 ms |
+| Refuse | Nothing happens to the user | Nothing happens to the user |
+
+The third way is built. The page can see that Ctrl is held, so it is used for buttons and for what opens a new tab, not for plain links or lists. The user's tab ended in front in every case. A tab that opens this way belongs to the agent that clicked.
+
+In Vivaldi every debugger click takes the keyboard focus from the user's page, with or without a new tab, and it stays away until the user clicks. Activating the user's tab and window again did not bring it back.
+
+## Findings from the review of phase 0
+
+Each test was seen to fail first, in both browsers. One of them clicked a decoy in the page.
+
+- A debugger click with a named frame searches only that frame.
+- A match in a frame uses that frame's own place, through every frame around it. If the place cannot be told, as for a frame in a shadow root, the click is refused.
+- `debuggerType` answers with an error when the element is missing or does not take focus.
+
+## Do the tests notice?
+
+`tests/browser/broken.mjs` breaks 16 rules one at a time in a copy of the extension, such as the check of the row, of the token and of what covers a button. For each one a test failed.
+
+## Proposed changes to the spec
+
+1. **New tabs:** replace "put it back at once, or refuse" with: hold Ctrl, and put back what still comes in front.
+2. **Debugger clicks in Vivaldi:** off until the user turns them on for a site. The user loses keyboard focus each time.
+3. **Rich text:** supported by paste. Replaces everything, without formatting.
+4. **Click:** refused when the element is covered. The agent deals with what covers it, as a user would.
+5. **Approvals** should carry the `token`, and the click should send it.
+6. **The policy core** should ask when `unnamedImage` or `looseChanges` is set, or when two labels disagree.
+7. **Permissions:** `webNavigation` is new. Without it a tab opened with `noopener` cannot be traced to the agent.
+
+## Limits
+
+- Linux only, a virtual display, no real profile, no other extensions, and pages of our own.
+- The editors were tried with paragraphs of plain text, not with tables, mentions or collaboration.
+- Ctrl is right on Linux and Windows. On macOS it opens a menu, and the key must be Cmd. Not tested.
+- `Shift` or `Ctrl` pressed by the user at the moment of an agent's click was not tested.
+
+## Running it
+
+`tests/browser/sandbox/run.sh tests/browser/run-all.sh` runs everything in a container with both browsers. The browsers keep their own sandbox on. For that Docker's system call filter is off, so open only the test pages in it.
+
+## Dependencies
+
+For the test pages only. Nothing from npm is in the extension, and no code was copied from Browse.
+
+| Package | Published | Install scripts | Verdict |
+|---|---|---|---|
+| `vue` 3.5.48 | 2026-12-18 | None | Install with `--ignore-scripts` |
+| `@angular/*` 22.3.4, with `rxjs` 7.8.2 | 2026-12-17 | None | Install with `--ignore-scripts` |
+| `angular` 1.8.3 (AngularJS) | No longer maintained | None | Install for the test only; it has known holes |
+| `lexical`, `@lexical/rich-text` 0.54.0 | 2026-12-02 | None | Install with `--ignore-scripts` |
+| `prosemirror-*` | All before 2026-12-15 | None | Install with `--ignore-scripts` |
+| `quill` 2.0.3 | 2024 | None | Install for the test only; its HTML export has a known hole, not used here |
+
+Versions published in the last days, such as `prosemirror-view` 1.45.0, were passed over. The lock file holds 66 packages.

@@ -135,7 +135,8 @@ export async function suite(lab, agent) {
   const { site, x } = lab, cases = {}
   x("type", "--delay", "35", "start ")
   await until(() => site.user.value === "start ", "the user's typing to arrive", 5000)
-  const window = x("getactivewindow"), events = site.user.events.length, typing = typeAsUser(lab)
+  const active = () => { try { return x("getactivewindow") } catch { return "" } } // Fails while no window is.
+  const window = await until(active, "an active window"), events = site.user.events.length, typing = typeAsUser(lab)
   const check = async (name, tab, request, want, wantHits) => {
     site.hits.clear()
     const answer = await agent.ask({ tab, ...request })
@@ -147,7 +148,7 @@ export async function suite(lab, agent) {
   const user = async () => {
     const typed = "start " + (await typing.stop())
     await until(() => site.user.value === typed, "", 3000).catch(() => {})
-    const exact = site.user.value === typed, noticed = site.user.events.slice(events), sameWindow = x("getactivewindow") === window
+    const exact = site.user.value === typed, noticed = site.user.events.slice(events), sameWindow = await until(active, "an active window") === window
     return { untouched: exact && !noticed.length && sameWindow, characters: typed.length, exact, noticed, sameWindow, ...(!exact && { typed: typed.slice(0, 200), got: site.user.value.slice(0, 200) }) }
   }
   return { cases, check, user }
