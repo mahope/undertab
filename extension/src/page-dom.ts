@@ -180,8 +180,14 @@ namespace Page {
     return clean(parts.join(" ")) || clean(attr(el, "aria-label"))
   }
   const labelled = (el: Element): string => {
-    const field = el as HTMLInputElement
-    return !(el instanceof HTMLFormElement) && "labels" in el && field.labels ? clean([...field.labels].map((l) => textOf(l)).join(" ")) : ""
+    if (el instanceof HTMLFormElement || !("labels" in el)) return ""
+    // `el.labels` walks the whole document for every element: seven seconds on a page with 9,000 buttons.
+    const id = attr(el, "id"), found: Element[] = []
+    for (let at = up(el); at; at = up(at)) if (at instanceof HTMLLabelElement) { if (at.control === (el as Element)) found.push(at); break }
+    if (id && rootOf(el) === document) {
+      for (const l of Document.prototype.getElementsByTagName.call(document, "label")) if (attr(l, "for") === id && !found.includes(l)) found.push(l)
+    } else if (id) found.push(...[...((el as HTMLInputElement).labels ?? [])].filter((l) => !found.includes(l)))
+    return clean(found.map((l) => textOf(l)).join(" "))
   }
   /** Every name it goes by, the one to show first. A page can give a button one text and another label. */
   export function names(el: Element): { all: string[]; images: string[] } {

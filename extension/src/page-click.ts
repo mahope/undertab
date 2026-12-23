@@ -65,10 +65,10 @@ namespace Page {
   }
 
   /** The click whose effects are being looked for. One is enough: the next click starts over. */
-  let watch: { seen: Set<string>; look: () => void; stop: () => void } | null = null
+  let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void } | null = null
   function observe(el: Element): void {
     watch?.stop()
-    const seen = new Set<string>(), address = location.href, active = activeElement(), before = fieldText()
+    const seen = new Set<string>(), address = location.href, before = fieldText()
     const observer = new MutationObserver(() => seen.add("content"))
     const deep = { subtree: true, childList: true, characterData: true, attributes: true }
     observer.observe(document, deep)
@@ -77,10 +77,10 @@ namespace Page {
     const look = () => {
       if (observer.takeRecords().length) seen.add("content")
       if (location.href !== address) seen.add("address")
-      if (activeElement() !== active && !(activeElement() && within(activeElement()!, el))) seen.add("focus")
+      if (activeElement() !== watch?.active) seen.add("focus")
       if (fieldText() !== before) seen.add("value")
     }
-    watch = { seen, look, stop: () => observer.disconnect() }
+    watch = { seen, active: activeElement(), look, stop: () => observer.disconnect() }
   }
   const fieldText = () => hash([...all(document, "input,textarea,select")].map((f) => (f instanceof HTMLInputElement && /^(checkbox|radio)$/.test(f.type) ? f.checked : (f as HTMLInputElement).value)).join("\n"))
   /** What has changed since the last click. The worker asks again for a while: it has timers, we have not. */
@@ -115,6 +115,7 @@ namespace Page {
       let focusable: Element | null = on
       while (focusable && !matches(focusable, "a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]:not([contenteditable=false])")) focusable = up(focusable)
       focus(focusable)
+      if (watch) watch.active = activeElement() // Our doing, not the page's.
     }
     send(new PointerEvent("pointerup", pointer))
     if (legacy) send(new MouseEvent("mouseup", { ...mouse, detail: 1 }))
@@ -124,8 +125,9 @@ namespace Page {
     const now = facts(el)
     if (now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.labels.join("\n") !== hit.labels.join("\n") || now.form?.method !== hit.form?.method)
       return no("the page changed the element as it was pressed", { changed: seen() })
-    // A link that opens a new tab would put it in front of the user's. With Ctrl held it opens behind.
-    send(new PointerEvent("click", { ...pointer, detail: 1, ctrlKey: hit.newTab && hit.kind === "link" }))
+    // A link or form that opens a new tab would put it in front of the user's. With Ctrl held it opens
+    // behind, but Chromium believes an extension's Ctrl on a MouseEvent only.
+    send(hit.newTab ? new MouseEvent("click", { ...mouse, detail: 1, ctrlKey: true }) : new PointerEvent("click", { ...pointer, detail: 1 }))
     await settle()
     return { sent: true, hit, changed: seen() }
   }

@@ -1,7 +1,7 @@
 // Does each framework and editor hold what was filled? node fill.mjs <vivaldi|chrome>
 // The page reports its own model, so a field that only looks filled counts as wrong.
-import { app as _, appNames, editorNames } from "./apps.mjs"
-import { load, suite, until, withLab } from "./lab.mjs"
+import { appNames, editorNames } from "./apps.mjs"
+import { load, report, suite, until, withLab } from "./lab.mjs"
 
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
@@ -54,9 +54,4 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("check something else", tab, { do: "check", selector: "h1", value: "true" }, "the element cannot be checked", [])
   return { kind, version: lab.version, load: load(), user: await user(), cases }
 })
-lab_report(out)
-function lab_report(o) {
-  o.failed = Object.values(o.cases).filter((c) => !c.pass).length; o.of = Object.keys(o.cases).length
-  console.log(JSON.stringify(o, null, 1))
-  if (o.failed || !o.user.untouched) { console.error(`Error: ${o.failed} of ${o.of} cases are wrong, user untouched: ${o.user.untouched}`); process.exitCode = 1 }
-}
+report(out)

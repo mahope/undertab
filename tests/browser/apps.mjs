@@ -21,7 +21,8 @@ for (const name of PACKAGES) {
   }
 }
 export function library(pathname) {
-  const file = path.normalize(decodeURIComponent(pathname.replace(/^\/lib\//, "")))
+  let file = path.normalize(decodeURIComponent(pathname.replace(/^\/lib\//, "")))
+  if (!path.extname(file)) file += ".js" // rxjs leaves it out.
   if (file.startsWith("..") || !fs.existsSync(path.join(modules, file))) return
   return { type: file.endsWith(".css") ? "text/css" : "text/javascript", body: read(file) }
 }

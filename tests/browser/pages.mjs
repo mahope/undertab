@@ -1,6 +1,8 @@
 // The test site. Pages report their own state to the server.
 import fs from "node:fs"
 import path from "node:path"
+import { app, library } from "./apps.mjs"
+import { scene } from "./scenes.mjs"
 
 const lib = (file) => fs.readFileSync(path.join(import.meta.dirname, "../node_modules", file), "utf8")
 const reactBundle = () => `(()=>{const m={
@@ -15,11 +17,13 @@ globalThis.process={env:{NODE_ENV:"production"}};globalThis.React=req("react");g
 const report = `let reports=0;const report=(where,data)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true}));`
 const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><title>${title}</title><body>${body}<script>const PORT=${port};${report}${script}</script>`
 
+// Events carry the time they happened. Reports from a hidden page may arrive late.
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
+const note=(event)=>report("user",{event,at:performance.timeOrigin+performance.now()});
 f.addEventListener("input",()=>report("user",{value:f.value}));
-for(const n of ["blur","focus"])addEventListener(n,()=>report("user",{event:n}));
-f.addEventListener("blur",()=>report("user",{event:"field blur"}));
-document.addEventListener("visibilitychange",()=>report("user",{event:document.visibilityState}));
+for(const n of ["blur","focus"])addEventListener(n,()=>note(n));
+f.addEventListener("blur",()=>note("field blur"));
+document.addEventListener("visibilitychange",()=>note(document.visibilityState));
 setInterval(()=>report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}),100);
 f.focus();report("user",{event:"loaded"})`)
 
@@ -81,10 +85,18 @@ const part = (url, port) => {
     + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
 }
 
+const fields = (port) => doc("fields", port, `<h1>Fields</h1><input id=disabled disabled><input id=readonly readonly><input id=short maxlength=4><input id=date type=date><input id=number type=number><input id=mask><input id=password type=password><input id=fussy type=password>
+<select id=pick><option>One<option disabled>Sold out</select><input id=radio type=radio checked>`, `mask.oninput=()=>{mask.value=mask.value.replace(/\\D/g,"").replace(/(..)(?=.)/g,"$1 ")};fussy.oninput=()=>{fussy.value=fussy.value.slice(0,3)}`)
+
 export function pages(url, port) {
+  if (url.pathname.startsWith("/lib/")) return library(url.pathname)
+  const page = scene(url, port)
+  if (page) return { body: doc(page.title, port, page.body, page.script) }
   switch (url.pathname) {
     case "/part": return { body: part(url, port) }
     case "/user": return { body: user(port) }
+    case "/app": return { body: app(url, port) }
+    case "/fields": return { body: fields(port) }
     case "/form": return { body: form(url.searchParams.get("name"), port) }
     case "/click": return { body: clickCase(url, port) }
     case "/inner": return { body: doc("inner", port, "<button id=t>Go</button>", `t.onclick=()=>report("hit",{id:${JSON.stringify(url.searchParams.get("id"))}})`) }

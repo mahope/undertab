@@ -72,7 +72,7 @@ namespace Page {
 
     const flush = () => {
       if (full) return
-      const done = text.replace(/\s+/g, " ").trim()
+      const done = text.replace(/\s+/g, " ").replace(/( \|)* *$/, "").trim()
       if (done && done !== "|") {
         if (lines.length >= skip) {
           if (size && size + done.length > limit) { full = true; return }

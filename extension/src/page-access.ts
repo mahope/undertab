@@ -67,7 +67,7 @@ export const SILENT = "the page gave no answer; it may be busy or showing a dial
 export const LEFT = "the page went away"
 
 /** Asks one document. By document, not by frame: if the frame has moved on since, this fails. */
-export async function askPage(tab: number, frame: Frame, ask: Page.Ask, limitMs = 10_000): Promise<Page.Answer> {
+export async function askPage(tab: number, frame: Frame, ask: Page.Ask, limitMs = 8_000): Promise<Page.Answer> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(SILENT)), limitMs) })
   const work = async () => {
@@ -93,16 +93,20 @@ const LOOKS = [30, 70, 150, 250, 500]
  */
 export async function follow(tab: number, frame: Frame, click: Page.Click): Promise<Page.Click> {
   if (!click.sent) return click
-  for (const ms of click.changed.length ? [] : LOOKS) {
+  let { changed } = click
+  // A link is expected to lead somewhere, so other changes do not end the wait.
+  const enough = () => (click.hit.kind === "link" && !click.hit.newTab ? changed.includes("address") : changed.length > 0)
+  for (const ms of LOOKS) {
+    if (enough()) break
     await pause(ms)
     try {
-      const { changed = [] } = await askPage(tab, frame, { do: "seen" }, 2000)
-      if (changed.length) return { ...click, changed }
+      changed = (await askPage(tab, frame, { do: "seen" }, 2000)).changed ?? changed
     } catch (e) {
-      return { ...click, changed: (e as Error).message === LEFT ? ["left"] : [] }
+      if ((e as Error).message === LEFT) changed = [...changed, "left"]
+      break
     }
   }
-  return click
+  return { ...click, changed }
 }
 
 /** A checkbox made of other elements shows its new state only once the page has drawn it. */

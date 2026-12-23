@@ -114,6 +114,7 @@ async function measure(request: Request): Promise<unknown> {
       await chrome.tabs.update(user!.id!, { active: true })
       return { closed: rest.length }
     }
+    case "first_tab": return { tab: Math.min(...(await chrome.tabs.query({})).map((t) => t.id!)) }
     case "show":
       await chrome.tabs.update(request.tab!, { active: true })
       return {}

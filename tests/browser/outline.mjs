@@ -1,0 +1,86 @@
+// What `read` shows, what it hides, and what it costs. node outline.mjs <vivaldi|chrome>
+import { load, report, suite, withLab } from "./lab.mjs"
+
+const PAGE = `# Orders today
+Read the [*] link "guide" -> /help?x=1 before you start.
+but this shows
+[*] textbox "Name" = "Anna 'A'" (required) [*] email field "Mail" = "" [*] password field "Password" = (hidden) [*] textbox "Card number" = (hidden) [*] textbox "Reference" = (hidden) [*] textbox "Engangskode" = (hidden) [*] textbox "Short text" = "line one line two"
+[*] textbox "Digit 1" = (hidden) [*] textbox "Digit 2" = (hidden) [*] textbox "Digit 3" = (hidden) [*] textbox "Digit 4" = (hidden) [*] textbox "Digit 5" = (hidden) [*] textbox "Digit 6" = (hidden)
+[*] select "Country" = "Denmark" (options: Norway, Denmark, Sweden) [*] checkbox "Agree to the terms" (checked) [*] link "terms" -> /terms [*] radio "Express" (not checked)
+[*] button "Locked" (disabled)
+[*] button "Read more" (also "Pay now") [*] button "Search" [*] button "Send"
+- First
+  - Inner
+- Second
+No | Who
+17 | Bo | [*] button "Delete"
+[*] summary "More" (closed)
+[*] summary "Less" (open)
+unfolded
+[*] switch "Dark mode" (checked)
+[*] button "Menu" (closed)
+[*] clickable "Card without a role"
+in open shadow
+[*] button "Open shadow button"
+in closed shadow slotted
+[*] textbox "Closed shadow field" = "v"
+[*] rich text "Note" = "rich text"
+frame 0 "Same site"
+frame 1 "Other site"
+frame 2 "Bank"`
+
+const [kind] = process.argv.slice(2)
+const out = await withLab(kind, {}, async (lab) => {
+  const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a), cost = {}
+  const open = async (path) => (await a.must({ do: "open", url: site.url + path })).tab
+  const bare = (text) => text.replace(/\[[a-z0-9]{6}-\d+\]/g, "[*]")
+  const same = (name, got, want) => { cases[name] = { pass: got === want, ...(got !== want && { got, want }) } }
+  const refOf = (text, what) => text.match(new RegExp(`\\[([a-z0-9]{6}-\\d+)\\] ${what}`))?.[1]
+
+  let tab = await open("/outline")
+  const page = await a.must({ do: "read", tab })
+  same("the whole page", spaced(bare(page.frames[0].text)), spaced(PAGE))
+  same("frames, and none that is blocked", JSON.stringify(page.frames.slice(1).map((f) => [f.frame, f.title, bare(f.text)])), JSON.stringify(["same", "other"].map((n, i) => [String(i), `frame ${n}`, `text in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`])))
+  same("says that a frame is left out", page.refused, 1)
+  const all = JSON.stringify(page)
+  same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
+  const again = await a.must({ do: "read", tab })
+  same("the same references when nothing has changed", again.frames[0].text, page.frames[0].text)
+  // A field turned into plain text by "show password" is still a password.
+  const pw = refOf(page.frames[0].text, 'password field "Password"')
+  same("a field by its reference", bare((await a.must({ do: "read", tab, ref: pw })).text), '[*] password field "Password" = (hidden)')
+  await check("fill by reference, closed shadow root", tab, { do: "fill", ref: refOf(page.frames[0].text, 'textbox "Closed shadow field"'), value: "new" }, "ok", [])
+  await check("fill by reference, frame from another site", tab, { do: "fill", ref: refOf(page.frames[2].text, "textbox"), value: "new" }, "ok", [])
+  const filled = await a.must({ do: "read", tab })
+  same("both fills show in the outline", [/Closed shadow field" = "new"/.test(filled.frames[0].text), /= "new"/.test(filled.frames[2].text)].join(), "true,true")
+  await check("a reference that never was", tab, { do: "click", ref: "abcdef-1" }, "the page has changed since this reference was read; read it again", [])
+  await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "the page has changed since this reference was read; read it again", [])
+
+  tab = await open("/rows?n=300")
+  const measure = async (name, request) => {
+    const times = [], inside = []
+    let r
+    for (let i = 0; i < 5; i++) { const from = performance.now(); r = await a.must({ do: "read", tab, ...request }); times.push(performance.now() - from) }
+    const text = r.frames.map((f) => f.text).join("\n")
+    cost[name] = { characters: text.length, lines: text.split("\n").length, more: !!r.next, firstMs: Math.round(times[0]), medianMs: Math.round(times.sort((x, y) => x - y)[2]) }
+    return r
+  }
+  const full = await measure("300 rows, all of it", { limit: 1e6 })
+  let part = await measure("300 rows, first part", {}), parts = [part.frames[0].text]
+  while (part.next) { part = await a.must({ do: "read", tab, from: part.next }); parts.push(part.frames.map((f) => f.text).join("\n")); if (part.changed) cases["unexpected change"] = { pass: false } }
+  same("300 rows: the parts make up the whole", parts.join("\n"), full.frames[0].text)
+  same("300 rows: every part keeps to the limit", parts.every((p) => p.length <= 20_000), true)
+  cost["300 rows, parts"] = parts.map((p) => p.length)
+  const first = await a.must({ do: "read", tab, limit: 3000 })
+  await a.must({ do: "select", tab, selector: "select", value: "Open" })
+  same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
+
+  tab = await open("/heavy")
+  await measure("heavy page, first part", {})
+  await measure("heavy page, all of it", { limit: 1e7 })
+  await a.must({ do: "close", tab })
+  return { kind, version: lab.version, load: load(), user: await user(), cost, cases }
+})
+/** Spaces between the parts of a line do not matter. */
+function spaced(text) { return text.split("\n").map((l) => l.replace(/ +/g, " ").trimEnd()).join("\n") }
+report(out)

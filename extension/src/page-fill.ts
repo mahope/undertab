@@ -82,12 +82,12 @@ namespace Page {
     focus(el)
     if (el.multiple) for (const o of options) o.selected = o === pick
     else el.selectedIndex = pick.index
-    const chosen = pick.index
     touch(el)
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }))
     el.dispatchEvent(new Event("change", { bubbles: true }))
     await settle()
-    return el.selectedIndex === chosen ? null : SAME
+    // By name: AngularJS drops the empty option once there is a choice, and moves the others up.
+    return el.selectedOptions[0] && clean(el.selectedOptions[0].label) === clean(pick.label) ? null : SAME
   }
 
   const isOn = (el: Element): boolean | null =>
@@ -116,8 +116,9 @@ namespace Page {
   const shownIn = (el: Element) => lines((el as HTMLElement).innerText ?? "")
 
   /**
-   * Editors keep their own copy of the text and ignore changes behind their back. All of them listen
-   * for a paste, and most for typing, so those two are tried in turn, over a selection of everything.
+   * Editors keep their own copy of the text and undo changes made behind their back. They do listen for
+   * a paste, and for a cut when it is to be emptied, so they get one with a clipboard of our own over a
+   * selection of everything. An element without an editor gets the browser's own command.
    */
   async function fillRich(el: HTMLElement, value: string): Promise<string | null> {
     focus(el)
@@ -126,7 +127,7 @@ namespace Page {
     await settle()
     const data = new DataTransfer()
     data.setData("text/plain", value)
-    const taken = value !== "" && !el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data }))
+    const taken = !el.dispatchEvent(new ClipboardEvent(value ? "paste" : "cut", { bubbles: true, cancelable: true, composed: true, clipboardData: data }))
     if (!taken) document.execCommand(value ? "insertText" : "delete", false, value)
     touch(el)
     await settle(10)
