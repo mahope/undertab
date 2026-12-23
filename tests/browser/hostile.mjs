@@ -66,7 +66,7 @@ const out = await withLab(kind, {}, async (lab) => {
   const sentTo = async (id) => { const r = await a.ask({ do: "inspect", tab, selector: `#${id}` }); return r.error ?? r.deed.target.form.Form.address }
   same("page with another base: both buttons of a form", [await sentTo("quiet"), await sentTo("send")], ["http://127.0.0.1:9/pay", "http://127.0.0.1:9/pay"])
   same("form with an address that cannot be read", await sentTo("broken"), "http://")
-  await check("button in that form", tab, { do: "click", selector: "#broken" }, "ok", ["broken"])
+  await check("button in that form", tab, { do: "click", selector: "#broken" }, "malformed", []) // Nobody can say where it leads.
 
   tab = await open("/moved")
   const { outline: before } = await a.must({ do: "read", tab })

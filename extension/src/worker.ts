@@ -218,15 +218,16 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
 }
 
-/** Failures that can come of a page that wants a login, a code or a person. */
-const HINDERED = new Set(["not_found", "not_supported", "not_kept", "failed"])
 async function carryOut(work: Work): Promise<unknown> {
   const handler = handlers[work.action]
   if (!handler) throw new Failure("not_supported", `this build cannot do ${work.action} yet`)
   try { return await handler(work) } catch (e) {
-    if (!(e instanceof Failure) || e.needs || !HINDERED.has(e.code) || work.fields.tab === undefined || work.signal.aborted) throw e
+    // What is not there may be behind a login, a code or a check for robots. An old handle only has to be read again.
+    if (!(e instanceof Failure) || e.needs || e.code !== "not_found" || work.fields.ref !== undefined || work.fields.tab === undefined || work.signal.aborted) throw e
     const target = await allow(work, "Read").catch(() => undefined)
-    throw new Failure(e.code, e.message, target && await survey(target).then((frames) => onlyUser(target, frames)).catch(() => undefined))
+    const needs = target && survey(target).then((frames) => onlyUser(target, frames)).catch(() => undefined)
+    // A page that is busy does not hold up the answer.
+    throw new Failure(e.code, e.message, await Promise.race([needs, new Promise<undefined>((ok) => setTimeout(ok, 2000, undefined))]))
   }
 }
 
