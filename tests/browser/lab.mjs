@@ -7,6 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { Agent } from "../client.mjs"
 import { connect } from "../host.mjs"
+import { falseHost } from "./false-host.mjs"
 import { pages } from "./pages.mjs"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -25,9 +26,10 @@ const BROWSERS = {
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
  * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
  * arguments for the browser. `bare` is the extension as it ships, without agents or the tests' own actions.
- * `prefs` are settings of the browser, and `beside` is the folder of another extension.
+ * `prefs` are settings of the browser, and `beside` is the folder of another extension. With `distrusted` the
+ * browser gets a host that does what the test says, as `lab.host`.
  */
-export async function startLab(kind, { where = "profile", args = [], bare = false, prefs = {}, beside } = {}) {
+export async function startLab(kind, { where = "profile", args = [], bare = false, prefs = {}, beside, distrusted = false } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
@@ -42,7 +44,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
   const origin = fs.readFileSync(`${root}/cli/name.blood`, "utf8").match(/"(chrome-extension:\/\/[a-p]{32}\/)"/)[1]
   const folder = `${profile}/NativeMessagingHosts`
   fs.mkdirSync(folder)
-  const hosts = { [name]: `${root}/build/undertab` }
+  const between = distrusted ? await falseHost(bin) : undefined, hosts = { [name]: between?.program ?? `${root}/build/undertab` }
   for (const size of [1048576, 1048577]) {
     hosts[`${name}.limit_${size}`] = `${bin}/limit_${size}`
     fs.writeFileSync(`${bin}/limit_${size}`, `#!/bin/sh\nexec "${process.execPath}" "${root}/tests/browser/raw-host.mjs" ${size}\n`, { mode: 0o755 })
@@ -63,7 +65,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
   const x = (...args) => execFileSync("xdotool", args, { env, encoding: "utf8", timeout: 5000 }).trim()
   const stop = async () => {
     for (const c of children.reverse()) try { process.kill(-c.pid, "SIGKILL") } catch {}
-    site.server.closeAllConnections(); site.server.close()
+    site.server.closeAllConnections(); site.server.close(); between?.close()
     await sleep(300)
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
@@ -73,12 +75,15 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
     run("fluxbox", [])
     const start = () => run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${[extension, ...(beside ? [beside] : [])].join()}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
     const browser = start(), portNow = () => until(() => fs.existsSync(portFile) && Number(fs.readFileSync(portFile, "utf8").trim()), "the host's port", 25_000), port = await portNow()
-    /** Ends the browser as a user does, and starts it with the same profile. */
-    const restart = async () => {
+    /** Ends the browser as a user does. `restart` starts it with the same profile. */
+    const quit = async () => {
       const old = lab.browser, gone = new Promise((r) => old.on("close", r))
       process.kill(old.pid, "SIGTERM")
       await Promise.race([gone, sleep(8000)])
       try { process.kill(-old.pid, "SIGKILL") } catch {}
+    }
+    const restart = async () => {
+      await quit()
       for (const f of [portFile, `${profile}/DevToolsActivePort`]) fs.rmSync(f, { force: true })
       site.user.loaded = false
       lab.browser = start()
@@ -104,7 +109,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
     }
     const screenshot = (file) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1440x960", "-i", env.DISPLAY, "-frames:v", "1", file], { env })
     const field = kind === "vivaldi" ? ["500", "174"] : ["500", "313"] // Where the user's field is on the screen.
-    const lab = { kind, site, x, field, env, port, portFile, profile, origin, restart, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
+    const lab = { kind, site, x, field, env, port, portFile, profile, origin, quit, restart, agent, stop, browser, screenshot, host: between, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
     return lab
   } catch (e) { await stop(); throw e }
 }

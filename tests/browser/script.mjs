@@ -84,7 +84,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   tab = await open()
   same("before it has run code, the tab can be handed over", (await a.ask({ do: "wait", tab, for: "user" })).back, true)
   await run("1")
-  const hand = await a.ask({ do: "handoff", tab, message: "log in", timeoutMs: 2000 })
+  const hand = await Promise.race([a.ask({ do: "handoff", tab, message: "log in" }), sleep(3000).then(() => ({ error: "the user has it", message: "" }))])
   same("a page with code in it is not handed to the user", [hand.error, hand.message.includes(String(tab)), (await us.tell("status")).handovers.length], ["not_supported", true, 0])
   if (hand.error !== "not_supported") return { browser: lab.version, cases } // The user has the tab now.
   const secret = "codeword-7f3a91"

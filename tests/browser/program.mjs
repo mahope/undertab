@@ -10,7 +10,7 @@ export function asProgram(lab, agent) {
   const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-")), folder = `${home}/.config/undertab`
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(`${folder}/${agent.id}.key`, `${agent.secret}\n`, { mode: 0o600 })
-  const start = (args) => spawn(program, args, { env: { PATH: process.env.PATH, HOME: home, UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, stdio: ["pipe", "pipe", "inherit"] })
+  const env = { PATH: process.env.PATH, HOME: home, UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "inherit"] })
   return {
     /** One command: its value, or `error` with the code. */
     cli: async (...args) => {
@@ -21,6 +21,15 @@ export function asProgram(lab, agent) {
       await new Promise((r) => child.on("close", r))
       const { ok, value, error } = JSON.parse(out)
       return ok ? value : { error: error.code, message: error.message }
+    },
+    /** What one command prints for a reader, answer or error. */
+    text: async (...args) => {
+      const child = spawn(program, args, { env })
+      let out = ""
+      for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", (d) => (out += d))
+      child.stdin.end()
+      await new Promise((r) => child.on("close", r))
+      return out
     },
     /** A server. `tool` gives the text that the model gets, and `error` with the code. */
     mcp: async () => {
