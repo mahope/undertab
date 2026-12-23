@@ -4,11 +4,11 @@ Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Ph
 
 ## Purpose
 
-Agents and the user share one browser, with the user's logins and extensions. Agents work in background tabs without taking focus, mouse or keyboard. The user decides what agents may do, sees what they did, and can stop them at once.
+Agents and the user share one browser, with the user's logins and extensions. Agents work in background tabs without taking focus, mouse or keyboard. Agents work on their own. When one cannot get further, it waits and tells the user, who does what is needed and presses Continue. The user decides what agents may do, sees what they did, and can stop them at once.
 
 ## Release note, written first
 
-> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. Your bank and password manager are off limits until you say otherwise, and you can close any other site. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
+> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. Your bank and password manager are off limits until you say otherwise, and you can close any other site. Agents work on their own, and you choose whether they must ask before they buy, send, delete or publish. When one gets stuck at a login or a code, it tells you, waits, and goes on when you press Continue. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
 
 ## What this gives that OpenCode Browse does not
 
@@ -65,15 +65,24 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 | `open`, `close`, `list` | read | Own tabs only. `close` also works on a blocked page, so an agent can leave it. Loading an address can do something by itself, such as an unsubscribe link, and `open` does not ask |
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked in `read`. `screenshot` is refused when any frame in the tab is blocked |
 | `fill`, `select`, `check`, `click` | write | `check` follows the same rules as `click`. Rich text editors: phase 1 finds a way or says they are not supported |
-| `submit`, and clicks that buy, send, delete or publish | final | Always asks |
+| `submit`, and clicks that buy, send, delete or publish | final | Asks only an agent set to ask |
 | `upload` | final | Its own action: no click opens a file chooser from a background tab. How to set the file is not tested |
 | `download` | final | In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused |
-| `handoff` | read | Gives the tab to the user: login, two-factor, payment. Also works on a blocked page |
+| `handoff` | read | Gives the tab to the user with a message (login, two-factor, a check for robots), and waits. The user gets a notification and presses Continue, and the agent has the tab back. Also works on a blocked page |
 | `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
 
-**Default rights (decided):** agents read and write without asking on every site that is not blocked. Final actions ask every time. The user can narrow this per agent: to reading only, or to a list of sites.
+**Default rights (decided):** agents read and write without asking on every site that is not blocked. The user can narrow this per agent: to reading only, or to a list of sites.
 
-This default puts the weight on two things: the block list, and recognising final actions. So the rule for clicks is strict. A click asks when it submits a form with changed content, when its label or target is on the list of final words, or when the button has no readable label. Search forms and plain links do not ask. Anything the classifier cannot place counts as final.
+**Final actions (decided 2026-12-23):** the user chooses per agent, in the extension only.
+
+- **On its own:** final actions are carried out without asking, and recorded as final.
+- **Ask first:** every final action waits for the user.
+
+The first-run page asks which one new agents get, and says what each means. Until the user has chosen, agents ask. The block list, the narrowing per agent, stop and the record are the same in both.
+
+**When an agent cannot get further (decided 2026-12-23):** it calls `handoff`. The extension shows a badge and a notification, and never takes focus. While the user has the tab, the agent cannot read or act in it, so a password or code typed there is not seen by the agent. Continue exists only in the extension's own windows and its notification, never in the page. After it, the tab belongs to the same agent again, all handles are dead, and the agent must read the page anew. The wait has no time limit of its own. If the connection ends meanwhile, the agent finds the tab with `list` and waits again. The user can also keep the tab.
+
+For an agent that asks first, the weight is on two things: the block list, and recognising final actions. For one that works on its own, only the block list, the narrowing and stop limit it. The rule for clicks is strict. A click asks when it submits a form with changed content, when its label or target is on the list of final words, or when the button has no readable label. Search forms and plain links do not ask. Anything the classifier cannot place counts as final.
 
 ## Threat model
 
@@ -85,8 +94,8 @@ This default puts the weight on two things: the block list, and recognising fina
 |---|---|---|
 | A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has, and by default they are wide |
 | Agent opens the bank or password manager | Block list for all agents, checked before opening and against the live address before every action | A redirect loads the page once in the background; its content is not returned |
-| Data taken from one site to another | Block list; `script` off; sending asks; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
-| Purchase, sending, deletion, publishing | Final actions wait for the user. Unknown submit buttons count as final | Word lists miss things, so the rule is "ask unless known harmless" |
+| Data taken from one site to another | Block list; `script` off; sending asks, for an agent that asks first; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
+| Purchase, sending, deletion, publishing | For an agent that asks first, final actions wait for the user, and unknown submit buttons count as final. For one on its own: the record, stop, and narrowing it to the sites it needs | **On its own, a fooled agent can buy, send and delete on every open site.** With asking, word lists miss things, so the rule is "ask unless known harmless" |
 | Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
 | Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
 | Passwords or cookies reach the model or the record | No cookie action. Vault login fills inside the extension. The record keeps lengths, never text | Page text and screenshots can show secrets the page itself displays |
@@ -130,9 +139,11 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 - [ ] Cross-origin frames and shadow DOM can be read and filled, and a blocked frame never is
 - [ ] A click never leaves another tab than the user's in front
 - [ ] A 60 s call completes
-- [ ] On a fixed set of at least 60 buttons in Danish and English, every final action asks. The share of harmless ones that also ask is reported
+- [ ] On a fixed set of at least 60 buttons in Danish and English, every final action asks an agent set to ask. The share of harmless ones that also ask is reported
+- [ ] An agent on its own carries out a whole task with a purchase, a form and a deletion on test pages without the user
+- [ ] An agent stopped by a login hands over, waits, and finishes the task after Continue. What the user typed is in no answer, record or log
 - [ ] Every countermeasure in the threat table has a test that fails when the rule is removed
-- [ ] The policy core is model-checked: no order of page events and agent calls gives a blocked site or an unapproved final action
+- [ ] The policy core is model-checked: no order of page events and agent calls gives a blocked site, a read of a tab the user has, or a final action without approval by an agent set to ask
 - [ ] A search of record and logs for test secrets finds nothing
 - [ ] With the browser gone, a call fails within 5 s and never reports success
 
