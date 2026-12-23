@@ -130,7 +130,7 @@ export interface Outline {
 }
 
 /** The outline of the page and of every frame in it that `allowed` lets through, up to `limit` characters. */
-export async function readPage(tab: number, frames: Frame[], allowed: (host: string) => boolean, from?: string, limit = 20_000): Promise<Outline> {
+export async function readPage(tab: number, frames: Frame[], allowed: (host: string) => boolean, from: string | undefined, limit: number): Promise<Outline> {
   const open = frames.filter((f) => allowed(f.host) && (!f.tiny || f.path === "")), out: Outline = { frames: [] }
   const refused = frames.filter((f) => !allowed(f.host)).length
   if (refused) out.refused = refused

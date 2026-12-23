@@ -66,7 +66,7 @@ namespace Page {
     const only = ask.ref || ask.selector ? find(ask) : null
     if (typeof only === "string") return only
     const limit = ask.limit ?? 20_000, [nonce, line = "0", earlier] = (ask.from ?? state.nonce).split(".")
-    if (nonce !== state.nonce) return STALE
+    if (nonce !== state.nonce || !/^\d+$/.test(line)) return STALE
     const skip = Number(line), lines: string[] = [], rows = new WeakMap<Element, string>()
     let size = 0, full = false as boolean, text = "", prefix = "", depth = 0, inRow = 0
 

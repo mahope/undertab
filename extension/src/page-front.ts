@@ -7,6 +7,8 @@ const opened: Opened[] = []
 
 /** The tab in front in each window, and the one before it. */
 const front = new Map<number, { now: number; before?: number }>()
+/** Until when a new tab may not come to the front by itself. */
+const fresh = new Map<number, number>(), FRESH_MS = 1000
 let window_: number = chrome.windows.WINDOW_ID_NONE
 
 export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number, opener: number) => void): void {
@@ -16,11 +18,17 @@ export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number,
   chrome.windows.onRemoved.addListener((w) => { front.delete(w); popups.delete(w) })
   chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
     const was = front.get(windowId)
+    // Some tabs are made behind and brought to the front a moment later.
+    if (was && was.now !== tabId && Date.now() < (fresh.get(tabId) ?? 0)) {
+      fresh.delete(tabId)
+      void chrome.tabs.update(was.now, { active: true }).catch(() => {})
+      return
+    }
     if (was?.now !== tabId) front.set(windowId, { now: tabId, ...(was && { before: was.now }) })
   })
   const popups = new Set<number>()
   const handled = new Set<number>()
-  chrome.tabs.onRemoved.addListener((tab) => handled.delete(tab))
+  chrome.tabs.onRemoved.addListener((tab) => { handled.delete(tab); fresh.delete(tab) })
   const putBehind = (tab: number, window: number, opener: number) => {
     if (!owned(opener) || handled.has(tab)) return
     handled.add(tab)
@@ -31,7 +39,8 @@ export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number,
     opened.push({ tab, opener, at: Date.now() })
     if (opened.length > 100) opened.shift()
     if (user !== undefined) {
-      if (shown?.now === tab) void chrome.tabs.update(user, { active: true }).catch(() => {})
+      if (shown?.now === tab) void chrome.tabs.update(user, { active: true }).then(() => front.set(window, { now: user })).catch(() => {})
+      else fresh.set(tab, Date.now() + FRESH_MS)
       return
     }
     // A window of its own: give the user's window the focus back, and bring the tab home.
@@ -55,5 +64,8 @@ export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number,
   })
 }
 
-/** Tabs that have opened from this one since `since`. */
-export const openedFrom = (opener: number, since: number): number[] => opened.filter((o) => o.opener === opener && o.at >= since).map((o) => o.tab)
+/** Tabs that have opened from this one since `since`, and are still there. */
+export async function openedFrom(opener: number, since: number): Promise<number[]> {
+  const tabs = await Promise.all(opened.filter((o) => o.opener === opener && o.at >= since).map((o) => chrome.tabs.get(o.tab).then(() => o.tab, () => -1)))
+  return tabs.filter((t) => t >= 0)
+}

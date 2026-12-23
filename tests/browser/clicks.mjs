@@ -43,7 +43,7 @@ const out = await withLab(kind, {}, async (lab) => {
   {
     // The same chooser opened by a real key press, to prove that this test can see one.
     const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=file%20chooser&id=control` }), open = windows()
-    await a.must({ do: "show", tab }); await a.must({ do: "click", tab, selector: "#t" }); await sleep(300)
+    await a.must({ do: "show", tab }); await sleep(500)
     x("key", "space"); await sleep(1500)
     results["file chooser, opened by the user (control)"] = { hit: windows().some((w) => !open.includes(w)) }
     x("key", "Escape"); await sleep(300)

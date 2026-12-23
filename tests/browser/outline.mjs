@@ -77,7 +77,7 @@ const out = await withLab(kind, {}, async (lab) => {
 
   tab = await open("/heavy")
   await measure("heavy page, first part", {})
-  await measure("heavy page, all of it", { limit: 1e7 })
+  await measure("heavy page, all of it", { limit: 1e6 })
   await a.must({ do: "close", tab })
   return { kind, version: lab.version, load: load(), user: await user(), cost, cases }
 })

@@ -63,7 +63,7 @@ export const CASES = {
   "needs user activation": ["<button id=t>Go</button>", "t.onclick=()=>navigator.userActivation.isActive&&hit()"],
   "window.open": ["<button id=t>Go</button>", "t.onclick=()=>window.open('/arrived?id=ID')"],
   "copy to clipboard": ["<button id=t>Copy</button>", "t.onclick=()=>navigator.clipboard.writeText('x').then(hit,()=>{})"],
-  "file chooser": ["<input id=t type=file>", ""],
+  "file chooser": ["<input id=t type=file autofocus>", ""],
   "native select, choose option": ["<select id=t><option>a<option>b</select>", "t.onchange=()=>t.value==='b'&&hit()"],
 }
 

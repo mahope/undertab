@@ -114,15 +114,19 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
 export async function debuggerClick(target: Target, where: Where): Promise<void> {
   await refuseMixed(target)
   const { tab } = target
-  const at = await pointOf(target, await locate(target, where), where)
+  const frame = await locate(target, where), at = await pointOf(target, frame, where)
+  const { facts } = await askPage(tab, frame, { do: "inspect", ...(where.ref ? { ref: where.ref } : { selector: where.selector ?? "" }) })
+  // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
+  // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
+  const modifiers = facts && (facts.newTab || facts.kind === "button") ? 2 : 0
   await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
     // emulation lets it draw, and the screenshot returns only once a whole frame exists.
     await send("Emulation.setFocusEmulationEnabled", { enabled: true })
     await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
-    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 })
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 })
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
     // Detaching at once can drop what the click started.
     await new Promise((r) => setTimeout(r, 100))
   })

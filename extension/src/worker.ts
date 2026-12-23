@@ -34,6 +34,9 @@ const levels: Record<string, keyof typeof LEVEL> = {
   close: "read", read: "read", inspect: "read", fill: "write", select: "write", check: "write", click: "write", debugger_click: "write", debugger_type: "write",
 }
 
+/** Characters in one answer to `read`. The browser refuses a message over 64 MiB. */
+const sizeOf = (limit = 20_000) => Math.min(Math.max(Number(limit) || 0, 500), 1_000_000)
+
 /** Checks the tab's live address, not the one it was opened with. Each frame is judged later, by its own. */
 async function allow(client: number, request: Request): Promise<Target> {
   const tab = request.tab ?? -1
@@ -66,8 +69,8 @@ async function handle(client: number, request: Request): Promise<unknown> {
     case "read": {
       const target = await allow(client, request)
       // One element is read in its own frame, like any other action.
-      if (ref || selector) return (await inPage(target, { do: "read", ...(request.limit && { limit: request.limit }), ...(request.from && { from: request.from }) }, where)).part
-      return readPage(target.tab, await framesOf(target.tab), (host) => target.judge(host) === "allow", request.from, request.limit)
+      if (ref || selector) return (await inPage(target, { do: "read", limit: sizeOf(request.limit), ...(request.from && { from: request.from }) }, where)).part
+      return readPage(target.tab, await framesOf(target.tab), (host) => target.judge(host) === "allow", request.from, sizeOf(request.limit))
     }
     case "inspect":
       return (await inPage(await allow(client, request), { do: "inspect" }, where)).facts
@@ -77,13 +80,13 @@ async function handle(client: number, request: Request): Promise<unknown> {
     case "click": {
       const target = await allow(client, request), since = Date.now()
       const { click } = await inPage(target, { do: "click", ...(request.token && { token: request.token }) }, where)
-      const tabs = openedFrom(target.tab, since)
+      const tabs = await openedFrom(target.tab, since)
       return { ...click, ...(click?.problem && { error: click.problem }), ...(tabs.length && { opened: tabs }) }
     }
     case "debugger_click": {
       const target = await allow(client, request), since = Date.now()
       await debuggerClick(target, where)
-      const tabs = openedFrom(target.tab, since)
+      const tabs = await openedFrom(target.tab, since)
       return tabs.length ? { opened: tabs } : {}
     }
     case "debugger_type":
