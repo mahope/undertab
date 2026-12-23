@@ -39,7 +39,8 @@ test("a key with a fixed command starts the MCP server and nothing else", { skip
   let log = ""
   const server = track(spawn(SSHD, ["-D", "-e", "-f", at("sshd_config")], { stdio: ["ignore", "ignore", "pipe"] }))
   server.stderr.on("data", (d) => { log += d; printed.push(String(d)) })
-  await until(() => log.includes("Server listening"))
+  await until(() => log.includes("Server listening") || server.exitCode !== null)
+  assert.equal(server.exitCode, null, `sshd did not start: ${log}`)
   const ssh = ["-F", "/dev/null", "-i", at("agent"), "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${at("known_hosts")}`, "-o", "StrictHostKeyChecking=yes", "-p", String(port)]
   const who = `${os.userInfo().username}@127.0.0.1`
 
