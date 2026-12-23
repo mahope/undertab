@@ -9,7 +9,7 @@ Measured 2026-12-23 in Vivaldi 8.3.4191.64 and Chrome for Testing 159.0.8154.112
 | Can a page lie about its buttons? | **Not in the ways we tried**, 14 checks on one page |
 | Can a click in the page put another tab in front? | **No**, in none of ten cases |
 | Can a debugger click? | **Yes, for a moment.** In Chrome only if the page opens the tab later. In Vivaldi often, and it takes the user's focus every time |
-| What does `read` cost? | About 0.1 to 0.2 s for 20,000 characters, also on a page with 57,000 elements |
+| What does `read` cost? | About 0.1 s for 20,000 characters, and up to 0.7 s the first time on a page with 57,000 elements |
 
 ## Reading
 
@@ -33,10 +33,10 @@ Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
 
 | Page | Answer | Chrome, first / median of 5 | Vivaldi |
 |---|---|---|---|
-| 300 rows, 3,600 elements, first part | 19,915 characters | 54 / 57 ms | 61 / 86 ms |
-| 300 rows, all of it | 54,030 | 209 / 145 ms | 434 / 168 ms |
-| 57,000 elements, first part | 19,973 | 457 / 68 ms | 359 / 208 ms |
-| 57,000 elements, all of it | 596,624 | 1.6 / 2.0 s | 6.2 / 3.8 s |
+| 300 rows, 3,600 elements, first part | 19,915 characters | 59 / 71 ms | 78 / 80 ms |
+| 300 rows, all of it | 54,030 | 220 / 131 ms | 366 / 212 ms |
+| 57,000 elements, first part | 19,973 | 727 / 107 ms | 346 / 100 ms |
+| 57,000 elements, all of it | 596,624 | 2.7 / 2.7 s | 3.6 / 3.6 s |
 
 Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button.
 
@@ -44,7 +44,7 @@ Times are from the client and back. The machine was busy (load 24 to 33 on six c
 
 71 cases per browser, all correct. The page reports what its own model holds.
 
-- **Frameworks:** React 19.3.1, Vue 3.5.48, AngularJS 1.8.3 and Angular 22.3.4, each with text, text area, select, checkbox, radio button and a checkbox made of a `div`. A step took 13 to 214 ms in Chrome and 9 to 76 ms in Vivaldi.
+- **Frameworks:** React 19.3.1, Vue 3.5.48, AngularJS 1.8.3 and Angular 22.3.4, each with text, text area, select, checkbox, radio button and a checkbox made of a `div`. A step took 11 to 129 ms in Chrome and 8 to 112 ms in Vivaldi.
 - **Fields that register when left:** a background tab gets no focus events from the browser, so the page scripts send them. Such a field registers when the next action moves on, as it would for a user. Fill, then read the form, and it is not registered yet.
 - **`select` goes by the text the user sees.** AngularJS and Angular put codes of their own in `value`.
 - **Rich text** gets a paste event with a clipboard of our own, over a selection of everything, and a cut event to empty it. The user's clipboard is not involved. This replaces the whole content, and formatting is lost.
@@ -96,7 +96,7 @@ Ten ways to open a tab, with the user typing.
 |---|---|---|
 | Put the user's tab back at once | Away 25 to 82 ms | Away 30 to 213 ms, focus 84 to 384 ms |
 | | Typed characters were lost | Typed characters were lost |
-| Hold Ctrl during the click, and put back what still comes in front | **Nine of ten cases not noticed.** A tab opened a second later: away 53 to 59 ms | Links open behind. Others: away 26 to 241 ms |
+| Hold Ctrl during the click, and put back what still comes in front | **Nine of ten cases not noticed.** A tab opened a second later: away 41 to 59 ms | Links open behind. Others: away 26 to 248 ms |
 | Refuse | Nothing happens to the user | Nothing happens to the user |
 
 The third way is built. The page can see that Ctrl is held, so it is used for buttons and for what opens a new tab, not for plain links or lists. The user's tab ended in front in every case. A tab that opens this way belongs to the agent that clicked.
