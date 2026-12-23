@@ -7,8 +7,8 @@ namespace host
 How it works:
   You work in tabs of your own, in the background of the user's browser. You never see the user's tabs.
   1. undertab open https://shop.example     prints the number of your new tab
-  2. undertab read 12                       prints what is on it, with a handle (e14) for each element
-  3. undertab click 12 --ref e14            uses the handle; read again after the page has changed
+  2. undertab read 12                       prints what is on it, with a handle for each element
+  3. undertab click 12 --ref k3m9xa-14      uses the handle; read again after the page has changed
   4. undertab close 12                      when you are done
 
   Buying, sending, deleting and publishing ask the user, and the command waits for the answer.
@@ -50,11 +50,11 @@ pub struct Options {
 /// Which element: `--ref`, or `--selector` with an optional `--frame`.
 @derive(cli.Command)
 pub struct Element {
-    @cli.Command(long: "ref", value_name: "HANDLE", help: "Handle from `read`, such as e14")
+    @cli.Command(long: "ref", value_name: "HANDLE", help: "Handle from `read`, such as k3m9xa-14")
     handle: Option<str>
     @cli.Command(value_name: "CSS", help: "CSS selector, instead of --ref")
     selector: Option<str>
-    @cli.Command(value_name: "HANDLE", help: "Look for the selector in this frame only, such as f3")
+    @cli.Command(value_name: "HANDLE", help: "Look for the selector in this frame only, such as k3m9xa")
     frame: Option<str>
 }
 
@@ -71,10 +71,14 @@ pub enum Command {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(positional: true, help: "What the user should do, at most 500 characters") message: str
     }
-    /// Print the outline of a page, with a handle for each element.
+    /// Print the outline of a page, of one frame or of one element, with a handle for each element.
     Read {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
-        @cli.Command(value_name: "HANDLE", help: "Only this frame") frame: Option<str>
+        @cli.Command(long: "ref", value_name: "HANDLE", help: "Only this element, by its handle from an earlier `read`") handle: Option<str>
+        @cli.Command(value_name: "CSS", help: "Only this element, by a CSS selector") selector: Option<str>
+        @cli.Command(value_name: "HANDLE", help: "Only this frame, or the frame to look for --selector in, such as k3m9xa") frame: Option<str>
+        @cli.Command(value_name: "NEXT", help: "Read on: `next` from the answer before") from: Option<str>
+        @cli.Command(value_name: "CHARACTERS", help: "The most to get, 500 to 1000000. Otherwise 20000") limit: Option<u64>
     }
     /// Wait until a page has loaded, or until an element or a text is there.
     Wait {
@@ -112,6 +116,7 @@ pub enum Command {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
         @cli.Command(value_name: "X,Y", help: "Where in the element, in pixels from its top left corner") position: Option<str>
+        @cli.Command(help: "Click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on") real: bool
     }
     /// Send a form. Always asks the user.
     Submit {
@@ -231,7 +236,17 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
         .List => { r.action = "list" }
         .Close(tab) => { r.action = "close"; r.raw("tab", "$tab") }
         .Handoff { tab, message } => { r.action = "handoff"; r.raw("tab", "$tab"); r.text("message", message) }
-        .Read { tab, frame } => { r.action = "read"; r.raw("tab", "$tab"); r.maybe("frame", frame) }
+        .Read { tab, handle, selector, frame, from, limit } => {
+            r.action = "read"
+            r.raw("tab", "$tab")
+            if (handle is .Some(_)) || (selector is .Some(_)) { put_element(mut r, Element { handle: handle.clone(), selector: selector.clone(), frame: frame.clone() })? }
+            else { r.maybe("frame", frame) }
+            r.maybe("from", from)
+            if limit is .Some(n) {
+                if n < 500 || n > 1_000_000 { fail Wrong { why: "--limit is 500 to 1000000" } }
+                r.raw("limit", "$n")
+            }
+        }
         .Wait { tab, selector, text, frame } => {
             r.action = "wait"
             r.raw("tab", "$tab")
@@ -270,11 +285,12 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
             r.raw("options", strings(options))
         }
         .Check { tab, at, off } => { r.action = "check"; r.raw("tab", "$tab"); put_element(mut r, at)?; r.raw("checked", if off { "false" } else { "true" }) }
-        .Click { tab, at, position: place } => {
+        .Click { tab, at, position: place, real } => {
             r.action = "click"
             r.raw("tab", "$tab")
             put_element(mut r, at)?
             if place is .Some(text) { r.raw("position", position(text)?) }
+            if real { r.raw("real", "true") }
         }
         .Submit { tab, at } => { r.action = "submit"; r.raw("tab", "$tab"); put_element(mut r, at)? }
         .Upload { tab, at, files: paths } => {

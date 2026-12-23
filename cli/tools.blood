@@ -52,9 +52,9 @@ priv fn tab() -> Field { field("tab", .Whole, true, "Number from `open`") }
 priv fn on_element(move more: Vec<Field>) -> Vec<Field> {
     let out = [
         tab()
-        field("ref", .Text { least: 1, most: 200 }, false, "The element: its handle from `read`, such as e14. Give either this or `selector`")
+        field("ref", .Text { least: 1, most: 200 }, false, "The element: its handle from `read`, such as k3m9xa-14. Give either this or `selector`")
         field("selector", .Text { least: 1, most: 10_000 }, false, "The element: a CSS selector, instead of `ref`")
-        field("frame", .Text { least: 1, most: 200 }, false, "Only with `selector`: the frame to look in, such as f3")
+        field("frame", .Text { least: 1, most: 200 }, false, "Only with `selector`: the frame to look in, such as k3m9xa")
     ]
     for f in move more { out.push(move f) }
     out
