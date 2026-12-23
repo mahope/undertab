@@ -5,7 +5,7 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 | Question | Answer |
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 808,032 states and 12,842,496 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 26 rules were removed one at a time, and each broke the model in the way expected. 51 more were caught by other tests |
+| Can the model find mistakes? | **Yes.** 30 rules were removed one at a time, and each broke the model in the way expected. 51 more were caught by other tests |
 | Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
 | Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |

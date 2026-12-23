@@ -73,7 +73,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   void call
 
   // The host dies: the extension starts another and the tabs are still the agent's.
-  const hosts = () => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p) && (() => { try { return fs.readlinkSync(`/proc/${p}/exe`).endsWith("/build/undertab") } catch { return false } })())
+  // Only the one of this browser: another may be tested beside it.
+  const hosts = () => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p) && (() => { try { return fs.readlinkSync(`/proc/${p}/exe`).endsWith("/build/undertab") && fs.readFileSync(`/proc/${p}/environ`, "utf8").includes(`UNDERTAB_PORT_FILE=${lab.portFile}`) } catch { return false } })())
   const dead = hosts()
   for (const p of dead) process.kill(Number(p), "SIGKILL")
   same("a call ends when the host dies", [dead.length, (await call).error], [1, "lost"])
