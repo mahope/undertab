@@ -134,7 +134,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
 | `check` | element, `checked` | `checked` | write; asks by the rules for clicks |
-| `click` | element, `position`: `{x, y}` from its corner, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
+| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
 | `upload` | element, `files`: `[{name, mime, data}]` | | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
@@ -142,6 +142,8 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
+- `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`.
+- `click` is refused if it could get to more than one link or submit button, and the error names them. It says what could happen, not what would: the browser may stop before some of them.
 - `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
 - `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
 - `wait` ends with `timeout` if what it waits for does not come.
@@ -176,14 +178,15 @@ Clients act on `code`:
 | `malformed`, `not_web` | An address that cannot be read or is not a web page, an action that does not say which element or file it is about, or a selector that cannot be read | No |
 | `blocked_site`, `outside_sites` | The page, a frame, the file, or where the element leads is off limits | No |
 | `read_only`, `script_off` | The agent lacks the right | No |
-| `use_download` | A download link must go through `download` | With `download` |
+| `use_download` | A download link must go through `download`, also when it only lies around what is clicked | With `download` |
+| `real_click_off` | The user has not turned on clicks with the browser's own input for this site. Nothing was sent | Without `real`, or with `handoff` |
 | `too_many_asks` | Five questions from this agent are open | When one is answered |
 | `denied` | The user said no | Not without a new reason |
 | `ask_expired` | Nobody answered within five minutes | Only if the user is there |
 | `approval_void` | The page or the button changed while the user decided | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
-| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it, or this build cannot do it; the page went away | After reading again |
+| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it or a click could set off more than one thing, or this build cannot do it; the page went away | After reading again |
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
@@ -228,7 +231,7 @@ An address comes from the browser: `tabs.get` for the page, `origin` and `locati
 1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched. The script asks the worker right before it acts whether the call still stands: a busy page runs a script when it has time, and by then the call may have been cancelled.
 2. **Drop what is under way when the user intervenes.** After any change by the user (stop, rights, block list, an answer), calls that are allowed but not carried out are cancelled. So is one that is not carried out within five seconds.
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
-4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop.
+4. **Keep the state before acting.** The new state is written to `chrome.storage.session` before an allowed call is carried out, so that a restarted worker cannot use an approval twice. If the state cannot be read, everything is refused. Rules and stop are also kept in `chrome.storage.local`, so a restart does not lift a stop. So are the user's settings, under `settings`: `realClicks` is the list of sites where `click` may use the browser's own input, each with everything under it, and empty from the start. The site is that of the page in the tab, whatever frame the element is in. No call can change it.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
 6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
 

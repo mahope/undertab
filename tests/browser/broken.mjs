@@ -42,6 +42,7 @@ const M = [
   ["base address ignored", "hostile", [], "page-dom.js", /address \? Page\.get\.base\(document\) : location\.href/, "location.href"],
   ["place not found again", "press", [], "tabs.js", /let at = await pointOf[^]*?at = now;\s*\}/, "const at = { x: 120, y: 40 };"], // Where it was before.
   ["press not guarded", "press", [], "page-click.js", /guard\.missed = [^\n]*/, "guard.missed = false;"],
+  ["a click that ends up elsewhere let through", "press", [], "page-click.js", /const astray = [^\n]*/, "const astray = false;"],
   ["end of a long row ignored", "press", [], "page-dom.js", /print: Page\.hash\(text\)/, "print: Page.hash(text.slice(0, 1000))"],
   ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, ""],
   ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],

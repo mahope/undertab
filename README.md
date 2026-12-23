@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so are the policy core that holds the rules, the command line, the keys that tell agents apart, and reading, filling and clicking in pages. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, it cannot take a picture, and there is no window to add an agent in. Do not install this in your own browser.
+**Not ready to use.** Phase 0, a spike on empty profiles, is done, and so are the policy core that holds the rules, the command line, the keys that tell agents apart, and reading, filling and clicking in pages. The extension does not use all of it yet: buying, sending and deleting do **not** ask in the current build, it cannot take a picture, and there is no window to add an agent in or to change a setting. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -46,7 +46,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs calls`. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs calls nested price`. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
 
