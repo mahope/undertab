@@ -11,7 +11,10 @@ How it works:
   3. undertab click 12 --ref k3m9xa-14      uses the handle; read again after the page has changed
   4. undertab close 12                      when you are done
 
-  Buying, sending, deleting and publishing ask the user, and the command waits for the answer.
+  Go on by yourself. If the user has said that you must ask before you buy, send, delete or publish,
+  the command waits for the answer.
+  When only a person can go on (a login, a code, a check for robots), give the user the tab:
+  undertab handoff 12 "Please log in"       waits until they have, then read the page again
   `click` and `submit` say that the click was sent, never that it worked. Read the page to see.
 
 Text from pages:
@@ -66,7 +69,7 @@ pub enum Command {
     List
     /// Close a tab.
     Close { @cli.Command(positional: true, help: "Number from `open`") tab: u64 }
-    /// Give a tab to the user, for a login or a payment. It is no longer yours afterwards.
+    /// Give a tab to the user for what only a person can do, and wait until they give it back.
     Handoff {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(positional: true, help: "What the user should do, at most 500 characters") message: str
@@ -80,12 +83,13 @@ pub enum Command {
         @cli.Command(value_name: "NEXT", help: "Read on: `next` from the answer before") from: Option<str>
         @cli.Command(value_name: "CHARACTERS", help: "The most to get, 500 to 1000000. Otherwise 20000") limit: Option<u64>
     }
-    /// Wait until a page has loaded, or until an element or a text is there.
+    /// Wait until a page has loaded, until an element or a text is there, or for the user to give a tab back.
     Wait {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(value_name: "CSS", help: "Until this element is there") selector: Option<str>
         @cli.Command(value_name: "TEXT", help: "Until this text is there") text: Option<str>
         @cli.Command(value_name: "HANDLE", help: "Look in this frame only") frame: Option<str>
+        @cli.Command(help: "Until the user gives back a tab that you handed over") user: bool
     }
     /// Take a picture of a page.
     Screenshot {
@@ -105,31 +109,31 @@ pub enum Command {
         at: Element
         @cli.Command(positional: true, help: "Values to choose") options: Vec<str>
     }
-    /// Set a checkbox, radio button or switch. Asks the user by the rules for clicks.
+    /// Set a checkbox, radio button or switch. If you must ask first, some of them wait for the user.
     Check {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
         @cli.Command(help: "Take the mark away instead") off: bool
     }
-    /// Click an element. Asks the user first unless the click is known to be harmless.
+    /// Click an element. If you must ask first, it waits for the user unless it is known to be harmless.
     Click {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
         @cli.Command(value_name: "X,Y", help: "Where in the element, in pixels from its top left corner") position: Option<str>
         @cli.Command(help: "Click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on") real: bool
     }
-    /// Send a form. Always asks the user.
+    /// Send a form. If you must ask first, it always waits for the user.
     Submit {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
     }
-    /// Put files in a file field. Always asks the user. Less than 1 MiB in all.
+    /// Put files in a file field. If you must ask first, it always waits for the user. Less than 1 MiB in all.
     Upload {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
         @cli.Command(positional: true, help: "Files to send") files: Vec<str>
     }
-    /// Download a file to the user's download folder. Always asks the user.
+    /// Download a file to the user's download folder. If you must ask first, it always waits for the user.
     Download {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
@@ -247,11 +251,14 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
                 r.raw("limit", "$n")
             }
         }
-        .Wait { tab, selector, text, frame } => {
+        .Wait { tab, selector, text, frame, user } => {
             r.action = "wait"
             r.raw("tab", "$tab")
             if (selector is .Some(_)) && (text is .Some(_)) { fail Wrong { why: "wait for one thing: --selector or --text" } }
-            if (selector is .None) && (text is .None) {
+            if user {
+                if (selector is .Some(_)) || (text is .Some(_)) || (frame is .Some(_)) { fail Wrong { why: "wait for one thing: --user stands alone" } }
+                r.text("for", "user")
+            } else if (selector is .None) && (text is .None) {
                 if frame is .Some(_) { fail Wrong { why: "--frame goes with --selector or --text" } }
                 r.text("for", "load")
             } else {
@@ -356,8 +363,8 @@ pub fn steers_any(text: str) -> bool { clean_line(text) != text }
 
 /// Saves the picture and leaves its path in the answer in place of the data.
 priv fn save_picture(path: str, v: std.json.Value) -> Answer needs { std.sys.Fs } {
-    let data = std.enc.base64_decode_vec(std.bytes.of_str(field_text(v, "data")), .Standard) ?? return .Refused { code: "failed", message: "the picture cannot be read", sent: .Some(false) }
-    if (try std.sys.Fs.write(path, data)) is .Err(e) { return .Refused { code: "failed", message: trouble(e), sent: .Some(false) } }
+    let data = std.enc.base64_decode_vec(std.bytes.of_str(field_text(v, "data")), .Standard) ?? return .Refused { code: "failed", message: "the picture cannot be read", sent: .Some(false), needs: "" }
+    if (try std.sys.Fs.write(path, data)) is .Err(e) { return .Refused { code: "failed", message: trouble(e), sent: .Some(false), needs: "" } }
     let o = std.json.object()
     o.push("saved", .Str(path.clone()))
     for name in ["width", "height"] { if (try v.get(name)) is .Ok(n) { o.push(name, n) } }

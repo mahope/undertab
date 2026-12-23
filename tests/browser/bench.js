@@ -1,10 +1,12 @@
 // Runs in a temporary copy of the extension, never in the one in extension/dist: the agents of the
 // browser tests, two fictional blocked sites, and actions that only a test needs. They come in the same
 // way as every other call, signed and judged.
+import { pressed } from "./bench-first.js"
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret, keyOf } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
 import { saveSettings } from "./settings.js"
+import { openPanel } from "./notices.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
 import { refusal } from "./acts.js"
 import { addAgent, allow, clickOn, handlers, policy } from "./worker.js"
@@ -30,7 +32,7 @@ void policy.then(async (core) => {
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  tell: { tab: any, all: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -128,6 +130,16 @@ Object.assign(handlers, {
   },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
+  /** What a script of ours beside a page gets when it speaks to the worker, as if a page had taken it over. */
+  async as_page({ fields }) {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: fields.tab }, args: [fields.message], func: async (m) => Promise.race([chrome.runtime.sendMessage(m).then((r) => r ?? null, () => null), new Promise((r) => setTimeout(r, 1500, null))]) })
+    return { answer: result }
+  },
+  /** The window under the icon, as a press on the notification opens it. */
+  async panel() { await openPanel(); return {} },
+  async reload() { setTimeout(() => chrome.runtime.reload(), 50); return {} },
+  /** The user's press on a button in a notification, or on the notification itself. */
+  async notified({ fields: { notice, button } }) { button === undefined ? pressed.notification(notice) : pressed.button(notice, button); return {} },
   async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites, newAgents: null }); return {} },
   /** A click on what was looked at before, and on nothing else. */
   allowed_click: (work) => clickOn(work, { token: work.fields.token }),

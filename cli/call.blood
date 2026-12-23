@@ -13,6 +13,10 @@ const HELLO_NS: u64 = 3 * SECOND
 const GRACE_NS: u64 = 5 * SECOND
 /// The longest the user may think, however long the host says it is.
 const USER_MS: u64 = 300_000
+/// For the user to do something in a tab and give it back, there is no limit. This is as good as none.
+const NO_LIMIT_NS: u64 = 10 * 365 * 86_400 * SECOND
+/// The system's own waiting takes no longer time than this, and is then begun again.
+pub const NAP_NS: u64 = 3_600 * SECOND
 
 pub struct Request {
     /// What to do, as in the protocol.
@@ -37,6 +41,11 @@ pub fn Request.raw(mut r: Request, name: str, value: str) { r.key(name); r.field
 
 pub fn Request.maybe(mut r: Request, name: str, value: Option<str>) { if value is .Some(v) { r.text(name, v) } }
 
+/// Whether it waits for the user to give a tab back.
+pub fn Request.is_for_user(r: Request) -> bool {
+    r.action == "handoff" || (r.action == "wait" && (r.fields.to_str() ?? "").contains("\"for\":\"user\""))
+}
+
 pub fn Request.body(r: Request) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"id\":")
@@ -56,7 +65,8 @@ pub fn is_repeatable(action: str) -> bool { action == "list" || action == "read"
 pub enum Answer {
     Value(std.json.Value)
     /// `sent` says whether anything may have been carried out, when the extension knows.
-    Refused { code: str, message: str, sent: Option<bool> }
+    /// `needs` names what only the user can do about it, or is empty.
+    Refused { code: str, message: str, sent: Option<bool>, needs: str }
     /// Nobody to ask. Nothing was carried out.
     Unreachable(str)
     /// The call was on its way when the answer went missing.
@@ -93,7 +103,7 @@ pub fn read_message(body: [u8], id: str) -> Said {
     }
     let e = m.get("error") ?? std.json.Value.Null
     let sent: Option<bool> = match e.get_view("sent") { .Some(v) => v.as_bool(), .None => .None }
-    .Result(.Refused { code: field_text(e, "code"), message: field_text(e, "message"), sent })
+    .Result(.Refused { code: field_text(e, "code"), message: field_text(e, "message"), sent, needs: field_text(e, "needs") })
 }
 
 pub fn field_text(v: std.json.Value, key: str) -> str {
@@ -239,7 +249,7 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
             // Once, or a false host could keep the call open for ever.
             if c.waits is .None {
                 c.waits = .Some(reason)
-                c.until = std.sys.Clock.now() + (std.num.min(ms, USER_MS) + c.request.timeout_ms) * 1_000_000 + GRACE_NS
+                c.until = std.sys.Clock.now() + if c.request.is_for_user() { NO_LIMIT_NS } else { (std.num.min(ms, USER_MS) + c.request.timeout_ms) * 1_000_000 + GRACE_NS }
             }
         }
         _ => {}
@@ -250,7 +260,7 @@ priv fn Call.send(mut c: Call) needs { std.sys.Clock } {
     let call = std.bytes.Bytes.new()
     push_call(mut call, c.agent, c.secret, c.session, 1, c.request)
     if call.len() > TO_BROWSER_MAX - 64 {
-        c.answer = .Some(.Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false) })
+        c.answer = .Some(.Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false), needs: "" })
         return
     }
     c.tx.push_bytes(call)
@@ -266,7 +276,7 @@ pub fn Call.late(mut c: Call, now: u64) {
 /// Gives up a call that has not been sent, and says whether it could.
 pub fn Call.recall(mut c: Call) -> bool {
     if (c.answer is .Some(_)) || (c.stage is .Sent) { return false }
-    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false) })
+    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false), needs: "" })
     true
 }
 
@@ -310,12 +320,14 @@ pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer
     while c.answer is .None {
         let now = std.sys.Clock.now()
         events.clear()
-        if c.until > now && (try std.sys.Poll.wait(mut poll, mut events, .Some(c.until - now))) is .Err(_) { c.lose("the connection to the browser ended before the answer came"); break }
+        if c.until > now && (try std.sys.Poll.wait(mut poll, mut events, .Some(std.num.min(c.until - now, NAP_NS)))) is .Err(_) { c.lose("the connection to the browser ended before the answer came"); break }
         for event in events { c.turn(mut poll, event) }
         c.late(std.sys.Clock.now())
         if !said && c.waits is .Some(reason) {
             said = true
-            std.sys.Stdio.eprintln("waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${c.request.id}")
+            std.sys.Stdio.eprintln(if c.request.is_for_user() {
+                "the user has the tab; this waits until they give it back. You can give up and wait again later with `$NAME wait TAB --user`"
+            } else { "waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${c.request.id}" })
         }
     }
     c.end(mut poll)

@@ -1,0 +1,76 @@
+// The user's side in a test: the extension's own windows, driven over devtools. The pages of the agents and
+// of the user are never touched this way. Needs a lab started with `args: DEVTOOLS`.
+import fs from "node:fs"
+import { sleep, until } from "./lab.mjs"
+
+export const DEVTOOLS = ["--remote-debugging-port=0"]
+
+/** A connection to the browser's devtools. */
+async function devtools(lab) {
+  const file = `${lab.profile}/DevToolsActivePort`
+  const [port, path] = (await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("/") && fs.readFileSync(file, "utf8"), "devtools")).trim().split("\n")
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), waiting = new Map()
+  let ids = 0
+  await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
+  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
+  socket.onclose = () => { for (const { no } of waiting.values()) no(new Error("devtools has closed")) }
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
+  return { send, close: () => socket.close() }
+}
+
+export async function ours(lab) {
+  let { send, close } = await devtools(lab), hidden
+  const attach = async (targetId) => {
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
+    const run = async (code) => {
+      const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId)
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+      return r.result.value
+    }
+    const p = {
+      run, send: (method, params) => send(method, params, sessionId),
+      text: () => run("return document.body.innerText"),
+      /** Presses the first button or link with exactly this text, and says whether there was one that could be pressed. */
+      press: (text, within = "body") => run(`const b=[...document.querySelectorAll(${JSON.stringify(`${within} button,${within} a,${within} summary`)})].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getClientRects().length);if(!b||b.disabled)return false;b.click();return true`),
+      until: (what, name) => until(() => run(`return ${what}`).catch(() => false), name ?? what, 8000),
+      close: () => send("Target.closeTarget", { targetId }),
+    }
+    return p
+  }
+  const targets = async () => (await send("Target.getTargets")).targetInfos
+  /** One of our pages in a tab behind the user's. */
+  const page = async (name) => {
+    const before = new Set((await targets()).map((t) => t.targetId)), url = `${lab.origin}${name}`
+    await send("Target.createTarget", { url, background: true })
+    // Vivaldi gives the tab another id right after it is made.
+    let last
+    const p = await attach(await until(async () => {
+      const id = (await targets()).find((t) => !before.has(t.targetId) && t.type === "page" && t.url === url)?.targetId, same = id && id === last
+      last = id
+      if (same) return id
+      await sleep(200)
+    }, name))
+    await p.until("document.readyState==='complete'")
+    return p
+  }
+  return {
+    page,
+    /** The page that opens under the icon or at start, if it is there. */
+    find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
+    targets,
+    /** What a window of ours says to the worker, and the answer. */
+    tell: async (type, fields = {}) => {
+      hidden ??= await page("panel.html#test")
+      const r = await hidden.run(`return chrome.runtime.sendMessage(${JSON.stringify({ type, ...fields })})`)
+      if (!r?.ok) throw new Error(`${type}: ${r?.problem ?? "no answer"}`)
+      return r.value
+    },
+    /** After the browser or the extension has started again. */
+    again: async () => { close(); hidden = undefined; ({ send, close } = await devtools(lab)) },
+    inHidden: async (code) => { hidden ??= await page("panel.html#test"); return hidden.run(code) },
+  }
+}
+
+/** Waits for the next question from this agent. */
+export const question = (us, agent, but = 0) => until(async () => (await us.tell("status")).questions.find((q) => q.agent === agent && q.ask !== but), "a question")
+export { sleep }

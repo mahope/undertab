@@ -128,6 +128,26 @@ export const USUAL = {
 }
 const usual = { title: "usual", body: Object.values(USUAL).map((h) => `<div>${h}</div>`).join("\n"), script: "" }
 
+/** A shop with an order to buy, delete and publish. `reset()` puts everything back. */
+const SHOP = `<p id=state>Order 17</p><button id=delete aria-label="Order 17">Delete order</button>
+<form id=order method=post action=/shop/bought><label>Amount <input id=amount name=amount value=1></label><button id=buy>Buy now</button></form>
+<label>Note <input id=note></label><label><input type=checkbox id=public>Publish the review</label>
+<div id=box role=dialog><p>This cannot be undone.</p><button type=button id=sure>Yes</button></div>
+<details><summary id=more>More</summary>nothing</details><button id=off disabled>Delete all</button>`
+const shop = { title: "shop", body: `<div id=root>${SHOP}</div>`, script: `const page=root.innerHTML;let del
+function reset(){document.getElementById("lid")?.remove();root.innerHTML=page;del=document.getElementById("delete")
+del.onclick=()=>{report("hit",{id:"deleted"});state.textContent="Order deleted"}
+sure.onclick=()=>report("hit",{id:"sure"})
+order.onsubmit=(e)=>{e.preventDefault();report("hit",{id:"bought:"+amount.value});state.textContent="Order 18 placed: "+amount.value}
+document.getElementById("public").onchange=()=>report("hit",{id:"public"})}
+reset();if(!location.search.includes("quiet"))(async()=>{for(;;){const r=await fetch("/command").catch(()=>0);if(!r?.ok)break;const code=await r.text();try{(0,eval)(code)}catch(e){report("hit",{id:"error: "+e})}report("hit",{id:"command"})}})()` }
+/** A page that shows its content only to somebody who has logged in, with a password and then a code. */
+const gate = (step) => ({ title: ["Log in", "Code", "Account"][step], body: [
+  `<h1>Log in</h1><form method=post action=/gate/1><label>User name <input id=name name=user></label><label>Password <input id=pw type=password name=pw></label><button>Log in</button></form>`,
+  `<h1>One more step</h1><form method=post action=/gate/2><label>Code <input id=code autocomplete=one-time-code name=c></label><button>Go on</button></form>`,
+  `<h1>Your account</h1><p id=plan>Plan: basic</p><button id=renew>Renew</button>`][step],
+  script: step === 2 ? `renew.onclick=()=>{plan.textContent="Plan: renewed";report("hit",{id:"renewed"})}` : `for(const i of document.querySelectorAll("input"))i.addEventListener("input",()=>report("hit",{id:i.id+":"+i.value}))` })
+
 export function scene(url, port) {
   const q = url.searchParams
   switch (url.pathname) {
@@ -138,6 +158,10 @@ export function scene(url, port) {
     case "/swap": return swap(q.get("on"))
     case "/based": return based
     case "/moved": return moved
+    case "/shop": case "/shop/bought": return shop
+    case "/gate": return gate(0)
+    case "/gate/1": return gate(1)
+    case "/gate/2": return gate(2)
     case "/combos": return combosPage
     case "/collection": return collection(q.get("file"))
     case "/usual": return usual
