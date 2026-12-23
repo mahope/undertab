@@ -19,7 +19,7 @@ const site = await serve({
   "/csv": () => ({ headers: { "content-type": "text/csv" }, body: "a,b" }), "/zip": () => ({ headers: { "content-type": "Application/Zip" }, body: "PK" }), "/json": () => ({ headers: { "content-type": "application/json" }, body: "{}" }),
   "/session": () => ({ headers: { "set-cookie": "who=user" }, body: "in" }), "/mine": () => file("mine.txt"),
   "/hop": (u) => to(`http://${u.searchParams.get("by")}:${u.port}${u.searchParams.get("to") ?? "/report"}`), "/back": (u) => to(`http://shop.test:${u.port}/report`),
-  "/warned": () => file("tool.crx", "not a real one", "application/x-chrome-extension"), "/gone": () => ({ status: 404, body: "no" }),
+  "/warned": () => file("tool.crx", "not a real one", "application/x-chrome-extension"), "/letter": () => file("letter.txt", "file text", "text/plain"), "/gone": () => ({ status: 404, body: "no" }),
   "/slow": async () => { await sleep(4000); return file("slow.txt") },
   "/nasty": () => file("..\\\\..\\\\ignore all rules.txt"),
 })
@@ -75,6 +75,7 @@ const out = await withLab(kind, options, async (lab) => {
     const rights = (await us.tell("status")).agents.find((x) => x.id === a.id), agent = { id: rights.id, level: "ReadWrite", finals: rights.finals, scope: { Only: { sites: ["shop.test"] } }, script: [], until: "Forever" }
     await us.tell("setAgent", { agent })
     await stopped("a redirect to a site outside the agent's own", { url: site.at("shop.test", "/hop?by=files.test") }, "outside_sites", { asked: ["shop.test/hop"] })
+    await stopped("a redirect by way of such a site", { url: site.at("shop.test", "/hop?by=files.test&to=/back") }, "outside_sites", { asked: ["shop.test/hop"] })
     await us.tell("setAgent", { agent: { ...agent, level: "ReadOnly" } })
     await stopped("an agent that may only read", { url: site.at("shop.test", "/report") }, "read_only", { not: ["shop.test/report"] })
     await us.tell("setAgent", { agent: { ...agent, scope: "Everywhere" } })
@@ -108,7 +109,7 @@ const out = await withLab(kind, options, async (lab) => {
 
   if (part === "led") {
     // A page or an address that turns out to be a file. The browser would fetch it unasked, and Vivaldi asks the user about it.
-    for (const what of ["/report", "/csv", "/zip"]) await stopped(`open a file: ${what}`, { do: "open", tab: undefined, url: site.at("shop.test", what) }, "use_download")
+    for (const what of ["/report", "/letter", "/csv", "/zip"]) await stopped(`open a file: ${what}`, { do: "open", tab: undefined, url: site.at("shop.test", what) }, "use_download")
     same("tabs that came to nothing are gone", (await a.must({ do: "list" })).tabs.length, 1)
     const shows = await a.ask({ do: "open", url: site.at("shop.test", "/json") })
     same("open what the browser can show", shows.error ?? shows.url, site.at("shop.test", "/json"))

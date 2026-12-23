@@ -82,7 +82,11 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
       for (const f of [portFile, `${profile}/DevToolsActivePort`]) fs.rmSync(f, { force: true })
       site.user.loaded = false
       lab.browser = start()
-      await portNow(); await until(() => site.user.loaded, "the user's page"); await sleep(1500)
+      await portNow()
+      // Chrome 159 never asks for its first page after an unpacked extension that may see requests was reloaded,
+      // whatever the extension does. The user would press F5.
+      await until(() => site.user.loaded, "the user's page", 4000).catch(() => x("key", "F5"))
+      await until(() => site.user.loaded, "the user's page"); await sleep(1500)
     }
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.

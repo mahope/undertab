@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 13>: a part of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 17>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -99,11 +99,36 @@ const M = [
   ["final actions not marked", "alone", [], "acts.js", /note\.decision = how;/, ""],
   ["text of the browser's own size", "screens", [], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
   ["links left out of the way with Tab", "screens", ["vivaldi"], "settings.html", /tabindex="0" href/g, "href"],
+  // Pictures, files and code.
+  ["a secret left in a picture", "picture", [], "picture.js", /for \(const b of before\.boxes\)/, "for (const b of [])"],
+  ["a frame's place in the picture taken for the page's", "picture", [], "picture.js", /for \(const path = frame\.path \?[^\n]*/, "for (const path = []; path.length;) {"],
+  ["fields in closed parts of a page forgotten", "picture", [], "page-click.js", /Page\.every\("input,textarea,select/, 'Page.all(document, "input,textarea,select'],
+  ["a picture with a refused frame on it", "picture", [], "tabs.js", /const why = refusal\(frames\) \?\?/, "const why ="],
+  ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
+  ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],
+  ["any of several file fields taken", "upload", [], "page-files.js", /near\.length === 1/, "near.length"],
+  ["files on a field for one", "upload", [], "page-files.js", /count > 1 && !field\.multiple/, "false"],
+  ["what the field holds not read back", "upload", [], "page-files.js", /if \(held\.length && !\([^\n]*/, "if (false)"],
+  ["a download's way not judged", "download", ["refuse"], "files.js", /if \(request === requestId\)\s*must\(url\);/, ""],
+  ["a closed site asked for a file", "download", ["refuse"], "files.js", /\{ requestDomains: blocked, initiator/, '{ requestDomains: ["nowhere.example"], initiator'],
+  ["a download not stopped", "download", ["refuse"], "files.js", /void starting\.catch\(\(\) => \{ \}\)\.then\(\(\) => discard\(id\)\);/, "void 0;"],
+  ["a page's path in a file's name", "download", ["get"], "files.js", /return \/\^\(con\|[^\n]*/, "return given;"],
+  ["a page opens a file", "download", ["led"], "files.js", /responseHeaders: \[\{ header: "content-disposition"[^\]]*\] \}\]/, 'responseHeaders: [{ header: "x-none" }]'],
+  ["types that the browser cannot show forgotten", "download", ["led"], "files.js", /values: FILES/, 'values: ["none/none"]'],
+  ["a page's own file kept", "download", ["led"], "files.js", /if \(tabs\.length\)\s*await discard\(item\.id\);/, ""],
+  ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
+  ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
+  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, ""],
+  ["code goes on after its time", "script", [], "worker.js", /if \(signal\.aborted && r\.coded\.some\([^\n]*\n?[^;]*;/, ""],
+  ["a loop is left running", "script", [], "code.js", /if \(stuck\)/, "if (false)", "nothing"],
+  ["code goes on after the right for it", "script", [], "worker.js", /changed\(\) \{ changed\(\); void endRefusedCode\(\); \}/, "changed() { changed(); }"],
+  ["a page with code in it handed over", "script", [], "worker.js", /if \(coded\.length\)/, "if (false)"],
+  ["the code in the history", "script", [], "worker.js", /label, ask, sent, ms, result,/, "label: String(work.fields.code ?? label), ask, sent, ms, result,"],
 ]
-const PARTS = 14
+const PARTS = 18
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
-if (!chosen.length) throw new Error("which part? 0 to 13, or words from a name")
+if (!chosen.length) throw new Error("which part? 0 to 17, or words from a name")
 for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
