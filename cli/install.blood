@@ -1,0 +1,246 @@
+/// Telling browsers where the host is, and taking it back. Everything that is made is written down in
+/// a receipt first, so `uninstall` removes that and nothing else, also after half an installation.
+namespace host
+
+struct Browser {
+    name: str
+    /// Its folder on Linux, in the folder for settings.
+    linux: str
+    /// Its folder on Windows, in `%LOCALAPPDATA%`.
+    windows: str
+    /// Where it looks in the registry. Vivaldi looks where Chrome does.
+    registry: str
+}
+
+priv fn browsers() -> Vec<Browser> {
+    [
+        Browser { name: "chrome", linux: "google-chrome", windows: "Google\\Chrome\\User Data", registry: "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts" }
+        Browser { name: "chromium", linux: "chromium", windows: "Chromium\\User Data", registry: "HKCU\\Software\\Chromium\\NativeMessagingHosts" }
+        Browser { name: "vivaldi", linux: "vivaldi", windows: "Vivaldi\\User Data", registry: "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts" }
+    ]
+}
+
+/// Something to make, and later to remove.
+@derive(Eq, Hash)
+pub enum Piece {
+    Folder(str)
+    File(str)
+    /// A registry key above ours that was not there.
+    Branch(str)
+    /// Our own registry key. Its value is the manifest's path.
+    Key(str)
+}
+
+/// Why nothing was done, or not all of it.
+pub struct Stuck { pub why: str }
+
+priv fn is_windows() -> bool { std.path.host_flavor() is .Windows }
+
+priv fn profile(b: Browser) -> Option<str> needs { std.sys.Env } {
+    if is_windows() { return .Some(join(std.sys.Env.var("LOCALAPPDATA")?, b.windows)) }
+    // Chromium's own order.
+    let base = match std.sys.Env.var("CHROME_CONFIG_HOME") { .Some(path) => path, .None => std.sys.config_dir()? }
+    .Some(join(base, b.linux))
+}
+
+/// Where the manifest for `b` is. On Windows one file serves them all, and the registry points to it.
+priv fn manifest_file(b: Browser) -> Option<str> needs { std.sys.Env } {
+    if is_windows() { return state_file("$HOST_NAME.json") }
+    .Some(join(join(profile(b)?, "NativeMessagingHosts"), "$HOST_NAME.json"))
+}
+
+pub fn manifest(program: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\n  \"name\": \"$HOST_NAME\",\n  \"description\": \"Carries messages between agents and the $NAME extension\",\n  \"path\": ")
+    std.json.push_str(mut out, program)
+    out.push_str(",\n  \"type\": \"stdio\",\n  \"allowed_origins\": [\"$EXTENSION_ORIGIN\"]\n}\n")
+    out.to_str() ?? ""
+}
+
+/// The browsers named, or every one this user has.
+priv fn chosen(names: Vec<str>) -> Vec<Browser> needs { std.sys.Env, std.sys.Fs } fails { Stuck } {
+    let out: Vec<Browser> = []
+    for name in names {
+        let known = false
+        for b in browsers() { if b.name == name { known = true } }
+        if !known { fail Stuck { why: "unknown browser ${clean_line(name)}; it is chrome, chromium or vivaldi" } }
+    }
+    for b in browsers() {
+        let here = profile(b) ?? fail Stuck { why: "no folder for settings; set HOME" }
+        if names.contains(b.name) || (names.is_empty() && (std.sys.Fs.exists(here) ?? false)) { out.push(b.clone()) }
+    }
+    if out.is_empty() { fail Stuck { why: "found no Chrome, Chromium or Vivaldi for this user; name one with --browser" } }
+    out
+}
+
+priv fn add(mut pieces: Vec<Piece>, p: Piece) { if !pieces.contains(p) { pieces.push(p.clone()) } }
+
+/// Everything to make, in order.
+priv fn plan(list: Vec<Browser>, receipt: str) -> Vec<Piece> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Stuck } {
+    let out: Vec<Piece> = []
+    let files: Vec<str> = [receipt.clone()]
+    for b in list { files.push(manifest_file(b) ?? fail Stuck { why: "no folder for settings; set HOME" }) }
+    for path in files {
+        let missing = try { missing_folders(path)? } catch { e => fail Stuck { why: trouble(e) } }
+        for folder in missing { add(mut out, .Folder(folder.clone())) }
+        if path != receipt { add(mut out, .File(path.clone())) }
+    }
+    if is_windows() {
+        for b in list {
+            let parts = b.registry.split("\\")
+            let at = parts[0].clone()
+            for i in 1..parts.len() {
+                at = "$at\\${parts[i]}"
+                if registry(["query", at.clone()]) is .None { add(mut out, .Branch(at.clone())) }
+            }
+            add(mut out, .Key("$at\\$HOST_NAME"))
+        }
+    }
+    out
+}
+
+/// What `reg.exe` prints, or `.None` when it fails, as it does for a key that is not there.
+priv fn registry(move args: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let command = std.sys.command("${std.sys.Env.var("SystemRoot")?}\\System32\\reg.exe")
+    command.args = args
+    command.timeout_ns = 10_000_000_000
+    let done = std.sys.Process.run_status(command) ?? return .None
+    if done.status is .Code(0) { .Some(done.stdout.clone()) } else { .None }
+}
+
+/// The path that our key in the registry holds. What stands before `REG_SZ` depends on the language.
+priv fn registered(key: str) -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let text = registry(["query", key.clone(), "/ve"])?
+    let parts = text.split("REG_SZ")
+    if parts.len() < 2 { return .None }
+    .Some(parts[1].split("\n")[0].trim())
+}
+
+priv fn line_of(p: Piece) -> str {
+    match p { .Folder(at) => "folder $at", .File(at) => "file $at", .Branch(at) => "branch $at", .Key(at) => "key $at" }
+}
+
+priv fn read_receipt(path: str) -> Vec<Piece> needs { std.sys.Fs } fails { Stuck } {
+    let out: Vec<Piece> = []
+    if !(std.sys.Fs.exists(path) ?? false) { return out }
+    let text = std.sys.Fs.read_text(path) ?? fail Stuck { why: "$path cannot be read" }
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        let at = line.find(" ") ?? fail Stuck { why: "$path is damaged; nothing was done" }
+        let rest = line[at + 1..line.len()].clone()
+        let kind = line[0..at].clone()
+        out.push(if kind == "folder" { Piece.Folder(rest) } else if kind == "file" { .File(rest) } else if kind == "branch" { .Branch(rest) } else if kind == "key" { .Key(rest) }
+            else { fail Stuck { why: "$path is damaged; nothing was done" } })
+    }
+    out
+}
+
+priv fn stuck(e: std.sys.IoError) -> Stuck { Stuck { why: trouble(e) } }
+
+/// Returns what was made, or would be.
+pub fn install(names: Vec<str>, dry_run: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Stuck } {
+    let receipt = state_file("installed") ?? fail Stuck { why: "no folder for $NAME's files; set HOME" }
+    let program = std.sys.Process.self_path() ?? fail Stuck { why: "cannot tell where this program is" }
+    let before = read_receipt(receipt)?
+    let pieces = plan(chosen(names)?, receipt)?
+    let manifest_path = ""
+    for p in pieces {
+        if line_of(p).contains("\n") { fail Stuck { why: "a folder with a line break in its name cannot be used" } }
+        // Somebody else's, or `uninstall` would remove what `install` did not make.
+        let taken = match p {
+            .File(at) => { manifest_path = at.clone(); std.sys.Fs.exists(at) ?? true }
+            .Key(at) => registry(["query", at.clone()]) is .Some(_)
+            _ => false
+        }
+        if taken && !before.contains(p) { fail Stuck { why: "${line_of(p)} is there already and `$NAME install` did not make it; remove it first" } }
+    }
+    let done: Vec<str> = []
+    if !dry_run {
+        let all = before.clone()
+        for p in pieces { add(mut all, p) }
+        let text = ""
+        for p in all { text.push("${line_of(p)}\n") }
+        try { let _ = make_folders(receipt)?; std.sys.write_text(receipt, text)? } catch { e => fail stuck(e) }
+    }
+    for p in pieces {
+        match p {
+            .Folder(at) => {
+                if !dry_run && !(std.sys.Fs.exists(at) ?? false) { try { std.sys.Fs.create_dir_mode(at, 0o700)? } catch { e => fail stuck(e) } }
+                done.push("folder    $at")
+            }
+            .File(at) => {
+                if !dry_run { try { std.sys.write_text(at, manifest(program))? } catch { e => fail stuck(e) } }
+                done.push("manifest  $at")
+            }
+            .Branch(_) => {}
+            .Key(at) => {
+                if !dry_run && registry(["add", at.clone(), "/ve", "/t", "REG_SZ", "/d", manifest_path.clone(), "/f"]) is .None { fail Stuck { why: "the registry key $at could not be written" } }
+                done.push("registry  $at")
+            }
+        }
+    }
+    done
+}
+
+/// Whether the file is still the kind `install` writes.
+priv fn is_ours(path: str) -> bool needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return false
+    field_text(std.json.Value.parse(text) ?? return false, "name") == HOST_NAME
+}
+
+/// Returns what was removed, or would be.
+pub fn uninstall(dry_run: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Stuck } {
+    let receipt = state_file("installed") ?? fail Stuck { why: "no folder for $NAME's files; set HOME" }
+    let pieces = read_receipt(receipt)?
+    let done: Vec<str> = []
+    pieces.reverse()
+    for p in pieces {
+        match p {
+            .Folder(_) => {}
+            .File(at) => {
+                if !(std.sys.Fs.exists(at) ?? false) { continue }
+                if !is_ours(at) { fail Stuck { why: "$at has been changed into something else; remove it by hand" } }
+                if !dry_run { try { std.sys.Fs.remove(at)? } catch { e => fail stuck(e) } }
+                done.push("manifest  $at")
+            }
+            .Key(at) => {
+                if registry(["query", at.clone()]) is .None { continue }
+                if !dry_run && registry(["delete", at.clone(), "/f"]) is .None { fail Stuck { why: "the registry key $at could not be removed" } }
+                done.push("registry  $at")
+            }
+            .Branch(at) => {
+                // Others may have put something there since. An empty key prints nothing.
+                if !dry_run && registry(["query", at.clone()]) is .Some(text) && text.trim().is_empty() { let _ = registry(["delete", at.clone(), "/f"]) }
+            }
+        }
+    }
+    if !dry_run && !pieces.is_empty() { try { std.sys.Fs.remove(receipt)? } catch { e => fail stuck(e) } }
+    for p in pieces {
+        // A folder that others use now is not empty, and stays.
+        if p is .Folder(at) && (dry_run || (try std.sys.Fs.remove(at)) is .Ok(_)) { done.push("folder    $at") }
+    }
+    done
+}
+
+/// For each browser this user has, whether it can find this program, and if not, why.
+pub fn look_for_manifests() -> Vec<Finding> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let out: Vec<Finding> = []
+    let list = try { chosen([])? } catch { Stuck { why } => return [Finding { what: "manifest", ok: false, message: why }] }
+    for b in list {
+        let problem = manifest_problem(b)
+        out.push(Finding { what: "manifest for ${b.name}", ok: problem is .None, message: problem ?? "in place" })
+    }
+    out
+}
+
+priv fn manifest_problem(b: Browser) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let again = "run `$NAME install`"
+    let path = if is_windows() { registered("${b.registry}\\$HOST_NAME") ?? return .Some("missing in the registry; $again") } else { manifest_file(b) ?? return .Some("no folder for settings") }
+    let text = std.sys.Fs.read_text(path) ?? return .Some("missing; $again")
+    let m = std.json.Value.parse(text) ?? return .Some("$path is not JSON; run `$NAME uninstall` and `$NAME install`")
+    let program = field_text(m, "path")
+    if !(std.sys.Fs.exists(program) ?? false) { return .Some("points to ${clean_line(program)}, which is not there; $again") }
+    let origins = m.get("allowed_origins") ?? std.json.Value.Null
+    if field_text(m, "name") != HOST_NAME || !to_json(origins).contains("\"$EXTENSION_ORIGIN\"") { return .Some("$path is for something else; $again") }
+    .None
+}

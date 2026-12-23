@@ -1,0 +1,152 @@
+// The extension's side of the protocol, without a host or a browser.
+import assert from "node:assert/strict"
+import test from "node:test"
+import { Calls, Failure } from "../extension/dist/calls.js"
+import { newSecret } from "../extension/dist/keys.js"
+import { HELLO, signed } from "./client.mjs"
+
+const a = await newSecret(), b = await newSecret()
+const turn = () => new Promise((r) => setTimeout(r, 50))
+
+/** The protocol with `run` in place of the browser, and everything it answers. */
+function start(run = async ({ fields }) => fields) {
+  const answers = [], done = []
+  const calls = new Calls((client, m) => {
+    if (JSON.stringify(m).length > 1e6) throw new Error("too large")
+    answers.push({ client, ...m })
+  }, async (id) => ({ a: a.key, b: b.key })[id], async (work) => { done.push(work.action); return run(work) })
+  const s = {
+    calls, answers, done,
+    async hello(client = 1) { await calls.receive({ client, request: HELLO }); return answers.at(-1).session },
+    /** Sends what `make` gives and returns the answer to it, if there is one at once. */
+    async send(request, client = 1) { const n = answers.length; await Promise.race([calls.receive({ client, request }), new Promise((r) => setTimeout(r, 200))]); return answers[n] },
+  }
+  return s
+}
+const code = (m) => m?.error?.code
+
+/** `signed` with exactly the given fields, so nothing undefined is sent. */
+const exact = (secret, fields) => JSON.parse(JSON.stringify(signed(secret, fields)))
+
+test("a signed call is carried out, and its answer has its id", async () => {
+  const s = start(), session = await s.hello()
+  assert.match(session, /^[A-Za-z0-9_-]{22}$/)
+  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 1, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
+})
+
+test("nobody is let in without the right key, and never twice with the same count", async () => {
+  const s = start(), session = await s.hello(), body = { id: "1", do: "list" }
+  for (const [what, request] of Object.entries({
+    "wrong key": exact(b.secret, { session, body }),
+    "unknown agent": exact(a.secret, { session, body, agent: "c" }),
+    "changed body": { ...exact(a.secret, { session, body }), body: '{"id":"1","do":"close","tab":1}' },
+    "changed count": { ...exact(a.secret, { session, body }), seq: 2 },
+    "no signature": { ...exact(a.secret, { session, body }), mac: "" },
+  })) assert.deepEqual([code(await s.send(request)), s.answers.at(-1).id], ["not_signed_in", undefined], what)
+  assert.deepEqual(s.done, [])
+  const good = exact(a.secret, { session, body, seq: 5 })
+  assert.equal((await s.send(good)).ok, true)
+  assert.equal(code(await s.send(good)), "not_signed_in")
+  assert.equal(code(await s.send(exact(a.secret, { session, seq: 4, body: { id: "2", do: "list" } }))), "not_signed_in")
+  assert.deepEqual(s.done, ["list"])
+})
+
+test("a call from an old session, another connection or before hello is not carried out", async () => {
+  const s = start(), body = { id: "1", do: "list" }, first = await s.hello(1), other = await s.hello(2)
+  assert.equal(code(await s.send(exact(a.secret, { session: other, body }), 1)), "session_expired")
+  assert.equal(code(await s.send(exact(a.secret, { session: first, body }), 3)), "session_expired")
+  const second = await s.hello(1)
+  assert.notEqual(first, second)
+  assert.equal(code(await s.send(exact(a.secret, { session: first, body }), 1)), "session_expired")
+  s.calls.end()
+  assert.equal(code(await s.send(exact(a.secret, { session: second, body }), 1)), "session_expired")
+  assert.deepEqual(s.done, [])
+})
+
+test("another version is told which one works", async () => {
+  const s = start()
+  for (const m of [{ v: 2, type: "hello" }, { do: "open", url: "https://shop.example/" }, 1, null, [], "x"]) {
+    const { error } = await s.send(m)
+    assert.deepEqual([error.code, error.supported], ["unsupported_version", [1]])
+  }
+})
+
+test("fields nobody knows are refused, outside the signature and in it", async () => {
+  const s = start(), session = await s.hello(), send = (body, more) => s.send(exact(a.secret, { session, seq: ++n, body, ...more }))
+  let n = 0
+  assert.equal(code(await s.send({ ...HELLO, agent: "a" })), "bad_request")
+  assert.equal(code(await send({ id: "x", do: "list" }, { approved: true })), "bad_request")
+  const at = { tab: 1, ref: "e1" }
+  const bad = [
+    "{", "1", "null", "[]", { id: undefined, do: "list" }, { id: "", do: "list" }, { id: 1, do: "list" }, { id: "x".repeat(65), do: "list" },
+    { do: "fly" }, { do: "toString" }, { do: "__proto__" }, { do: "Receive" }, { do: "receive" }, { do: 1 }, { do: "list", approved: true }, { do: "list", tab: 1 }, { do: "open" }, { do: "open", url: 1 },
+    { do: "list", timeoutMs: 999 }, { do: "list", timeoutMs: 600_001 }, { do: "list", timeoutMs: "5000" }, { do: "list", timeoutMs: null },
+    { do: "close" }, { do: "close", tab: "1" }, { do: "close", tab: 0 }, { do: "close", tab: 1.5 }, { do: "handoff", tab: 1, message: "x".repeat(501) },
+    { do: "click", tab: 1 }, { do: "click", ...at, selector: "#a" }, { do: "click", ...at, frame: "f1" }, { do: "click", ...at, ask: 1 }, { do: "click", ...at, position: { x: 1 } }, { do: "click", ...at, position: { x: 1, y: 1, z: 1 } },
+    { do: "fill", ...at }, { do: "select", ...at, options: [] }, { do: "select", ...at, options: [1] }, { do: "check", ...at, checked: "true" }, { do: "wait", tab: 1 }, { do: "wait", tab: 1, for: "ever" }, { do: "wait", tab: 1, for: { selector: "#a", text: "b" } },
+    { do: "screenshot", tab: 1, format: "gif" }, { do: "upload", ...at, files: [{ name: "a", mime: "b" }] }, { do: "download", tab: 1 }, { do: "download", ...at, url: "https://shop.example/a" }, { do: "cancel" },
+  ]
+  for (const [i, body] of bad.entries()) assert.equal(code(await send(typeof body === "string" ? body : { id: `b${i}`, ...body })), "bad_request", JSON.stringify(body))
+  assert.deepEqual(s.done, [])
+  const good = [
+    { do: "list" }, { do: "list", timeoutMs: 1000 }, { do: "close", tab: 1 }, { do: "handoff", tab: 1, message: "x" }, { do: "read", tab: 1 }, { do: "read", tab: 1, frame: "f1" }, { do: "wait", tab: 1, for: "load" }, { do: "wait", tab: 1, for: { text: "b", frame: "f1" } },
+    { do: "screenshot", tab: 1, format: "png" }, { do: "fill", ...at, text: "" }, { do: "select", ...at, options: ["a", ""] }, { do: "check", ...at, checked: false }, { do: "click", tab: 1, selector: "#a", frame: "f1", position: { x: 1, y: 2.5 } }, { do: "submit", ...at },
+    { do: "upload", ...at, files: [{ name: "a", mime: "b", data: "" }] }, { do: "download", ...at }, { do: "download", tab: 1, selector: "#a" }, { do: "download", tab: 1, url: "https://shop.example/a" }, { do: "script", tab: 1, code: "1" },
+  ]
+  for (const [i, body] of good.entries()) assert.equal((await send({ id: `g${i}`, ...body })).ok, true, JSON.stringify(body))
+  assert.equal(code(await send({ id: "g0", do: "list" })), "bad_request", "an id is used once")
+})
+
+test("a call that takes too long is given up, and says whether it had begun", async () => {
+  const s = start(async (work) => { if (work.fields.url) work.begin(); await new Promise((_, no) => work.signal.addEventListener("abort", () => no(work.signal.reason))) })
+  const session = await s.hello()
+  void s.send(exact(a.secret, { session, seq: 1, body: { id: "begun", do: "open", url: "x", timeoutMs: 1000 } }))
+  void s.send(exact(a.secret, { session, seq: 2, body: { id: "not", do: "list", timeoutMs: 1000 } }))
+  await new Promise((r) => setTimeout(r, 1200))
+  const by = Object.fromEntries(s.answers.map((m) => [m.id, m.error]))
+  assert.deepEqual([by.begun.code, by.begun.sent, by.not.code, by.not.sent], ["timeout", true, "timeout", false])
+})
+
+test("an agent can cancel its own calls from another connection, and nobody else's", async () => {
+  let late
+  const s = start(async (work) => { await new Promise((r) => { late = r }); work.begin() }), one = await s.hello(1), two = await s.hello(2)
+  await s.send(exact(a.secret, { session: one, body: { id: "slow", do: "close", tab: 1 } }), 1)
+  assert.deepEqual((await s.send(exact(b.secret, { agent: "b", session: two, seq: 1, body: { id: "1", do: "cancel", call: "slow" } }), 2)).value, { cancelled: false })
+  await s.send(exact(a.secret, { session: two, seq: 2, body: { id: "2", do: "cancel", call: "slow" } }), 2)
+  const [ended, cancel] = s.answers.slice(-2)
+  assert.deepEqual([ended.client, ended.id, ended.error.code, ended.error.sent, cancel.value.cancelled], [1, "slow", "cancelled", false, true])
+  // What was cancelled does not begin afterwards, and does not answer twice.
+  const n = s.answers.length
+  late(); await turn()
+  assert.equal(s.answers.length, n)
+})
+
+test("a client that leaves takes its calls with it", async () => {
+  const began = [], go = []
+  const s = start(async (work) => { await new Promise((r) => go.push(r)); work.begin(); began.push(work.fields.tab) }), one = await s.hello(1), two = await s.hello(2)
+  await s.send(exact(a.secret, { session: one, body: { id: "1", do: "close", tab: 1 } }), 1)
+  await s.send(exact(a.secret, { session: two, body: { id: "1", do: "close", tab: 2 } }), 2)
+  await s.calls.receive({ gone: 1 })
+  for (const g of go) g()
+  await turn()
+  assert.deepEqual(began, [2])
+})
+
+test("calls that change one tab run one at a time, in order; others do not wait", async () => {
+  const log = [], go = {}
+  const s = start(async ({ action, fields }) => { const name = `${action} ${fields.tab}`; log.push(name); await new Promise((r) => { go[name] = r }) }), session = await s.hello()
+  let seq = 0
+  for (const [action, tab, more] of [["click", 1, { ref: "e1" }], ["close", 1], ["read", 1], ["close", 2]]) void s.calls.receive({ client: 1, request: exact(a.secret, { session, seq: ++seq, body: { id: `${seq}`, do: action, tab, ...more } }) })
+  await turn()
+  assert.deepEqual(log, ["click 1", "read 1", "close 2"])
+  go["click 1"](); await turn()
+  assert.deepEqual(log.at(-1), "close 1")
+  s.calls.end()
+})
+
+test("errors have a code, also those nobody thought of and answers that are too large", async () => {
+  const s = start(async ({ fields }) => { if (fields.url === "a") throw new Failure("not_found", "no such thing"); if (fields.url === "b") throw new TypeError("oops"); return "x".repeat(2e6) }), session = await s.hello()
+  const codes = []
+  for (const [i, url] of ["a", "b", "c"].entries()) codes.push(code(await s.send(exact(a.secret, { session, seq: i + 1, body: { id: url, do: "open", url } }))))
+  assert.deepEqual(codes, ["not_found", "failed", "failed"])
+})

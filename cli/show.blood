@@ -88,11 +88,11 @@ priv fn four(c: u32) -> str {
     out
 }
 
-/// Whether the call may have done something although it did not succeed.
+/// Whether nobody can say if the call was carried out. Other refusals say what happened.
 pub fn may_be_done(answer: Answer) -> bool {
     match answer {
         .Lost(_) => true
-        .Refused { code, sent, .. } => sent == .Some(true) || (sent is .None && holds(PERHAPS_DONE, code))
+        .Refused { code, sent, .. } => holds(PERHAPS_DONE, code) && sent != .Some(false)
         _ => false
     }
 }

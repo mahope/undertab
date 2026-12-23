@@ -159,9 +159,9 @@ pub fn find_port() -> Result<u16, str> needs { std.sys.Env, std.sys.Fs } {
 pub fn speak(agent: str, secret: Option<Vec<u8>>, r: Request) -> Answer
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
     let port = match find_port() { .Ok(port) => port, .Err(why) => return .Unreachable(why) }
-    let gone = "the browser does not answer; it may have closed, or the extension is switched off"
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 })) ?? return .Unreachable(gone.clone())
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: CONNECT_S, nsec: 0 })) ?? return .Unreachable("the browser has closed, or the $NAME extension is switched off")
     defer std.sys.Net.close_quiet(move fd)
+    let gone = "the $NAME extension does not answer"
     if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) { return .Unreachable(gone.clone()) }
     let poll = std.sys.Poll.open() ?? return .Unreachable(gone.clone())
     let line = Line { poll, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
@@ -181,8 +181,8 @@ pub fn speak(agent: str, secret: Option<Vec<u8>>, r: Request) -> Answer
             _ => {}
         }
     }
-    let secret = secret ?? return .Value(.Null)
-    push_call(mut line.tx, agent, secret, session, r)
+    let key = secret ?? return .Value(.Null)
+    push_call(mut line.tx, agent, key, session, r)
     if line.tx.len() > TO_BROWSER_MAX - 64 {
         return .Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false) }
     }

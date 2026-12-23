@@ -309,7 +309,9 @@ priv fn carry_out(o: Options, move r: Request) -> u8
     let agent = o.agent ?? return wrong(o, "say who you are, with --agent or UNDERTAB_AGENT")
     if !is_agent_name(agent) { return wrong(o, "a name is lower-case letters, digits and hyphens, at most 64") }
     if o.timeout < 1 || o.timeout > 600 { return wrong(o, "--timeout is 1 to 600 seconds") }
-    if o.id is .Some(id) && (id.is_empty() || id.len() > 64 || steers_any(id)) { return wrong(o, "--id is 1 to 64 characters") }
+    if o.id is .Some(id) {
+        if id.is_empty() || id.len() > 64 || steers_any(id) { return wrong(o, "--id is 1 to 64 characters") }
+    }
     r.timeout_ms = o.timeout * 1000
     r.id = match o.id {
         .Some(id) => id.clone()
@@ -368,7 +370,65 @@ priv fn run_command(args: Vec<str>) -> u8
     } }
     let r = try { request(o.command)? } catch { Wrong { why } => return wrong(o, why) }
     if r is .Some(call) { return carry_out(o, call) }
-    0
+    match o.command {
+        .Key { name, replace } => save_key(o, name, replace)
+        .Install { browser, dry_run } => {
+            let made = try { install(browser, dry_run)? } catch { Stuck { why } => return failed(o, FAILED, "stuck", why) }
+            tell(o, if dry_run { "Would make:" } else { "Made:" }, made)
+            if !dry_run && !o.json { say("Restart the browser, then run `$NAME doctor`.\n") }
+            DONE
+        }
+        .Uninstall(dry_run) => {
+            let gone = try { uninstall(dry_run)? } catch { Stuck { why } => return failed(o, FAILED, "stuck", why) }
+            tell(o, if gone.is_empty() { "Nothing here was made by `$NAME install`." } else if dry_run { "Would remove:" } else { "Removed:" }, gone)
+            DONE
+        }
+        _ => diagnose(o)
+    }
+}
+
+priv fn tell(o: Options, title: str, lines: Vec<str>) needs { std.sys.Stdio } {
+    if o.json { say("{\"ok\":true,\"value\":${strings(lines)},\"fromPage\":[]}\n"); return }
+    say("$title\n")
+    for line in lines { say("  ${clean_line(line)}\n") }
+}
+
+priv fn diagnose(o: Options) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
+    let findings = examine(o.agent, o.key_file)
+    let good = true
+    let items: Vec<str> = []
+    for f in findings {
+        if !f.ok { good = false }
+        if o.json { items.push("{\"what\":${to_json(.Str(f.what.clone()))},\"ok\":${f.ok},\"message\":${to_json(.Str(f.message.clone()))}}") }
+        else { say("${if f.ok { "ok       " } else { "MISSING  " }}${f.what}: ${clean_line(f.message)}\n") }
+    }
+    if o.json { say("{\"ok\":$good,\"value\":[${std.text.join(items, ",")}],\"fromPage\":[]}\n") }
+    if good { DONE } else { FAILED }
+}
+
+/// Puts a key where calls look for it, in a file only this user can read.
+priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
+    if !is_agent_name(name) { return wrong(o, "a name is lower-case letters, digits and hyphens, at most 64") }
+    let path = key_file(name) ?? return failed(o, NO_KEY, "no_key", "no folder for keys; set HOME")
+    if !replace && (std.sys.Fs.exists(path) ?? true) { return failed(o, NO_KEY, "no_key", "there is a key at $path already; use --replace") }
+    let text = std.bytes.Bytes.new()
+    defer text.zeroize()
+    if std.sys.Stdio.is_tty(0) { text = std.sys.Tty.prompt_no_echo("Key: ", 200) ?? return failed(o, NO_KEY, "no_key", "no key was given") }
+    else { while text.len() < 1024 && (std.sys.Stdio.read_in(mut text) ?? 0) > 0 {} }
+    let secret = parse_secret(text) ?? return failed(o, NO_KEY, "no_key", "that is not a key: 43 letters, digits, - and _, as the extension showed it")
+    defer secret.zeroize()
+    try {
+        let _ = make_folders(path)?
+        // Made with these rights, not given them afterwards, and in place all at once.
+        let file = std.sys.AtomicFile.create(path, 0o600)?
+        if (try file.write_all(std.bytes.of_str("${std.enc.base64_str(secret, .UrlNoPad)}\n"))) is .Err(e) {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        }
+        std.sys.AtomicFile.commit(move file)?
+    } catch { e => return failed(o, NO_KEY, "no_key", trouble(e)) }
+    tell(o, "Saved:", ["key       $path"])
+    DONE
 }
 
 pub fn main() -> u8 {
