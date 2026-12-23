@@ -4,12 +4,12 @@ Read from source at commit `6da3e6c` (2026-12-22) of [anomalyco/browse](https://
 
 ## Summary
 
-`browse` (MIT, Rust relay plus a TypeScript extension) solves the hard part: driving background tabs in a real browser profile through `chrome.debugger`. It is developed very fast; issues are often fixed within hours. Rebuilding that would be a poor use of time.
+`browse` (MIT, Rust relay plus a TypeScript extension) solves the hard part: driving background tabs in a real browser profile through `chrome.debugger`. It is developed very fast; issues are often fixed within hours. Rebuilding it means taking on the same stream of browser quirks. We have since decided to do so; see [SPEC.md](../../SPEC.md).
 
 Four of the problems we set out to solve are not solved by it:
 
-1. **Keyboard input goes to the wrong tab in Vivaldi**, also in 0.5.1. Not reported upstream as far as we could find. Fixable there.
-2. **Calls from another session on Windows are killed.** A small bug with a small fix there.
+1. **Keyboard input goes to the wrong tab in Vivaldi**, also in 0.5.1. Reported as [#704](https://github.com/anomalyco/browse/issues/704).
+2. **Calls from another session on Windows are killed.** A small bug with a small fix there. Reported as [#705](https://github.com/anomalyco/browse/issues/705).
 3. **No policy that covers all agents.** Site lists are optional and set by the agent itself, per tab. No central block list, no agent identity, no approval step.
 4. **No record of what agents did.** Only errors, warnings and slow calls are logged.
 

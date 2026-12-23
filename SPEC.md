@@ -1,6 +1,6 @@
-# blood-browser: the agent layer (step 1)
+# Backtab: the agent layer (step 1)
 
-Status: **draft, awaiting approval.** The working name is not final. Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
+Status: **draft 2, awaiting approval.** Decided: we build our own extension and our own tab driving, MIT, open source. Still open: the final name (see [Open decisions](#open-decisions)), the default rights and the block list. Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
 
 ## Purpose
 
@@ -10,57 +10,65 @@ Agents and the user share one browser, with the user's logins and extensions. Ag
 
 > Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. You choose which sites each agent may use; your bank and password manager are off limits. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
 
-## First question: what does this give that a PR upstream does not?
+## What this gives that OpenCode Browse does not
 
-OpenCode Browse already drives tabs well, and is fixed faster than we could rebuild it. So this project does **not** rebuild tab driving.
+Browse drives tabs well and is fixed quickly. The two bugs we found are reported there ([#704](https://github.com/anomalyco/browse/issues/704), [#705](https://github.com/anomalyco/browse/issues/705)). Building our own costs more, because we take on every browser quirk ourselves. What we get for it:
 
-| Need | Upstream fix or ours |
-|---|---|
-| Keyboard input in the wrong Vivaldi tab | Report upstream; ours avoids it by entering text in the page |
-| Calls killed over ssh | Report upstream; ours avoids it by not sending a process id |
-| Popup handling | Already fixed upstream; upgrade |
-| Who is calling, and which sites and actions they may use | **Ours** |
-| Approval before consequential actions | **Ours** |
-| Record of actions, one stop button | **Ours** |
-| Same interface for a later browser of our own | **Ours** |
+| Need | Browse 0.5.1 | Ours |
+|---|---|---|
+| Text never lands in the user's tab, also in Vivaldi | No | By design: no debugger key events |
+| Rules enforced where agents cannot reach them | No. Any holder of the relay token controls every agent tab | Enforced inside the extension |
+| Identity per agent, block list, approvals, record, one stop button | No | Yes |
+| Works beside password managers | Fixed in 0.5.1 | Reading and filling do not use the debugger |
+| The same interface for a browser of our own later | No | Yes |
 
-If only the first three mattered, the right answer would be two bug reports and an upgrade. The last four are the reason to build.
+Browse stays in daily use until phase 3 is accepted. Both can be installed at once, each with its own tabs. Browse is MIT, so we may reuse parts of it with its notice.
 
 ## Architecture
 
 ```
 agent on this computer ── CLI or MCP ──┐
-                                       ├─ gate ── engine adapter ── browse relay ── extension ── browser
-agent on a server ── ssh, fixed command┘    │
-                                            └─ user's window: approve, stop, history
+                                       ├─ host ══ native messaging ══ extension ── agent's tabs
+agent on a server ── ssh, fixed command┘                                 │
+                                                          approve, stop, history, settings
 ```
 
-- **Gate** (Blood): identifies the agent, decides, asks, records, forwards. Listens on loopback only.
-- **CLI and MCP server** (Blood): one program; the same actions through both.
-- **Engine adapter** (Blood): a small interface (open, read, enter text, click, screenshot, close). The first engine is the unmodified `browse` relay over loopback HTTP. Step 2 adds another engine without changing the rest.
-- **Page snippets** (JavaScript): text entry and reading of labels. Fixed files shipped with the gate.
+| Part | Language | Job |
+|---|---|---|
+| `backtab` (CLI, MCP over stdio, host) | Blood | One program. Carries requests to the extension. Decides nothing |
+| Policy core | Blood, compiled to WebAssembly | Pure function: state and request in, decision out. Runs inside the extension |
+| Extension (Manifest V3) | TypeScript | Tabs, page access, calling the policy core, the user's windows |
+| Page scripts | TypeScript | Page outline, filling, reading back |
 
-Not Blood: the page snippets, the `browse` relay (Rust) and its extension (TypeScript). We write no extension in step 1.
+**Not Blood:** the extension shell, the page scripts and the user's windows, because the browser only offers those interfaces to JavaScript. We expect this part to be larger than the Blood part.
 
-### Making the gate a real boundary
+**Why the rules live in the extension.** Our prototype kept them in a program in front of the relay, and an agent could walk around it with the relay token (measured). Here the extension is the only part that can touch tabs, and it checks every request itself. Rules, approvals and stop can only be changed in the extension's own pages, never through a request. A replaced or faked host gains nothing beyond what an agent may already do.
 
-The relay token is the key to everything. The relay and the gate run under their own operating system account, and the token is readable only by that account. Agents get only their own gate key. Without this, the gate is a set of rules an agent can walk around (measured), and we must say so.
+**Why native messaging.** The browser starts the host and accepts only the program it has been told about, and the program accepts only our extension's ID. There is no port or token between them. An open connection also keeps the extension's service worker alive (Chrome 105 and later). Messages from host to browser are limited to 1 MB, so screenshots are requested by the extension and sent out the other way (limit 64 MiB).
 
-An agent with administrator rights on the computer can still get past it. This layer does not protect against that.
+Agents reach the host on loopback with a key each. That port is not a boundary; the extension is.
+
+### How tabs are driven
+
+- **Read and fill:** through `chrome.scripting`, inside the page. No debugger, so no keyboard routing and no conflict with other extensions' popups. Filled values are read back and an error is returned if they differ.
+- **Click:** inside the page first. Sites that only accept real clicks get a debugger click, which in Vivaldi takes keyboard focus from the user's page (measured). The user can turn that off per site.
+- **Screenshot:** debugger, attached only for the call.
+- **Raw key presses:** refused unless the agent's tab is alone in its own window. Editors drawn on a canvas need this.
+
+The first two are designs, not measurements: in the prototype the in-page methods ran through Browse's debugger connection. Phase 0 tests them.
 
 ## Actions in version 1
 
 | Action | Level | Notes |
 |---|---|---|
-| `open`, `close`, `list` | read | Own tabs only |
+| `open`, `close`, `list` | read | Own tabs only. Opening a site the agent has not been given asks first |
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked |
-| `fill`, `select`, `check` | write | Entered in the page, read back, error if it differs |
-| `click` | write | Final actions ask first |
-| `submit` | final | Asks first |
+| `fill`, `select`, `check`, `click` | write | |
+| `submit`, and clicks that buy, send, delete or publish | final | Always asks |
 | `handoff` | read | Gives the tab to the user: login, two-factor, payment |
 | `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
 
-Raw key presses are refused unless the agent's tab is alone in its own window. Editors drawn on a canvas need that mode.
+**Default rights (proposed):** reading is allowed on every site that is not blocked. Writing asks once per agent, site and task, and the permission expires. Final actions ask every time.
 
 ## Threat model
 
@@ -70,58 +78,64 @@ Raw key presses are refused unless the agent's tab is alone in its own window. E
 
 | Threat | Countermeasure | What remains |
 |---|---|---|
-| A page tells the agent to do something | Rights come only from a file the user edits. No page text, agent message or tool argument can widen them | The agent can misuse rights it has, on sites it may use |
+| A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has |
 | Agent opens the bank or password manager | Block list for all agents, checked before opening and against the live address before every action | A redirect loads the page once in the background; its content is not returned |
-| Data taken from one site to another | Site list per agent; `script` off | An agent allowed on two sites can carry text between them |
-| Purchase, sending, deletion, publishing | Final actions wait for the user. Unknown submit buttons count as final | Word lists alone miss things, so the rule is "ask unless known harmless", and sites can be set to ask on every click |
-| Approval given for one thing, used for another | Approval covers one agent, one tab, one button, one page state, and expires | |
-| Passwords or cookies reach the model or the log | No cookie action. Login values go from the vault to the page inside the gate. The log keeps lengths, never text | Page text and screenshots can show secrets the page itself displays |
-| Agent takes another agent's tab | Tabs belong to the agent that opened them | |
-| Agent goes around the gate | Separate account for relay and token | Administrator rights |
-| Another program uses the port | A key per agent, loopback only, host header check | |
-| A server is compromised | Its ssh key can run only the gate client, with that agent's rights, revocable alone | What that agent may do, until revoked |
+| Data taken from one site to another | Writing is granted per site; `script` off | An agent that may read everywhere can carry text to any site it may write to, and can put text in an address it opens |
+| Purchase, sending, deletion, publishing | Final actions wait for the user. Unknown submit buttons count as final | Word lists miss things, so the rule is "ask unless known harmless" |
+| Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
+| Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
+| Passwords or cookies reach the model or the record | No cookie action. Vault login fills inside the extension. The record keeps lengths, never text | Page text and screenshots can show secrets the page itself displays |
+| Agent takes another agent's tab | Tabs belong to the key that opened them | Agents under the same user account can read each other's keys. This stops mistakes, not a hostile agent |
+| Agent goes around the layer | The extension decides, not the host | A program running as the user can start the browser with a debugging port, or change its files. We do not protect against that |
+| A server is compromised | Its ssh key runs only the client, with that agent's rights, revocable alone | What that agent may do, until revoked |
+| Our own update is malicious or broken | Pinned dependencies, no remote code, signed releases, automatic updates off at first | |
 
-**Blocked from the start:** banks and payment providers, password managers, MitID and public self-service, the browser's own settings and extension pages, the gate's own window.
+**Blocked from the start (proposed):** banks and payment providers, password managers, MitID and login pages, public self-service and health, and the browser's own settings and extension pages. Webmail is an open decision.
 
-**Stop:** refuses new calls, cancels running ones and disconnects the engine. It works without the agent's cooperation and stays on until the user lifts it.
+**Stop:** refuses new calls, cancels running ones and detaches from every tab. It works without the agent's cooperation and stays on until the user lifts it.
 
-**Record:** time, agent, action, site, tab, button label, decision, result, approval. Append only, on the user's computer.
+**Record:** time, agent, action, site, tab, button label, decision, result, approval. Kept in the extension and exportable. Agents cannot change it.
 
 ## Remote access
 
-Agents on servers reach the gate with `ssh` over the private network. The ssh key runs one fixed command, the MCP client, and allows no shell or forwarding. All gate traffic stays on loopback. Blood's TLS is not used.
+Agents on servers use `ssh` over the private network. The ssh key runs one fixed command, the MCP client, and allows no shell or forwarding. Everything else stays on the user's computer. Blood's TLS is not used.
 
 ## Not in version 1
 
-- Our own extension, or a fork of upstream
 - Our own browser (step 2; see below)
-- Firefox
+- Firefox and Safari
 - Solving bot checks
 - Recording, network capture, PDF
+- Driving tabs the user opened, unless the user hands one over
 - Policies shared between several users
 
 ## Phases and acceptance
 
-**0. Without building.** Report the two bugs upstream; upgrade `browse` on the computer. Needs permission for each.
+**0. Spike, on test profiles only.** Answers what can still overturn the design.
+- [ ] A Blood program works as native messaging host on Linux and Windows (binary stdio, 1 MB messages, loopback port at the same time)
+- [ ] Vivaldi on Windows finds and starts the host
+- [ ] The Blood policy core runs as WebAssembly in the extension's service worker
+- [ ] Filling through `chrome.scripting` lands right with four agents and a typing user, 0 wrong of 100, in Vivaldi and Chrome. The same test fails with debugger keys in Vivaldi
+- [ ] The share of test pages where an in-page click is enough
 
-**1. Core, on test profiles only.** Gate, CLI, MCP, policy, record.
-- [ ] Four agents and a user typing at once: 0 wrong of 100 in Vivaldi and Chrome. The same test fails with `browse` alone in Vivaldi
+**1. Core, on test profiles only.** Extension, host, CLI, MCP, policy, record.
 - [ ] React, AngularJS and current Angular register every fill
-- [ ] A 60 s call completes with no client process visible to the relay
-- [ ] Every row in the threat table marked with a countermeasure has a test that fails when the rule is removed
-- [ ] The policy decision is a pure function, model-checked: no order of page events and agent calls gives a blocked site or an unapproved final action
+- [ ] Cross-origin frames and shadow DOM can be read and filled
+- [ ] A 60 s call completes
+- [ ] Every countermeasure in the threat table has a test that fails when the rule is removed
+- [ ] The policy core is model-checked: no order of page events and agent calls gives a blocked site or an unapproved final action
 - [ ] A search of record and logs for test secrets finds nothing
 - [ ] With the browser gone, a call fails within 5 s and never reports success
 
-**2. The user's computer, on a separate empty profile.** Windows build, own account, window for approval and stop.
-- [ ] An agent running as the user cannot read the relay token
-- [ ] The Vivaldi keyboard test repeated on Windows
+**2. The user's computer, on a separate empty profile.**
+- [ ] The Vivaldi typing test repeated on Windows
 - [ ] Sleep and wake, and browser restart, on the real machine
 - [ ] Stop takes effect within 1 s
+- [ ] A real password manager's popup does not block an agent's tab
 
 **3. The user's own profile.** Only after a separate yes.
-- [ ] One week of daily use with no text in a wrong tab and no focus loss reported
-- [ ] Login from the vault without the value appearing in agent output or logs
+- [ ] One week of daily use beside Browse with no text in a wrong tab and no focus loss reported
+- [ ] Login from the vault without the value appearing in agent output or the record
 
 **4. Agents on servers.**
 - [ ] 100 calls in a row over ssh, including 60 s calls, without a dropped one
@@ -129,22 +143,28 @@ Agents on servers reach the gate with `ssh` over the private network. The ssh ke
 
 ## Risks
 
-- **Blood is pre-alpha.** An HTTP server on Windows in Blood is not proven by us. First task in phase 1 is a spike; if it fails, the gate runs in Rust and only the policy core stays in Blood.
-- **The separate account** may clash with how the extension finds the relay. Tested in phase 2 before anything depends on it.
-- **Upstream moves fast.** We pin a version and run the acceptance tests before each upgrade. Automatic updates are off.
-- **Mouse clicks in Vivaldi take focus** from the user's page. Clicking inside the page avoids it, but some sites ignore such clicks. Needs a test per approach in phase 1.
+- **Upkeep.** Browse fixes browser quirks daily. We must find and fix the same ones. If phase 1 shows we spend our time on that, we reconsider using Browse underneath with our rules on top; the policy core, CLI and MCP carry over.
+- **Blood is pre-alpha,** and its Windows support is experimental. If the host fails in phase 0, it is written in Rust, and the policy core stays in Blood.
+- **Open source before testing.** Flaws in a security layer become visible while it is new. The README says "not ready for use" until phase 3, and there is a private channel for reports.
+- **Chrome Web Store.** The permissions needed (`debugger`, all sites) may slow or stop the review. Until then the extension is installed by hand.
 - **Too many approvals** make people click yes without reading. We count them and adjust the rules.
 
 ## Size
 
-Phase 1 is about five queued build jobs: spike, policy core with model check, gate with adapter, CLI and MCP, test harness. Phases 2 to 4 are about four more. Calendar time depends on the queue and on approvals, and is not estimated here.
+About twelve queued build jobs: one for phase 0, about seven for phase 1 (policy core with model check, extension shell, page scripts, host with CLI, MCP, the user's windows, test harness), and about four for phases 2 to 4. At most two run at a time. Calendar time depends on the queue and on approvals.
 
 ## Test seams
 
-- **Policy function:** input is state plus request, output is a decision. Catches wrong decisions; does not catch a gate that forgets to ask it.
-- **Gate over loopback against a fake engine:** catches missing checks, leaks and stop failures. Does not catch browser behaviour.
-- **Real browser with test pages:** catches keyboard routing, focus and popups. Slow, so it runs on the build server.
+- **Policy function:** catches wrong decisions. Does not catch an extension that forgets to ask it.
+- **Host protocol against a fake extension:** catches lost and mixed-up answers. Does not catch browser behaviour.
+- **Real browser with test pages:** catches missing checks, typing, focus and popups. Slow, so it runs on a build machine.
+
+## Open decisions
+
+1. **Name.** An extension called BackTab, also about tabs, is already in the Chrome Web Store, and there is one for Firefox.
+2. **Default rights,** as proposed above.
+3. **Block list,** especially webmail.
 
 ## Step 2, for later
 
-Research points to Helium (GPL-3.0) as the base, with Brave as fallback. Keyboard routing works normally in Chrome and is expected to do so there (not tested). Google sign-in, Web Store install and DRM must be tried before any decision. Step 1 must therefore not contain anything specific to Vivaldi outside the engine adapter.
+Research points to Helium (GPL-3.0) as the base, with Brave as fallback. Google sign-in, Web Store install and DRM must be tried before any decision. Step 1 must therefore contain nothing specific to Vivaldi outside the page access code.

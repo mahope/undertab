@@ -1,6 +1,6 @@
-# blood-browser
+# Backtab
 
-A layer that lets AI agents work in background tabs of the browser you already use, under rules you set. Working name.
+A layer that lets AI agents work in background tabs of the browser you already use, under rules you set. The name is not final.
 
 Status: research and a throwaway prototype. Nothing here is ready to use.
 
