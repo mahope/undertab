@@ -41,7 +41,9 @@ const measure = () => {
     const { right } = e.getBoundingClientRect()
     if (right > document.documentElement.clientWidth + 1 && !e.closest(".scroll,.unseen")) wide.push(`${e.tagName}.${e.className} ${Math.round(right)}`)
   }
-  return { pale: [...new Set(pale)], tiny, nameless, small: [...new Set(small)], wide: wide.slice(0, 5), cut, alike }
+  // The font that comes with the extension is there, and it is what the text is set in.
+  const set = getComputedStyle(document.body).fontFamily, face = [...document.fonts].some((f) => f.status === "loaded") && set.startsWith('"Schibsted') ? [] : [set]
+  return { face, pale: [...new Set(pale)], tiny, nameless, small: [...new Set(small)], wide: wide.slice(0, 5), cut, alike }
 }
 
 /** Runs in one of our pages: a history of three days, made up, with something of everything. */
@@ -68,7 +70,7 @@ const PAST = [
 
 const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const { site } = lab, us = await ours(lab), cases = {}, url = (host, path) => `http://${host}:${site.port}${path}`
-  const none = JSON.stringify({ pale: [], tiny: [], nameless: [], small: [], wide: [], cut: [], alike: [] })
+  const none = JSON.stringify({ face: [], pale: [], tiny: [], nameless: [], small: [], wide: [], cut: [], alike: [] })
   if (folder) fs.mkdirSync(folder, { recursive: true })
   const size = (p, width, height = 800) => p.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
   const theme = (p, value) => p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }] })
@@ -134,7 +136,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
 
     const settings = await us.page("settings.html"), ready = "document.querySelectorAll('#agent-list li').length===3&&document.querySelector('#groups li')"
     await settings.until(ready)
-    await settings.run("const f=document.querySelector('#find-site');f.value='bank.dk';f.dispatchEvent(new Event('input',{bubbles:true}))")
+    await settings.run("const f=document.querySelector('#find-site');f.value='notes.test';f.dispatchEvent(new Event('input',{bubbles:true}))")
     await look(settings, "settings", 1000)
     await settings.run("for(const d of document.querySelectorAll('details'))d.open=true")
     await look(settings, "settings-opened", 1000, false)

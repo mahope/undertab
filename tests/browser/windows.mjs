@@ -40,6 +40,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const a = await lab.agent("helper", secret)
   const { tab } = await a.must({ do: "open", url: url("shop.test", "/shop?quiet") })
   same("the key on the screen lets the agent in, and it can buy on its own", said(await a.ask({ do: "click", tab, selector: "#buy" })), "ok")
+  await page.until("document.querySelector('#heard').innerText.includes('helper is connected')")
+  same("the window says when the agent has come, and no command has the key in it", await page.run("return [...document.querySelectorAll('[name=platform]')].map(p=>{p.click();return [p.value,document.querySelector('.run code').textContent]})"), [["mac", "pbpaste | undertab key helper --replace"], ["windows", "Get-Clipboard | undertab key helper --replace"], ["linux", "undertab key helper --replace"], ["server", "undertab key helper --replace"]])
   await page.press((await page.run("return [...document.querySelectorAll('#secret button')].at(-1).textContent")), "#secret")
   await page.send("Page.reload"); await page.until("document.querySelectorAll('#agent-list li').length===2")
   same("the key is shown once", await page.run("return [document.body.innerHTML.includes(" + JSON.stringify(secret) + "),document.querySelector('#secret').hidden]"), [false, true])
@@ -67,9 +69,10 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await us.tell("answer", { ask: (await us.tell("status")).questions[0].ask, yes: false })
 
   // Sites.
-  const look = async (text) => { await type("#find-site", text); await page.run("document.querySelector('#find-form button').click()"); await page.until("document.querySelector('#found').textContent"); return page.run("return document.querySelector('#found').innerText") }
+  const look = async (text) => { await type("#find-site", text); await page.until("document.querySelector('#found').textContent"); return page.run("return document.querySelector('#found').innerText") }
   const flip = async () => { await page.run("document.querySelector('#found button').click()") }
   await look(url("shop.test", "/shop"))
+  same("it is told at once whether a site is open, and why", [await look("webmail.example"), await look("https://mail.google.com/mail/u/0"), await look("shop.test")].map((t) => t.split("\n")[0]), ["webmail.example is open to agents. It is on no list.", "mail.google.com is closed to all agents. It is in the group “Webmail”.", "shop.test is open to agents. It is on no list."])
   await flip(); await until(async () => (await us.tell("sites")).closed.length, "the site to close")
   same("the user closes a site: the tab that is there cannot be used either", [(await us.tell("sites")).closed, said(await a.ask({ do: "read", tab })), said(await a.ask({ do: "open", url: url("sub.shop.test", "/shop") }))], [["shop.test"], "blocked_site", "blocked_site"])
   await page.until("document.querySelector('#mine button')")
@@ -86,11 +89,23 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
 
   // The history and its file.
   await a.must({ do: "fill", tab, selector: "#note", text: "private words" })
-  await page.until("document.querySelector('#history-rows').innerText.includes('Typed')")
-  await page.run("window.files=[];const make=URL.createObjectURL;URL.createObjectURL=(b)=>{files.push(b);return make(b)};HTMLAnchorElement.prototype.click=function(){window.saved=this.download};document.querySelector('#history-export').click()")
-  await page.until("window.files.length")
-  const file = JSON.parse(await page.run("return window.files[0].text()")), rows = await page.run("return document.querySelector('#history-table').innerText")
-  same("the history can be taken out as a file, with lengths and never text", [file.some((e) => e.action === "fill" && e.length === 13), file.some((e) => e.action === "click" && e.decision === "final"), JSON.stringify(file).includes("private"), rows.includes("private"), rows.includes("13 characters"), await page.run("return window.saved.endsWith('.json')")], [true, true, false, false, true, true])
+  const past = await us.page("history.html")
+  await past.until("document.querySelector('.task .marks')")
+  await past.run("for(const d of document.querySelectorAll('.task details'))d.open=true"); await past.until("document.querySelector('#days').innerText.includes('Typed')")
+  await past.run("window.files=[];const make=URL.createObjectURL;URL.createObjectURL=(b)=>{files.push(b);return make(b)};HTMLAnchorElement.prototype.click=function(){window.saved=this.download};document.querySelector('#history-export').click()")
+  await past.until("window.files.length")
+  const file = JSON.parse(await past.run("return window.files[0].text()")), rows = await past.run("return document.querySelector('#days').innerText")
+  same("the history can be taken out as a file, with lengths and never text", [file.some((e) => e.action === "fill" && e.length === 13), file.some((e) => e.action === "click" && e.decision === "final"), JSON.stringify(file).includes("private"), rows.includes("private"), rows.includes("13 characters"), await past.run("return window.saved.endsWith('.json')")], [true, true, false, false, true, true])
+
+  const only = (kind) => past.run(`document.querySelector('[name=kind][value=${kind}]').click();return [...document.querySelectorAll('.task')].map(t=>[t.querySelector('h3')?.firstChild.data,[...t.querySelectorAll('.marks .kind')].map(k=>k.textContent)])`)
+  same("final actions and what was refused are found with one press, and what is unknown is not made up", [(await only("final")).every(([who, marks]) => who === "helper" && marks.includes("Final")), (await only("refused")).every(([, marks]) => marks.includes("Refused")), await only("unknown")], [true, true, []])
+  await past.press("Show everything")
+
+  // The language: chosen here, and every window follows.
+  await page.run("const l=document.querySelector('#language');l.value='da';l.dispatchEvent(new Event('change',{bubbles:true}))")
+  for (const p of [page, past]) await p.until("document.documentElement.lang==='da'&&document.querySelector('#agent-list li,.task')")
+  same("the windows change language when the user says so", [await page.run("return document.querySelector('h1').textContent"), await past.run("return document.querySelector('h1').textContent")], ["Indstillinger", "Historik"])
+  await us.tell("setLanguage", { language: "auto" }); await page.until("document.documentElement.lang==='en'&&document.querySelectorAll('#agent-list li').length===2")
 
   // A new key, and the end of an agent.
   const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;f.querySelectorAll('.apart>button')[${which}].click();f.querySelector('.sure button.stop').click()`) }

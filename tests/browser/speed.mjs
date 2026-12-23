@@ -21,16 +21,18 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     const page = await us.page(file)
     await page.send("Page.enable"); await page.send("Page.bringToFront")
     // Noted by the page itself: two frames after the contents came, they have been drawn.
-    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `{const seen=new MutationObserver(()=>{if(!document.querySelector(${JSON.stringify(there)}))return;seen.disconnect();requestAnimationFrame(()=>setTimeout(()=>{window.drawn=performance.now()}))});seen.observe(document,{childList:true,subtree:true})}` })
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `{window.long=[];new PerformanceObserver((l)=>long.push(...l.getEntries().map(e=>[Math.round(e.startTime),e.duration]))).observe({type:"longtask",buffered:true});const seen=new MutationObserver(()=>{if(!document.querySelector(${JSON.stringify(there)}))return;seen.disconnect();requestAnimationFrame(()=>setTimeout(()=>{window.drawn=performance.now()}))});seen.observe(document,{childList:true,subtree:true})}` })
     const times = []
     for (let i = 0; i < ROUNDS; i++) {
       await page.run("window.drawn=0;location.reload()")
       await sleep(100)
       times.push(await until(() => page.run("return window.drawn").catch(() => 0), `${name} to be drawn`, 8000))
-      await sleep(100)
+      // What the page does afterwards must not be in the way of the next round.
+      await sleep(900)
     }
+    const busy = await page.run("return window.long")
     const ms = Math.round(middle(times))
-    cases[lab.last = `${name} is drawn within ${most} ms`] = { pass: ms <= most, ms, all: times.map(Math.round) }
+    cases[lab.last = `${name} is drawn within ${most} ms`] = { pass: ms <= most, ms, all: times.map(Math.round), busy }
     if (name === "history") {
       await sleep(500)
       const frames = await page.run("const gaps=[];let last=performance.now();for(let i=0;i<120;i++){await new Promise(requestAnimationFrame);const now=performance.now();gaps.push(now-last);last=now;scrollBy(0,120)}return {gaps,scrolled:scrollY,tasks:document.querySelectorAll('.task').length}")

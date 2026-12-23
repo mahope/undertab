@@ -55,7 +55,7 @@ export const en = {
     noText: "a button without a name", form: "the form on this page",
     also: "Also called", frame: "In a frame from", context: "The box around it says", leads: { link: "Leads to", form: "Sends to" }, files: "Files", why: "Why you are asked", tab: "Look at the tab", elsewhere: { link: "It leads to another site: {site}", form: "It sends to another site: {site}" },
     details: "Details", address: "Full address",
-    yes: "Allow once", no: "Don’t allow", wait: "Allow once opens in a moment", left: (minutes: number) => (minutes < 1 ? "Less than a minute left to answer" : `${many(minutes, "minute", "minutes")} left to answer`),
+    yes: "Allow once", no: "Don’t allow", wait: "Allow once opens in a moment", left: (minutes: number) => (minutes < 1 ? "Under a minute left" : `${many(minutes, "minute", "minutes")} left`),
     gone: "This question is gone. Nothing was allowed.",
     reasons: {
       always_asks: "This always asks.", final_word: "The words on it suggest that it buys, sends, deletes or publishes.", final_target: "The address it leads to suggests that it buys, sends, deletes or publishes.",
@@ -90,7 +90,7 @@ export const en = {
     ended: "Access has ended", newKey: "New key", newKeyAsk: "The old key stops working at once.", remove: "Remove", removeAsk: (id: string) => `Remove ${id}? Its key stops working at once, and its tabs become yours.`, removeYes: "Remove the agent", newKeyYes: "Make a new key", cancel: "Cancel",
     finals: "Final actions",
     sitesText: "No agent can open, read or act on a closed site, whatever its rights. The browser’s own pages and extension pages are always closed.",
-    find: "Is a site open or closed?", findHint: "Type a site, such as bank.example", findBad: "This is not a site. Write it like shop.example.", isClosed: "{site} is closed to all agents", isOpen: "{site} is open to agents",
+    find: "Is a site open or closed?", findHint: "Type a site, such as bank.example", findBad: "This is not a site. Write it like shop.example.", isClosed: "{site} is closed to all agents.", isOpen: "{site} is open to agents.",
     from: { user: "You decided this.", under: (site: string) => `You decided this for ${site}.`, group: (title: string) => `It is in the group “${title}”.`, none: "It is on no list." }, close: "Close it", open: "Open it", forget: "Undo my choice",
     groups: "Groups of sites", groupClosed: "Closed", groupOpen: "Open", openGroup: "Open", closeGroup: "Close", count: (n: number) => many(n, "site", "sites"), groupsNow: (closed: number, open: number) => `${closed} closed, ${open} open`, yours: "Your own choices", yoursNone: "None yet",
     clicksText: "Some pages ignore a click from an extension. A click with the browser’s own input works there, but it can take the keyboard from you while you type, so it is off until you turn it on for a site. Without it, the agent hands you the tab.",

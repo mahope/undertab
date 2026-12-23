@@ -23,13 +23,17 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   // A call that is under way when the tab goes to the user gets nothing out of it.
   const watching = ask({ do: "wait", tab, for: { text: "Your account" } })
   await sleep(300)
+  const panel = await us.page("panel.html#test")
+  await panel.until("document.querySelector('.agents')")
+  // What can be pressed at the moment the card comes, before anybody has had time to see it.
+  await panel.run("window.came=null;new MutationObserver(()=>{if(came||!document.querySelector('figure'))return;came=[...document.querySelectorAll('.sheet .buttons button')].map(b=>[b.textContent,b.disabled])}).observe(document.body,{childList:true,subtree:true})")
   const from = Date.now(), handoff = ask({ do: "handoff", tab, message: "Please log in\u202E and then\npress Continue", timeoutMs: 1000 })
-  const h = await handover(tab)
+  const h = await handover(tab), ready = "document.querySelector('[data-key$=continue]:not(:disabled)')&&document.querySelector('[data-key$=keep]:not(:disabled)')"
   same("the call under way ends", said(await watching), "with_user")
   same("the user is told who, where and what", [h.agent, h.site, h.message.startsWith("Please log in")], [a.id, "localhost", true])
-  const panel = await us.page("panel.html#test")
   await panel.until("[...document.querySelectorAll('.sheet')].some(s=>s.innerText.includes('needs you'))")
   same("the message stands as the agent's, on one line, without hidden signs", await panel.run("return [document.querySelector('figcaption').textContent,document.querySelector('blockquote bdi').textContent,document.querySelector('blockquote').innerText.includes('Hidden characters')]"), [`Message from ${a.id}`, "Please log in and then press Continue", true])
+  same("a press on its way elsewhere hits neither Continue nor Keep the tab", await panel.run("return came"), [["Go to the tab", false], ["Continue", true], ["Keep the tab", true]])
   same("there is a mark and a notification", await us.inHidden("return [await chrome.action.getBadgeText({}),Object.keys(await chrome.notifications.getAll()).map(i=>i.split(':')[0])]"), ["1", ["user"]])
   const untouched = await user() // Up to here the user has not moved. Now they go to the tab.
   if (!untouched.untouched) return { kind, user: untouched, cases }
@@ -57,6 +61,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   // Continue too early: the agent sees that, and hands it over once more.
   same("a press on Continue for another handover does nothing", await us.tell("continue", { tab, since: h.since + 1 }), false)
+  await panel.until(ready)
   await panel.press("Continue")
   const first = await handoff
   same("the wait is not counted in the call's own time, and ends with Continue", [first.back, Date.now() - from > 1500], [true, true])
@@ -88,7 +93,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   // Keep the tab, and closing it.
   const kept = ask({ do: "handoff", tab, message: "Look at this" }), h3 = await handover(tab)
-  await panel.until("document.querySelector('figure')")
+  await panel.until(`document.querySelector('[data-since="${h3.since}"]')&&${ready}`)
   await panel.press("Keep the tab")
   same("a tab that the user keeps is no longer the agent's", [(await kept).back, (await ask({ do: "wait", tab, for: "user" })).back, (await ask({ do: "read", tab })).error, await us.tell("continue", { tab, since: h3.since })], [false, false, "foreign_tab", false])
   const { tab: other } = await ask({ do: "open", url: `${site.url}/gate` }), closed = ask({ do: "handoff", tab: other, message: "Close it" })

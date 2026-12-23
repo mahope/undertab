@@ -51,7 +51,7 @@ export const da: Words = {
     noText: "en knap uden navn", form: "formularen på siden",
     also: "Hedder også", frame: "I en ramme fra", context: "I boksen omkring står der", leads: { link: "Fører til", form: "Sender til" }, files: "Filer", why: "Derfor bliver du spurgt", tab: "Se fanen", elsewhere: { link: "Det fører til et andet websted: {site}", form: "Det bliver sendt til et andet websted: {site}" },
     details: "Detaljer", address: "Hele adressen",
-    yes: "Tillad én gang", no: "Tillad ikke", wait: "Du kan tillade om et øjeblik", left: (minutes) => (minutes < 1 ? "Under et minut tilbage til at svare" : `${many(minutes, "minut", "minutter")} tilbage til at svare`),
+    yes: "Tillad én gang", no: "Tillad ikke", wait: "Du kan tillade om et øjeblik", left: (minutes) => (minutes < 1 ? "Under et minut tilbage" : `${many(minutes, "minut", "minutter")} tilbage`),
     gone: "Spørgsmålet er væk. Intet blev tilladt.",
     reasons: {
       always_asks: "Det bliver der altid spurgt om.", final_word: "Teksten tyder på, at den køber, sender, sletter eller offentliggør noget.", final_target: "Adressen tyder på, at den køber, sender, sletter eller offentliggør noget.",
@@ -86,7 +86,7 @@ export const da: Words = {
     ended: "Adgangen er slut", newKey: "Ny nøgle", newKeyAsk: "Den gamle nøgle holder op med at virke med det samme.", remove: "Fjern", removeAsk: (id) => `Fjern ${id}? Nøglen holder op med at virke med det samme, og fanerne bliver dine.`, removeYes: "Fjern agenten", newKeyYes: "Lav en ny nøgle", cancel: "Annuller",
     finals: "Endelige handlinger",
     sitesText: "Ingen agent kan åbne, læse eller gøre noget på et lukket websted, uanset hvad den ellers må. Browserens egne sider og udvidelsers sider er altid lukkede.",
-    find: "Er et websted åbent eller lukket?", findHint: "Skriv et websted, fx bank.example", findBad: "Det er ikke et websted. Skriv det som butik.example.", isClosed: "{site} er lukket for alle agenter", isOpen: "{site} er åbent for agenter",
+    find: "Er et websted åbent eller lukket?", findHint: "Skriv et websted, fx bank.example", findBad: "Det er ikke et websted. Skriv det som butik.example.", isClosed: "{site} er lukket for alle agenter.", isOpen: "{site} er åbent for agenter.",
     from: { user: "Det har du selv bestemt.", under: (site) => `Det har du bestemt for ${site}.`, group: (title) => `Det er i gruppen »${title}«.`, none: "Det er ikke på nogen liste." }, close: "Luk det", open: "Åbn det", forget: "Fortryd mit valg",
     groups: "Grupper af websteder", groupClosed: "Lukket", groupOpen: "Åben", openGroup: "Åbn", closeGroup: "Luk", count: (n) => many(n, "websted", "websteder"), groupsNow: (closed, open) => `${closed} lukkede, ${open} åbne`, yours: "Dine egne valg", yoursNone: "Ingen endnu",
     clicksText: "Nogle sider reagerer ikke på et klik fra en udvidelse. Et klik gennem browseren selv virker dér, men det kan tage tastaturet fra dig, mens du skriver. Derfor er det slået fra, til du slår det til for et websted. Uden det giver agenten dig fanen.",

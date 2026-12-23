@@ -64,6 +64,7 @@ const M = [
   // The user's part: asking, stop, handing over, what lasts, and the windows.
   ["yes can be pressed at once", "ask", [], "panel.js", /const ARM_MS = 1000/, "const ARM_MS = 0", "!document.querySelector('.asks .yes').disabled"],
   ["yes chosen beforehand", "ask", [], "panel.js", /querySelector\("\.no"\)\.focus\(\)/, 'querySelector(".yes").focus()'],
+  ["Continue can be pressed at once", "handoff", [], "panel.js", /guarded\.set\(b, \{ at: NaN, ready \}\);/, "b.disabled = false;"],
   ["windows listen to anybody with our id", "ask", [], "windows.js", / && !!sender\.url\?\.startsWith\(chrome\.runtime\.getURL\(""\)\)/, ""],
   ["not looked at again after a yes", "ask", [], "acts.js", /seen = await look\(\)\.catch\([^\n]*/, ""],
   ["a yes that is void acts anyway", "ask", [], "acts.js", /if \("Deny" in decision\)\n\s*throw decision/, 'if ("Deny" in decision && !asked)\n throw decision'],
@@ -97,8 +98,11 @@ const M = [
   ["calls with the old key go on after a new one", "windows", [], "windows.js", /own\.renewed\(id\);/, ""],
   ["a closed group stays open", "windows", [], "rules.js", /!this\.change\(\{ SetBlocked: \{ sites: blockedSites\(this\.list, choices\) \} \}\)/, "false"],
   ["final actions not marked", "alone", [], "acts.js", /note\.decision = how;/, ""],
-  ["text of the browser's own size", "screens", [], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
-  ["links left out of the way with Tab", "screens", ["vivaldi"], "settings.html", /tabindex="0" href/g, "href"],
+  ["text of the browser's own size", "screens", ["panel"], "ui.css", /margin: 0; font-size: 16px;/, "margin: 0;"],
+  ["what others wrote looks like ours", "screens", ["panel"], "ui.css", /background: var\(--theirs\);/, ""],
+  ["a font that is not there", "screens", ["panel"], "ui.css", /url\("schibsted-grotesk\.woff2"\)/, 'url("other.woff2")'],
+  ["what was refused not marked in the history", "windows", [], "tasks.js", /return e\.decision === "refused"[^\n]*/, 'return "";'],
+  ["links left out of the way with Tab", "screens", ["vivaldi", "pages"], "settings.html", /tabindex="0" href/g, "href"],
 ]
 const PARTS = 14
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)

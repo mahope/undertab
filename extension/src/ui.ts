@@ -122,12 +122,14 @@ export async function visit(name: string, hash = ""): Promise<void> {
   else await chrome.tabs.create({ url: page(name, hash) })
 }
 
+/** Before anything has been chosen there is none, and that is the same as "auto". */
+const languageIn = (kept: unknown) => (kept as { language?: string } | undefined)?.language ?? "auto"
 /** What every window does first: its title and language, and to begin anew when the user chooses another. */
 export function begin(title: string): void {
   document.title = title === words.name ? title : `${title} – ${words.name}`
   document.documentElement.lang = words.language
   chrome.storage.onChanged.addListener(({ settings }) => {
-    if (settings && (settings.oldValue as { language?: string } | undefined)?.language !== (settings.newValue as { language?: string } | undefined)?.language) location.reload()
+    if (settings && languageIn(settings.oldValue) !== languageIn(settings.newValue)) location.reload()
   })
 }
 /** The top of the pages that open in a tab. */
