@@ -1,9 +1,9 @@
 // Question 1 and 3: the real browser, the real host and the policy core. node messaging.mjs <vivaldi|chrome> [profile|home]
 import { load, sleep, withLab } from "./lab.mjs"
 
-const [kind, register = "profile"] = process.argv.slice(2)
-const out = await withLab(kind, { register }, async (lab) => {
-  const r = { kind, register, version: lab.version, load: load() }
+const [kind, where = "profile"] = process.argv.slice(2)
+const out = await withLab(kind, { where }, async (lab) => {
+  const r = { kind, where, version: lab.version, load: load() }
   const a = await lab.agent()
   const texts = ["1", "æøå ÆØÅ 🦊 👩‍👩‍👧", "\r\n\u001a"]
   r.texts = (await Promise.all(texts.map(async (t) => (await (await lab.agent()).must({ do: "echo", value: t })).value === t))).every(Boolean)

@@ -21,8 +21,10 @@ struct Client {
     fd: i32
     rx: std.bytes.Bytes
     tx: std.bytes.Bytes
-    /// Closes once `tx` is empty.
+    /// Refused: gets what is in `tx`, then the end of the stream. What it still sends is read and
+    /// dropped until it closes, because closing over unread input would destroy the answer.
     closing: bool = false
+    ended: bool = false
     gone: bool = false
 }
 
@@ -60,6 +62,7 @@ priv fn Client.receive(mut c: Client) needs { std.sys.Net } {
     let fd = std.os.from_raw(c.fd)
     let got = try std.sys.Net.recv_upto(fd, mut c.rx, READ_CHUNK)
     let _ = std.os.into_raw(move fd)
+    if c.closing { c.rx.clear() }
     match got {
         .Ok(n) => { if n == 0 { c.gone = true } }
         .Err(e) => { if !(e.kind is std.sys.IoKind.WouldBlock) { c.gone = true } }
@@ -76,7 +79,12 @@ priv fn Client.flush(mut c: Client) needs { std.sys.Net } {
             .Err(e) => { if !(e.kind is std.sys.IoKind.WouldBlock) { c.gone = true } }
         }
     }
-    if c.closing && c.tx.len() == 0 { c.gone = true }
+    if c.closing && !c.ended && c.tx.len() == 0 {
+        c.ended = true
+        let fd = std.os.from_raw(c.fd)
+        if (try std.sys.Net.shutdown_write(fd)) is .Err(_) { c.gone = true }
+        let _ = std.os.into_raw(move fd)
+    }
 }
 
 /// Passes every whole request in `c.rx` to the browser.
@@ -87,6 +95,7 @@ priv fn Client.forward(mut c: Client) needs { std.sys.Stdio } fails { std.sys.Io
             .TooLarge(_) => {
                 push_frame(mut c.tx, b"{\"error\":\"request_too_large\"}")
                 c.closing = true
+                c.rx.clear()
             }
             .Frame(body) => {
                 let wrapped = wrap_request(c.id, body)
@@ -125,7 +134,7 @@ priv fn Hub.accept(mut h: Hub, listener: std.os.Fd, mut poll: std.sys.Poller) ne
 priv fn Hub.settle(mut h: Hub, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
     let i: u64 = 0
     while i < h.clients.len() {
-        let waited = h.clients[i].tx.len() > 0 || h.clients[i].closing
+        let waited = h.clients[i].tx.len() > 0
         h.clients[i].flush()
         if h.clients[i].gone {
             let c = h.clients.swap_remove(i) ?? { return }

@@ -19,11 +19,15 @@ const BROWSERS = {
   chrome: { program: process.env.CHROME_FOR_TESTING ?? "chrome", display: 72 },
 }
 
-/** `register` says where the host manifest goes: "profile" (the profile folder) or "home". */
-export async function startLab(kind, { register = "profile" } = {}) {
+/**
+ * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
+ * default one inside a temporary home folder. The host is registered in the same folder.
+ */
+export async function startLab(kind, { where = "profile" } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
-  const profile = `${dir}/profile`, home = `${dir}/home`, portFile = `${dir}/port`, bin = `${dir}/bin`
+  const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
+  const profile = where === "home" ? usual : `${dir}/profile`, portFile = `${dir}/port`, bin = `${dir}/bin`
   for (const d of [`${profile}/Default`, home, bin]) fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ extensions: { ui: { developer_mode: true } } }))
   // fluxbox draws its wallpaper with these, and one of them kept a core busy.
@@ -32,17 +36,15 @@ export async function startLab(kind, { register = "profile" } = {}) {
 
   const name = fs.readFileSync(`${root}/extension/src/name.ts`, "utf8").match(/NATIVE_HOST = "(.+)"/)[1]
   const origin = fs.readFileSync(`${root}/cli/name.blood`, "utf8").match(/"(chrome-extension:\/\/[a-p]{32}\/)"/)[1]
-  const folders = { profile: [`${profile}/NativeMessagingHosts`], home: [`${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}/NativeMessagingHosts`] }[register]
+  const folder = `${profile}/NativeMessagingHosts`
+  fs.mkdirSync(folder)
   const hosts = { [name]: `${root}/build/blood-browser` }
   for (const size of [1048576, 1048577]) {
     hosts[`${name}.limit_${size}`] = `${bin}/limit_${size}`
     fs.writeFileSync(`${bin}/limit_${size}`, `#!/bin/sh\nexec "${process.execPath}" "${root}/tests/browser/raw-host.mjs" ${size}\n`, { mode: 0o755 })
   }
-  for (const folder of folders) {
-    fs.mkdirSync(folder, { recursive: true })
-    for (const [n, p] of Object.entries(hosts))
-      fs.writeFileSync(`${folder}/${n}.json`, JSON.stringify({ name: n, description: "test", path: p, type: "stdio", allowed_origins: [origin] }))
-  }
+  for (const [n, p] of Object.entries(hosts))
+    fs.writeFileSync(`${folder}/${n}.json`, JSON.stringify({ name: n, description: "test", path: p, type: "stdio", allowed_origins: [origin] }))
 
   const site = await startSite()
   const children = []
@@ -58,7 +60,7 @@ export async function startLab(kind, { register = "profile" } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [`--user-data-dir=${profile}`, `--load-extension=${root}/extension/dist`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--window-size=1400,900", `${site.url}/user`])
+    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${root}/extension/dist`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--window-size=1400,900", `${site.url}/user`])
     const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
