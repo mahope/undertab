@@ -471,7 +471,7 @@ namespace Page {
     const href = hrefOf(target)
     return resolve(href ?? (buttonType(target) === "reset" ? null : attr(target, "formaction")) ?? attr(formOf(target)!, "action") ?? "")
   }
-  const describe = (target: Element): string => {
+  export const describe = (target: Element): string => {
     const type = buttonType(target), called = names(target).all[0], address = type === "reset" ? "" : ` to ${clean(addressOf(target), 200)}`
     return `${type === null ? (attr(target, "download") !== null ? "download link" : "link") : type === "reset" ? "reset button" : "submit button"}${called ? ` "${clean(called, 80).replaceAll('"', "'")}"` : ""}${address}`
   }

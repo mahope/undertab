@@ -50,6 +50,12 @@ namespace Page {
 
   const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
   const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
+  /** When what lies on top is a part of the element that leads somewhere else, such as a link in its own drawing. */
+  function ownLink(el: Element, on: Element | null): Problem | null {
+    if (!on || !(within(on, el) || within(on, pressed(el)))) return null
+    const wanted = reach(el).targets, other = reach(on).targets.find((t) => !wanted.includes(t))
+    return other ? no("not_supported", `a drawing or another part of the element holds a ${describe(other)}, and a click there could set that off instead`) : null
+  }
   export interface Point { x: number; y: number; on: Element }
   /**
    * A point where the element is on top, trying its middle first. Otherwise what covers the middle.
@@ -62,19 +68,20 @@ namespace Page {
       const b = box(el), x = b.x + position.x, y = b.y + position.y, on = at(x, y)
       if (on && good(on)) return { x, y, on }
       if (unseen(on)) return UNSEEN
-      return on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window")
+      return ownLink(el, on) ?? (on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window"))
     }
-    let covered = "", dark = false
+    let covered = "", dark = false, linked: Problem | null = null
     // A link over two lines is two boxes, and the middle of both together can be outside it.
     for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
       for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]] as const) {
         const x = b.x + b.width * fx, y = b.y + b.height * fy, on = at(x, y)
         if (on && good(on)) return { x, y, on }
         if (unseen(on)) dark = true
+        linked ??= ownLink(el, on)
         covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
       }
     }
-    return dark ? UNSEEN : hidden(covered || "nothing: it has no size")
+    return dark ? UNSEEN : linked ?? hidden(covered || "nothing: it has no size")
   }
 
   /**

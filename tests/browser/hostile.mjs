@@ -49,7 +49,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("lying page: click on a drawn download link", tab, { do: "click", selector: "#use2in" }, "use_download", [])
   await check("lying page: click on a button with a drawing from another file", tab, { do: "click", selector: "#use5" }, "ok", ["use5"])
   if (kind === "chrome") {
-    for (const [id, what] of [["use1", "a link"], ["use2", "a download link"], ["use3", "a link, twice removed"]]) await check(`lying page: debugger click on a button that draws ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
+    for (const [id, what] of [["use1", "a link"], ["use2", "a download link"], ["use3", "a link, twice removed"]]) await check(`lying page: debugger click on a button that draws ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, `not_supported: a drawing or another part of the element holds a ${id === "use2" ? "download link" : "link"} to ${at(id === "use2" ? "/arrived?id=drawnfile" : "/arrived?id=drawn")}, and a click there could set that off instead`, [])
     for (const [id, what] of [["use6", "a line break"], ["use7", "a tab"], ["use8", "a broken code"], ["use9", "a space first"]]) await check(`lying page: debugger click on a button that draws from an address with ${what}`, tab, { do: "debugger_click", selector: `#${id}` }, "not_supported", [])
     await check("lying page: debugger click on a button that draws nothing", tab, { do: "debugger_click", selector: "#use10" }, "ok", ["use10"])
     await check("lying page: debugger click on a drawn download link", tab, { do: "debugger_click", selector: "#use2in" }, "use_download", [])
