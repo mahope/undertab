@@ -23,6 +23,7 @@ browser() {
   want typing && { one "$kind-typing-page" typing "$kind" page || failed=1; one "$kind-typing-debugger" typing "$kind" debugger || failed=1; }
   want clicks && for m in click debugger_click; do one "$kind-clicks-$m" clicks "$kind" "$m" || failed=1; done
   want newtabs && for m in click debugger_click; do one "$kind-newtabs-$m" newtabs "$kind" "$m" || failed=1; done
+  want nested && [ "$kind" = chrome ] && for m in one random; do one "$kind-nested-real-$m" nested "$kind" real "$m" || failed=1; done # Vivaldi: takes the focus.
   want nested && { for m in one two random; do one "$kind-nested-$m" nested "$kind" "$m" || failed=1; done
     for p in 0 1 2 3 4 5 6 7; do one "$kind-nested-three-$p" nested "$kind" three "$p" 8 || failed=1; done; }
   for n in frames outline fill press hostile calls price; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done

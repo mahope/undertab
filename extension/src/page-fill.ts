@@ -16,6 +16,9 @@ namespace Page {
     for (let inside = at && shadow(at); inside; inside = at && shadow(at)) { const inner = get.activeInside(inside); if (!inner) break; at = inner }
     return at
   }
+  /** `focus` and `blur` are there once for each language, and throw on an element of another. */
+  const own = (el: Element): HTMLOrSVGElement | null =>
+    el instanceof HTMLElement ? HTMLElement.prototype : el instanceof SVGElement ? SVGElement.prototype : el instanceof MathMLElement ? MathMLElement.prototype : null
   /**
    * Moves the page's own focus, which the user's tab does not notice. In a background tab the browser
    * keeps the focus events back until the tab is shown, so the page gets them from here.
@@ -26,9 +29,9 @@ namespace Page {
     let told = false
     const hear = () => { told = true }
     for (const type of ["focus", "blur"]) addEventListener(type, hear, true)
-    if (el instanceof HTMLElement || el instanceof SVGElement) HTMLElement.prototype.focus.call(el, { preventScroll: true })
+    if (el && own(el)) own(el)!.focus.call(el, { preventScroll: true })
     const now = activeElement()
-    if (before === now && before && get.tag(before) !== "body") HTMLElement.prototype.blur.call(before)
+    if (before === now && before && get.tag(before) !== "body") own(before)?.blur.call(before)
     for (const type of ["focus", "blur"]) removeEventListener(type, hear, true)
     if (told) return
     const tell = (on: Element | null, away: Element | null, names: string[]) => {
@@ -56,7 +59,7 @@ namespace Page {
 
   export async function fill(el: Element, value: string, go: Go): Promise<Problem | null> {
     const rich = editingHost(el)
-    if (rich) return (await cleared(() => locked(rich), go)) ?? fillRich(rich, value)
+    if (rich) return (await cleared(() => locked(rich), go)) ?? fillRich(rich, value, go)
     if (el instanceof HTMLSelectElement) return select(el, value, go)
     // On anything else `value` is just a new property: it reads back fine and the page never sees it.
     if (!takesText(el)) return no("not_supported", "the element does not take text")
@@ -135,11 +138,14 @@ namespace Page {
    * a paste, and for a cut when it is to be emptied, so they get one with a clipboard of our own over a
    * selection of everything. An element without an editor gets the browser's own command.
    */
-  async function fillRich(el: HTMLElement, value: string): Promise<Problem | null> {
+  async function fillRich(el: HTMLElement, value: string, go: Go): Promise<Problem | null> {
     focus(el)
     const all = () => { const s = getSelection()!; s.selectAllChildren(el); document.dispatchEvent(new Event("selectionchange")) }
     all()
     await settle()
+    // The page has had a turn, and the call may have ended in it. That the focus changed something around is no matter.
+    const ended = await go()
+    if (ended?.code === "cancelled") return ended
     const data = new DataTransfer()
     data.setData("text/plain", value)
     const taken = !el.dispatchEvent(new ClipboardEvent(value ? "paste" : "cut", { bubbles: true, cancelable: true, composed: true, clipboardData: data }))

@@ -154,6 +154,7 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   // With Ctrl held, what the click opens comes up behind the user's tab, also from `window.open`. The
   // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
   const modifiers = facts.newTab || (facts.kind === "button" && !facts.deed.target.href) ? 2 : 0
+  await mayPress(target) // The tab may have moved to another site while we looked.
   target.begin()
   const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus

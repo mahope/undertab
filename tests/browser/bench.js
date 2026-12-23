@@ -26,7 +26,7 @@ void policy.then(async (core) => {
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  tell: { tab: any, all: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -70,8 +70,32 @@ Object.assign(handlers, {
       }
       const mark = (root) => { for (const e of root.querySelectorAll("*")) { if (e.hasAttribute("data-click")) tell(e); const s = Page.shadow(e); if (s) mark(s) } }
       addEventListener("undertab-tell", () => mark(document))
+      addEventListener("undertab-tell-at", () => {
+        const root = document.documentElement, on = Page.at(...root.getAttribute("data-at").split(" ").map(Number))
+        root.setAttribute("data-told-at", on ? Page.reach(on).targets.map((t) => t.getAttribute("data-t")).join(" ") : "")
+      })
     } })
     return {}
+  },
+  /** Presses each combination with the browser's own input. The page says where, and what came of it. */
+  async press_combos(work) {
+    const { tab } = await allow(work, "Read"), target = { tabId: tab }, send = (method, params) => chrome.debugger.sendCommand(target, method, params)
+    const page = async (expression) => { const r = await send("Runtime.evaluate", { expression, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value }
+    await chrome.debugger.attach(target, "1.3")
+    try {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+      await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
+      const count = await page(`pressing.start(${JSON.stringify(work.fields.what)}, ${Number(work.fields.count)})`)
+      let out
+      for (let i = 0; i < count; i++) {
+        const at = await page(`pressing.place(${i})`)
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+        await page("pressing.ask()")
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 })
+        out = await page(`pressing.taken(${i})`)
+      }
+      return out
+    } finally { await chrome.debugger.detach(target).catch(() => {}) }
   },
   /** What reporting everything costs on a page: looks at each thing one can act on, clicks it, and compares. */
   async price(work) {

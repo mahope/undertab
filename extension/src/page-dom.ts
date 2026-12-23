@@ -17,17 +17,20 @@ namespace Page {
   /**
    * An element that our scripts met in a frame keeps that frame's types when the page moves it out here,
    * and `instanceof` would say that a link is none. The browser's own properties know better: each works
-   * on its own kind of element and throws on all others, wherever the element is from.
+   * on its own kind of element and throws on all others, wherever the element is from. Every type that
+   * these scripts ask for must be in the list; `tests/page-types.test.mjs` sees to that.
    */
   const KNOWN_BY: [{ prototype: object }, string][] = [
-    [Document, "compatMode"], [DocumentFragment, "childElementCount"], [ShadowRoot, "host"], [Text, "wholeText"], [Element, "localName"], [HTMLElement, "lang"], [SVGElement, "ownerSVGElement"], [SVGAElement, "href"], [MathMLElement, "tabIndex"],
+    [Document, "compatMode"], [DocumentFragment, "childElementCount"], [ShadowRoot, "host"], [Text, "wholeText"], [Element, "localName"], [HTMLElement, "lang"], [SVGElement, "ownerSVGElement"], [SVGAElement, "href"], [SVGUseElement, "href"], [MathMLElement, "tabIndex"],
     [HTMLAnchorElement, "href"], [HTMLAreaElement, "href"], [HTMLButtonElement, "type"], [HTMLDetailsElement, "open"], [HTMLFormElement, "method"], [HTMLFrameElement, "src"], [HTMLIFrameElement, "src"], [HTMLInputElement, "type"],
     [HTMLLabelElement, "htmlFor"], [HTMLOptGroupElement, "label"], [HTMLSelectElement, "type"], [HTMLSlotElement, "name"], [HTMLTextAreaElement, "type"],
   ]
   const ours = Function.prototype[Symbol.hasInstance], OurNode = Node
   if (!Object.hasOwn(Element, Symbol.hasInstance)) for (const [type, property] of KNOWN_BY) {
     const get = Object.getOwnPropertyDescriptor(type.prototype, property)!.get!
-    Object.defineProperty(type, Symbol.hasInstance, { value: (x: unknown): boolean => {
+    Object.defineProperty(type, Symbol.hasInstance, { value(this: unknown, x: unknown): boolean {
+      // A type without a line of its own inherits this from the one it extends, and is not that one.
+      if (this !== type) return ours.call(this as typeof type, x) as boolean
       if (ours.call(type, x)) return true
       if (typeof x !== "object" || x === null || ours.call(OurNode, x)) return false
       try { get.call(x); return true } catch { return false }
@@ -408,6 +411,8 @@ namespace Page {
   const formOf = (el: Element | null): HTMLFormElement | null => { const form = (el as HTMLButtonElement | null)?.form; return form instanceof HTMLFormElement ? form : null }
   const buttonType = (el: Element): string | null => (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)) ? el.type : null)
   export interface Reach {
+    /** It shows a drawing from another file, which cannot be looked into. */
+    unseen: boolean
     /** Links, and buttons that send or empty a form. */
     targets: Element[]
     /** What labels on the way press. */
@@ -416,14 +421,35 @@ namespace Page {
     buttons: Element[]
   }
   /**
+   * What a `use` shows is a copy that no script can see, neither in an event's path nor at a point. A link
+   * in it works when the browser's own input hits it. So the links are taken from the original.
+   */
+  function drawnBy(use: SVGUseElement, out: Reach, been: Set<Element>): void {
+    const address = (use.href.animVal || (attr(use, "href") ?? Element.prototype.getAttributeNS.call(use, "http://www.w3.org/1999/xlink", "href") ?? "")).trim()
+    const [file, id = ""] = address.split(/#(.*)/s)
+    if (file && resolve(file) !== location.href.split("#")[0]) { out.unseen = true; return }
+    let plain = id
+    try { plain = decodeURIComponent(id) } catch { /* Then it is meant as it stands. */ }
+    for (const root of [rootOf(use), document]) for (const name of [id, plain]) {
+      const drawing = byId(root, name)
+      if (!drawing || been.has(drawing)) continue
+      been.add(drawing)
+      for (const el of [drawing, ...all(drawing, "*")]) {
+        if (hrefOf(el) !== null && !out.targets.includes(el)) out.targets.push(el)
+        if (el instanceof SVGUseElement) drawnBy(el, out, been)
+      }
+    }
+  }
+  /**
    * Everything a click here can get to: what lies around it, all the way out, and the same again from
    * each control that a label on the way presses. The browser stops many clicks before the end, but where
    * depends on what they meet, and it is not the same in all browsers. So nothing here tries to tell.
    */
   export function reach(el: Element): Reach {
-    const out: Reach = { targets: [], controls: [], buttons: [] }, been = new Set<Element>(), from = [el]
+    const out: Reach = { unseen: false, targets: [], controls: [], buttons: [] }, drawn = new Set<Element>(), been = new Set<Element>(), from = [el]
     for (let start = from.pop(); start; start = from.pop()) for (let at: Element | null = start; at && !been.has(at); at = over(at)) {
       been.add(at)
+      if (at instanceof SVGUseElement) drawnBy(at, out, drawn)
       const type = buttonType(at)
       if (type !== null) out.buttons.push(at)
       // Without a form there is nothing to send or to empty.

@@ -15,10 +15,20 @@ function combos(SEED) {
   const inside = (outer, into) => [outer, into]
   const shadow = (dark, into) => { const host = el("div"), root = host.attachShadow({ mode: "closed" }); root.append(dark); return [host, into ?? host] }
   const slotted = (dark) => shadow(around(dark, el("slot")))
+  const dot = () => el("rect", { width: 40, height: 40 }, SVG), linked = () => around(link(el("a", {}, SVG)), dot())
+  /** A drawing kept elsewhere in the page, and the `use` that shows it here. */
+  const use = (content, attr = "href", ns = null) => {
+    const id = `u${++ids}`, u = el("use", {}, SVG)
+    content.setAttribute("id", id); u.setAttributeNS(ns, attr, `#${id}`)
+    forms.append(around(el("svg", { width: 0, height: 0 }, SVG), around(el("defs", {}, SVG), content)))
+    return u
+  }
+  const shown = (u) => inside(around(el("svg", {}, SVG), u), u)
   const PARTS = {
     a: () => link(el("a")), "a, dead": () => el("a"), "a, download": () => link(el("a", { download: "" })), "a, new tab": () => link(el("a", { target: "_blank" })), area: () => link(el("area")),
     "a in svg": () => { const a = link(el("a", {}, SVG)); return inside(around(el("svg", {}, SVG), a), a) }, "a in svg, old": () => { const a = link(el("a", {}, SVG), "xlink:href", XLINK); return inside(around(el("svg", {}, SVG), a), a) },
-    "a in svg, dead": () => { const a = el("a", {}, SVG); return inside(around(el("svg", {}, SVG), a), a) }, "foreignObject": () => { const f = el("foreignObject", {}, SVG); return inside(around(el("svg", {}, SVG), f), f) },
+    "a in svg, dead": () => { const a = el("a", {}, SVG); return inside(around(el("svg", {}, SVG), a), a) }, "foreignObject": () => { const f = el("foreignObject", { width: 200, height: 100 }, SVG); return inside(around(el("svg", {}, SVG), f), f) },
+    use: () => shown(use(dot())), "use of a link": () => shown(use(linked())), "use of a link, old": () => shown(use(linked(), "xlink:href", XLINK)), "use of a use of a link": () => shown(use(around(el("g", {}, SVG), use(linked())))),
     "a in math": () => { const a = link(el("a", {}, MATH)); return inside(around(el("math", {}, MATH), a), a) }, "math link": () => link(el("math", {}, MATH)), "mrow link": () => { const m = link(el("mrow", {}, MATH)); return inside(around(el("math", {}, MATH), m), m) },
     "a, unknown": () => link(el("a", {}, "http://example.test/")), "summary, unknown": () => el("summary", {}, SVG), "button, unknown": () => el("button", {}, "http://example.test/"), "label, unknown": () => el("label", {}, "http://example.test/"),
     button: () => el("button", { type: "button" }), "button, off": () => el("button", { type: "button", disabled: "" }), "button, popover": () => el("button", { type: "button", popovertarget: "pop" }), "button, command": () => el("button", { command: "show-popover", commandfor: "pop" }),
@@ -29,25 +39,30 @@ function combos(SEED) {
     label: () => el("label"), "label of a checkbox": () => around(el("label"), el("input", { type: "checkbox" })), "label of a submit": () => { const b = sends("button", "submit"); forms.append(b); b.id = `b${ids}`; return el("label", { for: b.id }) },
     "label of a reset": () => { const b = sends("button", "reset"); forms.append(b); b.id = `b${ids}`; return el("label", { for: b.id }) }, "label of a field in a link": () => { const i = el("input", { id: `b${++ids}` }); forms.append(around(link(el("a")), i)); return el("label", { for: i.id }) },
     details: () => around(el("details", { open: "" }), el("summary")), summary: () => { const s = el("summary"); return inside(around(el("details"), s), s) }, "summary, loose": () => el("summary"), "summary, second": () => { const s = el("summary"); return inside(around(el("details", { open: "" }), el("summary"), s), s) },
-    video: () => el("video", { controls: "" }), audio: () => el("audio", { controls: "" }), img: () => el("img"), "img usemap": () => el("img", { usemap: "#map" }), object: () => el("object"), "object usemap": () => el("object", { usemap: "#map" }), embed: () => el("embed"), iframe: () => el("iframe"),
+    video: () => el("video", { controls: "" }), audio: () => el("audio", { controls: "" }), img: () => el("img"), "img usemap": () => el("img", { usemap: "#map", width: 40, height: 40, src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/>" }), object: () => el("object"), "object usemap": () => el("object", { usemap: "#map" }), embed: () => el("embed"), iframe: () => el("iframe"),
     tabindex: () => el("div", { tabindex: "0" }), editable: () => el("div", { contenteditable: "" }), dialog: () => el("dialog", { open: "" }), "fieldset, off": () => el("fieldset", { disabled: "" }), legend: () => el("legend"), canvas: () => el("canvas"),
     "custom element": () => el("x-thing"), "shadow root": () => { const d = el("div"); return shadow(d, d) }, slot: () => slotted(el("div")), "slot in a link": () => slotted(link(el("a"))), "slot in a submit": () => slotted(sends("button", "submit")), "slot in a summary": () => { const s = el("summary"); s.append(el("slot")); return shadow(around(el("details"), s)) },
   }
   const OUTER = { link: () => link(el("a")), download: () => link(el("a", { download: "" })), "new tab": () => link(el("a", { target: "_blank" })), submit: () => sends("button", "submit") }
   const parts = Object.keys(PARTS), outers = Object.keys(OUTER)
-  document.body.append(Object.assign(el("div", { id: "pop", popover: "" })), around(el("map", { name: "map" }), el("area")))
+  document.body.append(Object.assign(el("div", { id: "pop", popover: "" })), around(el("map", { name: "map" }), link(el("area", { shape: "default" }))))
 
   // Fixed seed: the same cases in every run.
   let seed = SEED
   const random = (n) => { seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) + 0x9e3779b9) >>> 0; return ((seed ^ (seed >>> 13)) >>> 0) % n }
 
   /** `label`: 0 none, 1 around what is clicked, for a submit button elsewhere. `own`: the innermost part itself is clicked. */
-  const build = ({ outer, layers, label, own }) => {
+  const build = ({ outer, layers, label, own, real }) => {
     const top = OUTER[outer]()
     let into = top
     for (const part of layers) { const made = PARTS[part](), [whole, next] = Array.isArray(made) ? made : [made, made]; into.append(whole); into = next }
     if (label) { const l = PARTS["label of a submit"](); into.append(l); into = l }
-    if (!own) { const t = el("span"); into.append(t); into = t }
+    if (!own) {
+      // What is pressed with real input must have a size, in whatever it lies in.
+      const ns = into.namespaceURI, t = !real ? el("span") : ns === SVG && into.localName !== "foreignObject" ? dot() : ns === MATH ? el("mtext", {}, MATH) : el("span", { style: "display:inline-block;width:20px;height:20px" })
+      if (real && ns === MATH) t.append("xx")
+      into.append(t); into = t
+    }
     stage.append(top)
     into.setAttribute("data-click", "")
     return into
@@ -89,6 +104,45 @@ function combos(SEED) {
     if (!took.has(sure.getAttribute("data-t"))) total.lost++
     stage.replaceChildren(); forms.replaceChildren()
     await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
+  }
+  const compare = (names, c) => {
+    for (const x of took) if (!names.includes(x)) { total.missed++; const seen = (total.untold[c.layers.at(-1)] ??= { count: 0, such: [] }); if (++seen.count <= 12) seen.such.push(`${c.outer} > ${c.layers.join(" > ")}${c.label ? " > label" : ""}`) }
+  }
+  const boxOf = (e) => { const b = e.getBoundingClientRect(); return b.width && b.height ? b : null }
+  /**
+   * The same with the browser's own input, which only the debugger can send. It says for each case where to press,
+   * and what is told is what lies at that point. Left out is what opens a window of the browser's own over the page.
+   */
+  globalThis.pressing = {
+    start(what, count) {
+      const usable = parts.filter((p) => !["select", "input color", "input file"].includes(p)), ways = outers.flatMap((outer) => [{ outer, label: 0, real: 1 }, { outer, label: 1, real: 1 }])
+      this.cases = what === "one" ? usable.flatMap((x) => ways.map((k) => ({ ...k, layers: [x] }))) : Array.from({ length: count }, () => ({ ...ways[random(ways.length)], layers: Array.from({ length: 2 + random(2) }, () => usable[random(usable.length)]) }))
+      this.pressed = 0
+      addEventListener("mousedown", () => { this.heard = true }, true)
+      return this.cases.length
+    },
+    place(i) {
+      const c = this.cases[i], t = build(c)
+      for (const a of document.querySelectorAll("[target]")) a.removeAttribute("target")
+      let at = t
+      while (at && !boxOf(at)) at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host
+      at ??= stage
+      at.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+      const b = boxOf(at), x = b ? b.x + b.width / 2 : 1, y = b ? b.y + b.height / 2 : 1
+      document.documentElement.setAttribute("data-at", `${x} ${y}`)
+      return { x, y }
+    },
+    /** With the pointer there already, as the page may have been drawn anew since. */
+    ask() { dispatchEvent(new Event("undertab-tell-at")); took.clear(); this.heard = false },
+    taken(i) {
+      const names = document.documentElement.getAttribute("data-told-at").split(" ").filter(Boolean)
+      total.cases++; total.taken += took.size ? 1 : 0; total.told += names.length ? 1 : 0; this.pressed += this.heard ? 1 : 0
+      if (names.length && !took.size) total.idle++
+      compare(names, this.cases[i])
+      const pop = document.getElementById("pop"); if (pop.matches(":popover-open")) pop.hidePopover()
+      stage.replaceChildren(); forms.replaceChildren()
+      return { ...total, pressed: this.pressed }
+    },
   }
   const KINDS = outers.flatMap((outer) => [{ outer, label: 0, own: 0 }, { outer, label: 1, own: 0 }, { outer, label: 0, own: 1 }])
   globalThis.go = async (what, part, of) => {

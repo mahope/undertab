@@ -102,6 +102,7 @@ export function pages(url, port) {
     case "/inner": return { body: doc("inner", port, "<button id=t>Go</button>", `t.onclick=()=>report("hit",{id:${JSON.stringify(url.searchParams.get("id"))}})`) }
     case "/arrived": return { body: "<!doctype html><title>arrived</title>arrived", headers: {} }
     case "/react.js": return { type: "text/javascript", body: reactBundle() }
+    case "/drawing.svg": return { type: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg"><a id="d1" href="http://localhost:${port}/arrived?id=elsewhere"><rect width="60" height="30"/></a></svg>` }
     case "/blank": return { body: "<!doctype html><title>blank</title>" }
   }
 }

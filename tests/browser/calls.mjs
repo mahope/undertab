@@ -64,6 +64,13 @@ const out = await withLab(kind, {}, async (lab) => {
     bursts.push({ pass: r.error ? hit === soon && (r.sent || !hit) : hit, timeoutMs, answer: r.error ?? "ok", sent: r.sent, soon, hit })
   }
   cases["click out of time at any step: nothing was sent, and nothing comes"] = { pass: bursts.every((b) => b.pass) && bursts.some((b) => b.answer === "timeout"), bursts }
+
+  // An editor that keeps the page busy as it gets the focus. The text would come after that.
+  await inPage("{const e=document.body.appendChild(document.createElement('div'));e.id='rich';e.contentEditable='true';e.textContent='old';e.oninput=()=>report('hit',{id:'typed'});e.onfocus=()=>{report('hit',{id:'focused'});const end=Date.now()+2500;while(Date.now()<end);}}")
+  site.hits.clear()
+  const rich = await a.ask({ do: "fill", tab, selector: "#rich", text: "new", timeoutMs: 1000 })
+  await sleep(3200)
+  cases["fill out of time in an editor that is slow to take the focus"] = { pass: rich.error === "timeout" && [...site.hits].join() === "focused", answer: rich.error, hits: [...site.hits] }
   await a.must({ do: "close", tab })
 
   // Off until the user turns it on for the site. That a debugger came would show in the tab's own page.

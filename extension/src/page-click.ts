@@ -13,7 +13,7 @@ namespace Page {
   }
 
   /** The innermost element at a point of the window. */
-  function at(x: number, y: number): Element | null {
+  export function at(x: number, y: number): Element | null {
     let hit = Document.prototype.elementFromPoint.call(document, x, y)
     for (let inside = hit && shadow(hit); inside; inside = hit && shadow(hit)) {
       const inner = DocumentFragment.prototype.isPrototypeOf(inside) ? inside.elementFromPoint(x, y) : null
@@ -24,15 +24,18 @@ namespace Page {
   }
   const call = (el: Element) => { const { all: [name] } = names(el); return `${kind(el) ?? get.tag(el)}${name ? ` "${clean(name, 80).replaceAll('"', "'")}"` : ""}` }
 
-  /** Whether a press on what lies at some point counts as one on the element. */
-  function counts(el: Element): (on: Element) => boolean {
+  /**
+   * Whether a press on what lies at some point counts as one on the element. `real`: with the browser's own
+   * input, which can also hit a link inside a drawing from another file.
+   */
+  function counts(el: Element, real = false): (on: Element) => boolean {
     const target = pressed(el), mine = new Set([...names(el).all, ...names(target).all]), wanted = reach(el)
     // What lies inside is as good as the element if it is no button of its own, or one that is called
     // the same, and if a click on it can get to the same things.
     const alike = (a: Element[], b: Element[]) => { const x = new Set(a), y = new Set(b); return x.size === y.size && a.every((e) => y.has(e)) }
     const same = (on: Element) => {
-      const { targets, controls } = reach(on)
-      return alike(targets, wanted.targets) && alike([...controls, target], [...wanted.controls, target])
+      const { targets, controls, unseen } = reach(on)
+      return !(real && unseen) && alike(targets, wanted.targets) && alike([...controls, target], [...wanted.controls, target])
     }
     const part = (on: Element) => {
       for (let at: Element | null = on; at && at !== el && at !== target; at = over(at)) if (kind(at)) {
@@ -45,30 +48,33 @@ namespace Page {
     return (on) => ((within(on, el) || within(on, target)) ? part(on) : on instanceof HTMLLabelElement && within(el, on)) && same(on)
   }
 
+  const UNSEEN = no("not_supported", "the element shows a drawing from another file, and nobody can see from here whether a link is in it")
   const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
   export interface Point { x: number; y: number; on: Element }
   /**
    * A point where the element is on top, trying its middle first. Otherwise what covers the middle.
-   * `position` is the one point to try, from the element's corner.
+   * `position` is the one point to try, from the element's corner. `real` as for `counts`.
    */
-  export function point(el: Element, position?: { x: number; y: number }): Point | Problem {
+  export function point(el: Element, position?: { x: number; y: number }, real = false): Point | Problem {
     Element.prototype.scrollIntoView.call(el, { block: "center", inline: "center", behavior: "instant" })
-    const good = counts(el)
+    const good = counts(el, real), unseen = (on: Element | null) => real && on && reach(on).unseen && counts(el)(on)
     if (position) {
       const b = box(el), x = b.x + position.x, y = b.y + position.y, on = at(x, y)
       if (on && good(on)) return { x, y, on }
+      if (unseen(on)) return UNSEEN
       return on && !(position.x < 0 || position.y < 0 || position.x > b.width || position.y > b.height) ? hidden(call(on)) : no("not_supported", "the position is not on the element, or outside the window")
     }
-    let covered = ""
+    let covered = "", dark = false
     // A link over two lines is two boxes, and the middle of both together can be outside it.
     for (const b of [...Element.prototype.getClientRects.call(el)].filter((r) => r.width && r.height).slice(0, 3)) {
       for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]] as const) {
         const x = b.x + b.width * fx, y = b.y + b.height * fy, on = at(x, y)
         if (on && good(on)) return { x, y, on }
+        if (unseen(on)) dark = true
         covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
       }
     }
-    return hidden(covered || "nothing: it has no size")
+    return dark ? UNSEEN : hidden(covered || "nothing: it has no size")
   }
 
   /**
@@ -77,7 +83,7 @@ namespace Page {
    * that lands in another frame, so they also tell whether the click came.
    */
   let guard: { good: (on: Element) => boolean; until: number; missed: boolean; came: boolean } | null = null
-  export const arm = (el: Element): void => { guard = { good: counts(el), until: performance.now() + 3000, missed: false, came: false } }
+  export const arm = (el: Element): void => { guard = { good: counts(el, true), until: performance.now() + 3000, missed: false, came: false } }
   /** Ends the guard. `missed`: it stopped the press. `came`: the click reached the element. Neither is said by a new document. */
   export const disarm = (): { missed?: boolean; came?: boolean } => { const { missed, came } = guard ?? {}; guard = null; return missed === undefined ? {} : { missed, came: came! } }
   export const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]

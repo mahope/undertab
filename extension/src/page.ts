@@ -65,7 +65,7 @@ namespace Page {
       case "check": choose(ask, el); return (await check(el, ask.value !== "false", go)) ?? {}
       case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
       case "click": { const click = await Page.click(el, go, ask.token, ask.position); return "problem" in click ? click : { click } }
-      case "point": { const p = point(el, ask.position); return "problem" in p ? p : { point: { x: p.x, y: p.y } } }
+      case "point": { const p = point(el, ask.position, true); return "problem" in p ? p : { point: { x: p.x, y: p.y } } }
       case "focus": focus(el); return activeElement() === el ? {} : no("not_supported", "the element does not take focus")
     }
   }
