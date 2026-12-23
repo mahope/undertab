@@ -105,12 +105,19 @@ namespace Page {
       : attr(el, "aria-checked") !== null ? attr(el, "aria-checked") === "true" : attr(el, "aria-pressed") !== null ? attr(el, "aria-pressed") === "true" : null
 
   /** `later`: the page has not drawn the answer yet. Ask again with `checked`. */
-  export async function check(el: Element, on: boolean, go: Go): Promise<Problem | null | { later: true }> {
-    const it = isOn(el) === null ? pressed(el) : el
-    if (isOn(it) === on) return null
-    const why = await cleared(() => (isOn(it) === null ? no("not_supported", "the element cannot be checked") : locked(it)
+  const box_ = (el: Element) => (isOn(el) === null ? pressed(el) : el)
+  /** Why the choice cannot be made here, or null. */
+  export const uncheckable = (el: Element, on: boolean): Problem | null => {
+    const it = box_(el)
+    return (isOn(it) === null ? no("not_supported", "the element cannot be checked") : locked(it)
       ?? (reach(it).targets.length ? no("not_supported", "the element lies in a link or a button that acts; use click, which says what that is") : null)
-      ?? (!on && (it instanceof HTMLInputElement ? it.type === "radio" : attr(it, "role") === "radio") ? no("not_supported", "a radio button is turned off by choosing another") : null)), go)
+      ?? (!on && (it instanceof HTMLInputElement ? it.type === "radio" : attr(it, "role") === "radio") ? no("not_supported", "a radio button is turned off by choosing another") : null))
+  }
+  /** `token`: only if it is still what was looked at when the choice was allowed. */
+  export async function check(el: Element, on: boolean, go: Go, token?: string): Promise<Problem | null | { later: true }> {
+    const it = box_(el)
+    if (isOn(it) === on) return null
+    const why = await cleared(() => (token && facts(el).token !== token ? CHANGED : uncheckable(el, on)), go)
     if (why || isOn(it) === on) return why
     focus(it)
     touch(it)
@@ -118,7 +125,7 @@ namespace Page {
     await settle()
     return isOn(it) === on ? null : it instanceof HTMLInputElement ? no("not_kept", "the page did not keep the choice") : { later: true }
   }
-  export const checked = (el: Element, on: boolean): boolean => isOn(isOn(el) === null ? pressed(el) : el) === on
+  export const checked = (el: Element, on: boolean): boolean => isOn(box_(el)) === on
   /** The element a choice was made on, for the looks after it: with the choice its name may change. */
   let chosen: { by: string; el: WeakRef<Element> } | null = null
   const by = (ask: { ref?: string; selector?: string }) => JSON.stringify([ask.ref, ask.selector])

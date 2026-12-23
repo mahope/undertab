@@ -6,8 +6,12 @@ import { Session, type SignedCall } from "./keys.js"
 
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
-  constructor(readonly code: string, message: string) { super(message) }
+  /** `needs`: what on the page only the user can do. */
+  constructor(readonly code: string, message: string, readonly needs?: Needs) { super(message) }
 }
+
+/** What an agent cannot do for itself: it uses `handoff`. */
+export type Needs = "login" | "code" | "robot" | "click"
 
 /** What the client asks for. Every field has been checked against `FIELDS`. */
 export interface Fields { [name: string]: unknown }
@@ -17,11 +21,27 @@ export interface Work {
   agent: string
   action: string
   fields: Fields
+  id: string
+  /** What the user's history says of the call. The one who carries it out fills it in. */
+  note: Note
+  /** What the page seems to need the user for, in case the time runs out. */
+  needs?: Needs | undefined
   /** Ends when the call is cancelled or out of time, or its client has left. */
   signal: AbortSignal
   /** Say so right before doing anything that can be noticed. Throws if the call has ended. */
   begin(): void
+  /**
+   * Waits for the user, and tells the client why. The call's own time stands still meanwhile. Without
+   * `expiresInMs` there is no end to it.
+   */
+  wait<T>(reason: string, answer: Promise<T>, expiresInMs?: number): Promise<T>
+  /** Lets the next call that changes the tab begin, though this one is not over. */
+  release(): void
 }
+/** Never what was typed, and never an address beyond its site. */
+export interface Note { site?: string; label?: string; decision?: "allowed" | "final" | "asked"; reason?: string; ask?: number }
+/** How a call ended. */
+export interface Outcome { ok: boolean; code?: string; sent: boolean; ms: number }
 
 type Check = (value: unknown, all: Fields) => boolean
 const is = (type: string): Check => (v) => typeof v === type
@@ -48,7 +68,7 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole) },
   wait: {
     ...tab,
-    for: (v) => v === "load" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
+    for: (v) => v === "load" || v === "user" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
       && text(10_000)(v.selector ?? v.text, v) && optional(text(200))(v.frame, v)),
   },
   screenshot: { ...tab, format: (v) => v === "png" || v === "jpeg" },
@@ -63,10 +83,17 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   cancel: { call: text(64) },
 }
 
+const ONLY_USER: Record<Needs, string> = {
+  login: "The page asks for a login. Only the user can do that: use handoff",
+  code: "The page asks for a code. Only the user has it: use handoff",
+  robot: "The page checks for robots. Only the user can pass it: use handoff",
+  click: "Only the user can click here: use handoff",
+}
+
 /** Actions that leave a tab as it was. All others on one tab run one at a time. */
 const LEAVES_ALONE = new Set(["read", "wait", "screenshot"])
 
-interface Running { agent: string; id: string; end(code: "cancelled" | "timeout", message: string): void }
+interface Running { agent: string; id: string; tab: unknown; end(code: string, message: string): void }
 interface Client { session: Session; ids: Set<string>; running: Set<Running> }
 
 export class Calls {
@@ -79,7 +106,14 @@ export class Calls {
     private readonly send: (client: number, response: object) => void,
     private readonly keyOf: (agent: string) => Promise<CryptoKey | undefined>,
     private readonly run: (work: Work) => Promise<unknown>,
+    /** Told once of every call that was let in and could be read. */
+    private readonly over: (work: Work, outcome: Outcome) => void = () => {},
   ) {}
+
+  /** Ends the calls that `which` picks, at once. */
+  endWhere(which: (call: { agent: string; id: string; tab: unknown }) => boolean, code: string, message: string): void {
+    for (const c of this.clients.values()) for (const r of [...c.running]) if (which(r)) r.end(code, message)
+  }
 
   /** A message from the host: a client's request, or that a client has left. */
   async receive(message: { client?: unknown; request?: unknown; gone?: unknown }): Promise<void> {
@@ -141,8 +175,9 @@ export class Calls {
   }
 
   private async carryOut(client: number, c: Client, call: { agent: string; action: string; fields: Fields; id: string; timeoutMs: number }): Promise<void> {
-    const { agent, action, fields, id, timeoutMs } = call, stop = new AbortController()
-    let sent = false, over = false
+    const { agent, action, fields, id, timeoutMs } = call, stop = new AbortController(), came = Date.now()
+    let sent = false, over = false, left = timeoutMs, since = 0, limit: ReturnType<typeof setTimeout> | undefined
+    const tick = () => { since = Date.now(); limit = setTimeout(() => running.end("timeout", `not finished in ${timeoutMs} ms`), left) }
     const answer = (what: object) => {
       if (over) return
       over = true
@@ -150,11 +185,29 @@ export class Calls {
       c.running.delete(running)
       if (this.clients.get(client) === c) this.send(client, { v: 1, type: "result", id, ...what })
     }
-    const fail = (code: string, message: string) => answer({ ok: false, error: { code, message, sent } })
-    const running: Running = { agent, id, end: (code, message) => { fail(code, message); stop.abort(new Failure(code, message)) } }
-    const limit = setTimeout(() => running.end("timeout", `not finished in ${timeoutMs} ms`), timeoutMs)
+    const fail = (code: string, message: string, needs?: Needs) => {
+      if (over) return
+      answer({ ok: false, error: { code, message: needs ? `${message}. ${ONLY_USER[needs]}` : message, sent, ...(needs && { needs }) } })
+      this.over(work, { ok: false, code, sent, ms: Date.now() - came })
+    }
+    const running: Running = { agent, id, tab: fields.tab, end: (code, message) => { fail(code, message, code === "timeout" ? work.needs : undefined); stop.abort(new Failure(code, message)) } }
+    const { promise: released, resolve: release } = Promise.withResolvers<void>()
+    const work: Work = {
+      agent, action, fields, id, note: {}, signal: stop.signal, release,
+      begin: () => { stop.signal.throwIfAborted(); sent = true },
+      wait: async (reason, answer, expiresInMs) => {
+        answer.catch(() => {}) // It may come when nobody listens any more.
+        stop.signal.throwIfAborted()
+        clearTimeout(limit)
+        left -= Date.now() - since
+        this.send(client, { v: 1, type: "waiting", id, reason, ...(expiresInMs !== undefined && { expiresInMs }) })
+        const { promise: ended, reject } = Promise.withResolvers<never>(), end = () => reject(stop.signal.reason)
+        stop.signal.addEventListener("abort", end)
+        try { return await Promise.race([answer, ended]) } finally { stop.signal.removeEventListener("abort", end); if (!over) tick() }
+      },
+    }
+    tick()
     c.running.add(running)
-    const work: Work = { agent, action, fields, signal: stop.signal, begin: () => { stop.signal.throwIfAborted(); sent = true } }
     const changes = fields.tab !== undefined && !LEAVES_ALONE.has(action)
     const before = changes ? this.tails.get(fields.tab) : undefined
     const doing = (async () => {
@@ -166,18 +219,22 @@ export class Calls {
       // Not longer than the call itself, or a page that hangs would lock the agent out of closing it.
       const ended = new Promise((r) => stop.signal.addEventListener("abort", r))
       // The one before comes first: a call that is given up while it waits must not let the next one past.
-      const tail = Promise.resolve(before).then(() => Promise.race([doing.catch(() => {}), ended])).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })
+      const tail = Promise.resolve(before).then(() => Promise.race([doing.catch(() => {}), ended, released])).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })
       this.tails.set(fields.tab, tail)
     }
     try {
       const value = await doing
-      try { answer({ ok: true, value }) } catch {
+      try {
+        const first = !over
+        answer({ ok: true, value })
+        if (first) this.over(work, { ok: true, sent, ms: Date.now() - came })
+      } catch {
         // The browser throws on an answer over its size limit. Without this the client would wait on.
         over = false
         fail("failed", "the answer could not be sent; it may be too large")
       }
     } catch (e) {
-      fail(e instanceof Failure ? e.code : "failed", e instanceof Error ? e.message : String(e))
+      fail(e instanceof Failure ? e.code : "failed", e instanceof Error ? e.message : String(e), e instanceof Failure ? e.needs : undefined)
     }
   }
 }

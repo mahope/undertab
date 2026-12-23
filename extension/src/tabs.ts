@@ -1,6 +1,6 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
-import { Failure } from "./calls.js"
-import { askPage, confirmCheck, follow, framesOf, mustAsk, pause, type Frame, type Target } from "./page-access.js"
+import { Failure, type Needs } from "./calls.js"
+import { askPage, confirmCheck, follow, framesOf, mustAsk, onlyUser, pause, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
@@ -27,7 +27,7 @@ export function named(frames: Judged[], frame: string): Judged {
   return hit
 }
 
-const which = ({ ref, selector = "", position }: Where) => ({ ...(ref ? { ref } : { selector }), ...(position && { position }) })
+export const which = ({ ref, selector = "", position }: Where) => ({ ...(ref ? { ref } : { selector }), ...(position && { position }) })
 
 /** The one frame to act in: the page itself if it has the element, otherwise the only frame that does. */
 export async function locate(target: Target, where: Where): Promise<Judged> {
@@ -52,8 +52,10 @@ export async function locate(target: Target, where: Where): Promise<Judged> {
 }
 
 /** Acts on the element, in one frame. */
-export async function inPage(target: Target, ask: Omit<Page.Ask, "ref" | "selector" | "position">, where: Where): Promise<Page.Answer> {
-  const frame = await locate(target, where), full: Page.Ask = { ...ask, ...which(where) }
+export const inPage = async (target: Target, ask: Omit<Page.Ask, "ref" | "selector" | "position">, where: Where): Promise<Page.Answer> => inFrame(target, await locate(target, where), ask, where)
+
+export async function inFrame(target: Target, frame: Frame, ask: Omit<Page.Ask, "ref" | "selector" | "position">, where: Where): Promise<Page.Answer> {
+  const full: Page.Ask = { ...ask, ...which(where) }
   const answer = await mustAsk(target, frame, full)
   if (answer.later) {
     const { code = "failed", problem } = await confirmCheck(target, frame, full)
@@ -62,8 +64,8 @@ export async function inPage(target: Target, ask: Omit<Page.Ask, "ref" | "select
   return answer.click ? { click: await follow(target, frame, answer.click) } : answer
 }
 
-/** Waits until something is on the page, or in the frame that is named. The call's own time limit ends it. */
-export async function appears(target: Target, what: { selector?: string; text?: string; frame?: string }): Promise<void> {
+/** Waits until something is on the page, or in the frame that is named. The call's own time limit ends it. `needs` hears what stands in the way. */
+export async function appears(target: Target, what: { selector?: string; text?: string; frame?: string }, needs: (what: Needs | undefined) => void): Promise<void> {
   const ask: Page.Ask = what.selector === undefined ? { do: "text", value: what.text! } : { do: "find", selector: what.selector }
   for (;;) {
     target.signal.throwIfAborted()
@@ -76,15 +78,17 @@ export async function appears(target: Target, what: { selector?: string; text?: 
     if (found.some((a) => a.there)) return
     if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
     if (!frames.length) await chrome.tabs.get(target.tab).catch(() => { throw new Failure("page_gone", "the tab was closed") })
+    needs(await onlyUser(target, frames))
     // A large page takes a while to look through, and must have time for itself too.
     await pause(Math.max(200, 3 * (performance.now() - from)))
   }
 }
 
 /** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */
-async function refuseMixed(target: Target): Promise<void> {
-  const why = refusal(await survey(target))
+export async function refuseMixed(target: Target): Promise<Judged[]> {
+  const frames = await survey(target), why = refusal(frames)
   if (why) throw why
+  return frames
 }
 
 /**
@@ -127,8 +131,14 @@ export async function loaded(tab: number, signal: AbortSignal): Promise<boolean>
   }
 }
 
+/** Tabs with a debugger from here. */
+const debugged = new Set<number>()
+/** Takes the debugger away from every tab, whatever it is in the middle of. */
+export const detachAll = (): Promise<unknown> => Promise.all([...debugged].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})))
+
 const attached = async <T>(tab: number, work: (send: (method: string, params: object) => Promise<unknown>) => Promise<T>): Promise<T> => {
   const target = { tabId: tab }
+  debugged.add(tab)
   await chrome.debugger.attach(target, "1.3")
   try {
     return await work((method, params) => Promise.race([
@@ -137,6 +147,7 @@ const attached = async <T>(tab: number, work: (send: (method: string, params: ob
     ]))
   } finally {
     await chrome.debugger.detach(target).catch(() => {})
+    debugged.delete(tab)
   }
 }
 
@@ -157,9 +168,9 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
  * The debugger takes the keyboard from the user's page, in Vivaldi with every click and in Chrome with some.
  * So it stays away until the user has turned it on for the site they see in the tab.
  */
-async function mayPress({ tab }: Target): Promise<void> {
+export async function mayPress({ tab }: Target): Promise<void> {
   if (!realClicksOn(await readSettings(), (await chrome.tabs.get(tab)).url ?? ""))
-    throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click")
+    throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click", "click")
 }
 
 /** A click from the browser's own input path, for pages that check for one. `token` as for a click in the page. */

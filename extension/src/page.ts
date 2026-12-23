@@ -1,11 +1,13 @@
 /** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
 namespace Page {
   export interface Ask {
-    do: "find" | "text" | "read" | "inspect" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus"
+    do: "find" | "text" | "read" | "inspect" | "look" | "user" | "mark" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "submit" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus"
     /** From an outline, or a CSS selector that takes the first match. */
     ref?: string
     selector?: string
     value?: string
+    /** For "look": what is to be done. "real" is a click with the browser's own input. */
+    what?: "click" | "real" | "check" | "submit"
     from?: string
     limit?: number
     token?: string
@@ -26,6 +28,10 @@ namespace Page {
     there?: boolean
     part?: Part
     facts?: Facts
+    /** For "look": the choice is already made, so there is nothing to do. */
+    already?: boolean
+    /** For "user": what only the user can do here. */
+    needs?: "login" | "code" | "robot"
     click?: Click
     changed?: string[]
     /** For "disarm": the press would have hit something else, and was stopped. */
@@ -41,6 +47,8 @@ namespace Page {
     if (ask.do === "read") { const part = read(ask); return "problem" in part ? part : { part } }
     if (ask.do === "seen") return { changed: seen() }
     if (ask.do === "disarm") return disarm()
+    if (ask.do === "user") { const needs = onlyUser(); return needs ? { needs } : {} }
+    if (ask.do === "mark") { markSecrets(); return {} }
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
     if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
@@ -57,14 +65,16 @@ namespace Page {
     switch (ask.do) {
       case "find": return { there: true }
       case "inspect": return { facts: facts(el) }
+      case "look": return look(el, ask)
       // Before a click that comes from outside the page.
       case "watch": { const hit = facts(el), why = unfit(el, hit, ask.token); if (why) return why; observe(el); return { facts: hit } }
       case "arm": arm(el); return {}
       case "fill": return (await fill(el, ask.value ?? "", go)) ?? {}
       case "select": return (await select(el, ask.value ?? "", go)) ?? {}
-      case "check": choose(ask, el); return (await check(el, ask.value !== "false", go)) ?? {}
+      case "check": choose(ask, el); return (await check(el, ask.value !== "false", go, ask.token)) ?? {}
       case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
       case "click": { const click = await Page.click(el, go, ask.token, ask.position); return "problem" in click ? click : { click } }
+      case "submit": { const click = await submit(el, go, ask.token); return "problem" in click ? click : { click } }
       case "point": { const p = point(el, ask.position, true); return "problem" in p ? p : { point: { x: p.x, y: p.y } } }
       case "focus": focus(el); return activeElement() === el ? {} : no("not_supported", "the element does not take focus")
     }
@@ -75,6 +85,6 @@ namespace Page {
   if (!ready.listening) {
     ready.listening = true
     for (const type of PRESS) addEventListener(type, (e) => onPress(e as MouseEvent), true)
-    for (const type of ["input", "change"]) addEventListener(type, (e) => { const on = e.composedPath()[0]; if (on instanceof Element) touch(on) }, true)
+    for (const type of ["input", "change"]) addEventListener(type, (e) => { const on = e.composedPath()[0]; if (on instanceof Element) { touch(on); secret(on) } }, true)
   }
 }

@@ -115,12 +115,14 @@ namespace Page {
   /** What must survive if two calls load these files at the same time. */
   interface State {
     /** Names this document. A reference from an earlier page has another one. */
-    readonly nonce: string
+    nonce: string
+    /** How many times the user has had the tab and given it back. */
+    times: number
     /** Goes into every digest and nowhere else, so that nobody can find a short code by trying them all. */
     readonly salt: string
     readonly ids: WeakMap<Element, string>
     readonly refs: Map<string, { el: WeakRef<Element>; print: string }>
-    readonly known: WeakMap<Element, string>
+    known: WeakMap<Element, string>
     /** Fields that changed since we came, and fields that have held a password. */
     readonly touched: WeakSet<Element>
     readonly secret: WeakSet<Element>
@@ -129,7 +131,16 @@ namespace Page {
   }
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join("")
   export const state: State = (Page as { state?: State }).state
-    ?? { nonce: random(), salt: crypto.getRandomValues(new Uint32Array(8)).join(), ids: new WeakMap(), refs: new Map(), known: new WeakMap(), touched: new WeakSet(), secret: new WeakSet(), count: 0, looseTouched: false }
+    ?? { nonce: random(), times: 0, salt: crypto.getRandomValues(new Uint32Array(8)).join(), ids: new WeakMap(), refs: new Map(), known: new WeakMap(), touched: new WeakSet(), secret: new WeakSet(), count: 0, looseTouched: false }
+
+  /** Kills every reference and handle from before the user had the tab. What has been secret stays so. */
+  export function renew(times: number): void {
+    if (state.times === times) return
+    state.times = times
+    state.nonce = random()
+    state.refs.clear()
+    state.known = new WeakMap()
+  }
 
   // ---- What an element is
 
@@ -279,6 +290,20 @@ namespace Page {
     return yes
   }
 
+  /** Notes which fields hold secrets now, before the user can make the page show one of them as plain text. */
+  export const markSecrets = (): void => { for (const el of all(document, "input,textarea")) secret(el) }
+
+  const CODE_NAME = /one.?time|\botp\b|engangs|verification.?code|bekræftelses.?kode|\b(2fa|mfa|totp)\b/i
+  const ROBOT = /^https:\/\/([^/]+\.)?(recaptcha\.net|google\.com\/recaptcha|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//
+  /** What on this page only the user can do. A guess, for the advice in an error; nothing is allowed or refused by it. */
+  export function onlyUser(): "login" | "code" | "robot" | undefined {
+    const shown = (el: Element, least = 1) => { const b = box(el); return b.width >= least && b.height >= least && getComputedStyle(el).visibility === "visible" }
+    if ([...all(document, "iframe[src]")].some((f) => ROBOT.test((f as HTMLIFrameElement).src) && shown(f, 40)) || [...all(document, ".g-recaptcha,.h-captcha,.cf-turnstile")].some((f) => shown(f, 40))) return "robot"
+    const fields = [...all(document, "input")].filter((f): f is HTMLInputElement => f instanceof HTMLInputElement && shown(f) && !matches(f, ":disabled"))
+    if (fields.some((f) => attr(f, "autocomplete") === "one-time-code" || digitBox(f) || CODE_NAME.test([attr(f, "name"), attr(f, "id"), spoken(f), labelled(f)].join(" ").replace(/[_-]+/g, " ")))) return "code"
+    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password") ? "login" : undefined
+  }
+
   // ---- References
 
   const ROWS = "tr,li,article,[role=row],[role=listitem],[role=option],[role=article],[role=treeitem]"
@@ -410,8 +435,8 @@ namespace Page {
     }
     return el
   }
-  const formOf = (el: Element | null): HTMLFormElement | null => { const form = (el as HTMLButtonElement | null)?.form; return form instanceof HTMLFormElement ? form : null }
-  const buttonType = (el: Element): string | null => (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)) ? el.type : null)
+  export const formOf = (el: Element | null): HTMLFormElement | null => { const form = (el as HTMLButtonElement | null)?.form; return form instanceof HTMLFormElement ? form : null }
+  export const buttonType = (el: Element): string | null => (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)) ? el.type : null)
   export interface Reach {
     /** It shows a drawing whose original was not found for certain, such as one from another file. */
     unseen: boolean
@@ -477,8 +502,10 @@ namespace Page {
     const type = buttonType(target), called = names(target).all[0], address = type === "reset" ? "" : ` to ${clean(addressOf(target), 200)}`
     return `${type === null ? (attr(target, "download") !== null ? "download link" : "link") : type === "reset" ? "reset button" : "submit button"}${called ? ` "${clean(called, 80).replaceAll('"', "'")}"` : ""}${address}`
   }
-  export function facts(el: Element): Facts {
-    const on = pressed(el), { all: labels, images } = names(on), { targets, controls, buttons } = reach(el), does = targets[0]
+  /** `sent`: the form that is sent as it is, because it has no button for that. */
+  export function facts(el: Element, sent?: HTMLFormElement): Facts {
+    const on = sent ?? pressed(el), { all: labels, images } = sent ? { all: [spoken(sent)].filter(Boolean), images: [] } : names(on)
+    const { targets, controls, buttons } = sent ? { targets: [], controls: [], buttons: [] } : reach(el), does = targets[0]
     const own = on === el ? "" : textOf(el, images)
     if (own && !labels.some((l) => l.includes(own))) labels.push(own)
     // What lies around it says what the click does as much as its own text.
@@ -486,12 +513,12 @@ namespace Page {
       const more = names(x)
       labels.push(...more.all.filter((l) => !labels.includes(l))); images.push(...more.images)
     }
-    const link = !!does && hrefOf(does) !== null, button = does && !link ? does : undefined, submits = !!button && buttonType(button) !== "reset"
+    const link = !!does && hrefOf(does) !== null, button = does && !link ? does : undefined, submits = !!sent || (!!button && buttonType(button) !== "reset")
     const source = button ?? on, type = source instanceof HTMLButtonElement || source instanceof HTMLInputElement ? source.type : (kind(on) ?? get.tag(on))
-    const form = button ? formOf(button) : formOf(on) ?? formOf(buttons[0] ?? null)
-    const sentTo = submits ? addressOf(button) : form ? resolve(attr(form, "action") ?? "") : ""
+    const form = sent ?? (button ? formOf(button) : formOf(on) ?? formOf(buttons[0] ?? null))
+    const sentTo = submits && button ? addressOf(button) : form ? resolve(attr(form, "action") ?? "") : ""
     const target = submits ? sentTo : link ? addressOf(does) : undefined
-    const goes = (submits ? (attr(button, "formtarget") ?? attr(form!, "target")) : link ? attr(does, "target") : "") ?? (all(document, "base[target]")[0] ? attr(all(document, "base[target]")[0]!, "target")! : "")
+    const goes = (submits ? ((button && attr(button, "formtarget")) ?? attr(form!, "target")) : link ? attr(does, "target") : "") ?? (all(document, "base[target]")[0] ? attr(all(document, "base[target]")[0]!, "target")! : "")
     const fields = form ? [...get.fields(form)] : []
     // Rich text belongs to no form, and without a form every loose field may be what is sent.
     const loose = form ? [] : [...all(document, "input,textarea,select")].filter((f) => !((f as HTMLInputElement).form instanceof HTMLFormElement))
@@ -502,13 +529,13 @@ namespace Page {
       kind: kind(on) ?? get.tag(on), labels, unnamedImage: images.includes("") || (!labels.length && getComputedStyle(on).backgroundImage !== "none"), type,
       ...(target !== undefined && { target }), newTab: !["", "_self", "_parent", "_top"].includes(goes.toLowerCase()), download: targets.some((t) => hrefOf(t) !== null && attr(t, "download") !== null), reaches: targets.map(describe),
       ...(form && { form: {
-        submits, method: ((submits && attr(button, "formmethod")) || attr(form, "method") || "get").toLowerCase(),
+        submits, method: ((submits && button && attr(button, "formmethod")) || attr(form, "method") || "get").toLowerCase(),
         changed: fields.some((f) => state.touched.has(f) || fieldState(f) !== servedState(f)), filled: texts.some((f) => f.value !== ""),
         search: attr(form, "role") === "search" || texts.some((f) => f.type === "search"), secret: texts.some((f) => secret(f)),
       } }),
       looseChanges: state.looseTouched, row: clean(rowOf(on).text), disabled,
     }
-    const text = clean(textOf(on)) || own, page = form || held.length ? sha256(state.salt + JSON.stringify(held)) : ""
+    const text = sent ? "" : clean(textOf(on)) || own, page = form || held.length ? sha256(state.salt + JSON.stringify(held)) : ""
     const deed: Facts["deed"] = { page, target: {
       kind: submits ? "Submit" : link ? "Link" : KINDS[facts.kind] ?? (takesText(on) ? "Field" : "Other"), element: idOf(on),
       text, name: labels.filter((l) => l !== text).join(" / "), href: link ? target ?? "" : "", download: facts.download, context: contextOf(on),

@@ -103,6 +103,9 @@ export class Policy {
 
   get state(): Readonly<State> { return this.current }
 
+  /** The number of the next question. Only for a core that has just been loaded. */
+  askFrom(number: number): void { this.current = { ...this.current, next_ask: number } }
+
   /** Judges a call. `ask` is the question the user has answered, when the call is tried again. */
   call(deed: Deed, now: number, ask: number | null = null): Decision {
     const answer = this.run<{ state: State; decision: Decision }>("policy_call", { deed, now, ask })

@@ -2,11 +2,12 @@
 // browser tests, two fictional blocked sites, and actions that only a test needs. They come in the same
 // way as every other call, signed and judged.
 import { Failure, FIELDS } from "./calls.js"
-import { importSecret } from "./keys.js"
+import { importSecret, keyOf } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
 import { saveSettings } from "./settings.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
-import { addAgent, allow, clickOn, handlers, policy, refusal } from "./worker.js"
+import { refusal } from "./acts.js"
+import { addAgent, allow, clickOn, handlers, policy } from "./worker.js"
 
 const AGENTS = 24
 const loading = performance.now()
@@ -15,11 +16,14 @@ void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
   // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
-  await saveSettings({ realClicks: ["localhost"] })
+  await saveSettings({ realClicks: ["localhost"], newAgents: null })
   for (let i = 0; i < AGENTS; i++) {
     const id = `agent-${i}`, bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`undertab browser test ${id}`)))
     const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-    await addAgent({ rights: { id, level: "ReadWrite", scope: "Everywhere", script: [], until: "Forever" }, key: await importSecret(secret) })
+    // After a restart they are as the test has left them.
+    if (await keyOf(id)) continue
+    // On its own, so that only the tests about asking have to answer. They move the agent first.
+    await addAgent({ rights: { id, level: "ReadWrite", finals: "OnItsOwn", scope: "Everywhere", script: [], until: "Forever" }, key: await importSecret(secret) })
   }
 })
 
@@ -124,7 +128,7 @@ Object.assign(handlers, {
   },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
-  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites }); return {} },
+  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites, newAgents: null }); return {} },
   /** A click on what was looked at before, and on nothing else. */
   allowed_click: (work) => clickOn(work, { token: work.fields.token }),
   debugger_click: (work) => clickOn(work, { real: true, token: work.fields.token }),
