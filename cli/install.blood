@@ -172,7 +172,8 @@ pub fn install(names: Vec<str>, dry_run: bool) -> Vec<str> needs { std.sys.Env, 
                 if !dry_run { try { std.sys.write_text(at, manifest(program))? } catch { e => fail stuck(e) } }
                 done.push("manifest  $at")
             }
-            .Branch(_) => {}
+            // Made by `reg add` below, on the way to our own key.
+            .Branch(at) => done.push("registry  $at")
             .Key(at) => {
                 if !dry_run && registry(["add", at.clone(), "/ve", "/t", "REG_SZ", "/d", manifest_path.clone(), "/f"]) is .None { fail Stuck { why: "the registry key $at could not be written" } }
                 done.push("registry  $at")
@@ -210,7 +211,8 @@ pub fn uninstall(dry_run: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std
             }
             .Branch(at) => {
                 // Others may have put something there since. An empty key prints nothing.
-                if !dry_run && registry(["query", at.clone()]) is .Some(text) && text.trim().is_empty() { let _ = registry(["delete", at.clone(), "/f"]) }
+                let .Some(text) = registry(["query", at.clone()]) else { continue }
+                if dry_run || (text.trim().is_empty() && registry(["delete", at.clone(), "/f"]) is .Some(_)) { done.push("registry  $at") }
             }
         }
     }
