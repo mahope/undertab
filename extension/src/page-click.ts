@@ -126,6 +126,40 @@ namespace Page {
     return on === el ? { point: { x, y } } : hidden(on ? call(on) : "nothing: it is outside the window")
   }
 
+  export interface Box { x: number; y: number; width: number; height: number }
+  const boxOf = ({ x, y, width, height }: DOMRect): Box => ({ x, y, width, height })
+  /** Where in the window the fields are whose content is never shown, for a picture of the page. */
+  export function masks(): Answer {
+    const boxes: Box[] = []
+    for (const el of every("input,textarea,select,[contenteditable]:not([contenteditable=false])")) {
+      // What the browser has filled in itself is on the screen before it is in `value`.
+      const field = el as HTMLInputElement, holds = field.value || field.type === "password" || matches(el, ":autofill") || get.text(el)
+      if (!holds || !secret(el)) continue
+      boxes.push(boxOf(box(el)))
+      // Rich text can stick out of its box.
+      if (!takesText(el)) { const inside = document.createRange(); inside.selectNodeContents(el); boxes.push(boxOf(inside.getBoundingClientRect())) }
+    }
+    return { boxes: boxes.filter((b) => b.width > 0 && b.height > 0), width: innerWidth }
+  }
+  /** Turned, mirrored or in perspective, so that a place in it cannot be found by scaling. */
+  function askew(el: Element): boolean {
+    for (let at: Element | null = el; at; at = over(at)) {
+      const { transform, rotate, scale, offsetPath, zoom } = getComputedStyle(at)
+      if ((transform !== "none" && !/^matrix\([\d.]+, 0, 0, [\d.]+,/.test(transform)) || rotate !== "none" || scale.includes("-") || (offsetPath && offsetPath !== "none") || (zoom && zoom !== "1")) return true
+    }
+    return false
+  }
+  /** Turns places in a frame into places in this window. All of the frame when they cannot be found. */
+  export function around(index: number, boxes: Box[]): Answer {
+    const el = [...all(document, "iframe,frame")].find((f) => frameNumber(f) === index) as HTMLElement | undefined
+    if (!el) return no("not_found", "the page changed on the way to the element")
+    const b = box(el)
+    if (askew(el)) return { boxes: [boxOf(b)] }
+    const style = getComputedStyle(el), sx = b.width / el.offsetWidth, sy = b.height / el.offsetHeight
+    const left = b.x + (el.clientLeft + parseFloat(style.paddingLeft)) * sx, top = b.y + (el.clientTop + parseFloat(style.paddingTop)) * sy
+    return { boxes: boxes.map((i) => ({ x: left + i.x * sx, y: top + i.y * sy, width: i.width * sx, height: i.height * sy })) }
+  }
+
   /** The click whose effects are being looked for. One is enough: the next click starts over. */
   let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void } | null = null
   export function observe(el: Element): void {
@@ -239,6 +273,8 @@ namespace Page {
    * anyway is said at once, so that nobody is asked about it.
    */
   export function look(el: Element, ask: Ask): Answer {
+    if (ask.what === "upload") return lookUpload(el, ask.count!, ask.value!)
+    if (ask.what === "download") return lookDownload(el)
     if (ask.what === "submit") {
       const s = sending(el)
       if ("problem" in s) return s

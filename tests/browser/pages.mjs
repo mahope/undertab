@@ -1,7 +1,7 @@
 // The test site. Pages report their own state to the server.
 import fs from "node:fs"
 import path from "node:path"
-import { app, library } from "./apps.mjs"
+import { app, library, uploadApp } from "./apps.mjs"
 import { scene } from "./scenes.mjs"
 
 const lib = (file) => fs.readFileSync(path.join(import.meta.dirname, "../node_modules", file), "utf8")
@@ -96,6 +96,7 @@ export function pages(url, port) {
     case "/part": return { body: part(url, port) }
     case "/user": return { body: user(port) }
     case "/app": return { body: app(url, port) }
+    case "/upload-app": return { body: uploadApp(url, port) }
     case "/fields": return { body: fields(port) }
     case "/form": return { body: form(url.searchParams.get("name"), port) }
     case "/click": return { body: clickCase(url, port) }

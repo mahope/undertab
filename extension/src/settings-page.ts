@@ -75,7 +75,7 @@ function agentForm(a: Agent): HTMLElement {
     told.textContent = w.saved
   }
   form.addEventListener("submit", (e) => e.preventDefault())
-  form.append(finals, field(w.level, level), field(w.scope, scope), only, field(w.until, until), at, field(w.script, script, `${w.scriptHint} ${w.scriptBuild}`),
+  form.append(finals, field(w.level, level), field(w.scope, scope), only, field(w.until, until), at, field(w.script, script, w.scriptHint),
     h("div", { className: "buttons" }, button(w.save, save, "main"), told),
     h("div", { className: "buttons apart" },
       h("button", { type: "button", on: { click: (e) => sure(w.newKeyAsk, w.newKeyYes, async () => showSecret(a.id, await ask("newKey", { id: a.id })), e.currentTarget as HTMLElement) } }, w.newKey),
@@ -136,6 +136,9 @@ async function showClicks(): Promise<void> {
   const sites = await ask("realClicks")
   by("clicks-list").replaceChildren(...sites.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
   by("clicks-none").hidden = sites.length > 0
+  const asks = by("asks-where")
+  asks.hidden = !(await ask("asksWhere"))
+  asks.replaceChildren(...(asks.hidden ? [] : [h("h3", {}, w.asksWhere), h("p", {}, w.asksWhereText), button(w.tryDownloads, async () => { await ask("tryDownloads"); await showClicks() })]))
 }
 
 // ---- History

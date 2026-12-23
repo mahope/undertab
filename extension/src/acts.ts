@@ -1,5 +1,5 @@
 /**
- * `click`, `check` and `submit`: the page script says what the element is, the core judges that, the user
+ * `click`, `check`, `submit`, `upload` and `download`: the page script says what the element is, the core judges that, the user
  * is asked if need be, and only then is it done, to exactly what was judged.
  */
 import { Failure, type Work } from "./calls.js"
@@ -36,36 +36,54 @@ export function refusal(core: Policy, deed: Deed): string | undefined {
 }
 
 /** What was looked at, and where. */
-interface Seen { frame: Frame; facts: Page.Facts; deed: Deed }
+export interface Seen {
+  deed: Deed
+  /** For the user: the addresses of the frame and of those around it. */
+  place: string[]
+  /** For an element. */
+  frame?: Frame
+  token?: string
+  /** What it does opens in a tab of its own. */
+  newTab?: boolean
+  /** For a file that is to be fetched: its address, and the name the page gives it. */
+  file?: { address: string; name: string }
+}
 
-/** Something the user or the rules have allowed: act on this frame, with this token, through this target. */
-export interface Allowed { target: Target; frame: Frame; token: string }
+/** Something the user or the rules have allowed: act on what was seen, through this target. */
+export interface Allowed { target: Target; seen: Seen }
 
-export interface Request { action: Extract<Action, "Click" | "Check" | "Submit">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string }
+export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
+
+/** Has the page script say what an element is. Undefined when there is nothing to do. */
+export const lookAt = (work: Work, target: Target, { action, what, where, value, files, detail }: Request) => async (): Promise<Seen | undefined> => {
+  // The browser's own input goes to a point, so every frame in the tab counts.
+  const all = what === "real" ? (await refuseMixed(target)).flatMap((f) => f.touches) : undefined
+  if (all) await mayPress(target)
+  const frame = await locate(target, where)
+  const { already, facts, file } = await mustAsk(target, frame, { do: "look", what, ...which(where), ...(value !== undefined && { value }), ...(files && { count: files.length }) })
+  if (already) return undefined
+  const { target: element, page } = facts!.deed
+  work.note.label = (element.text || element.name).slice(0, 200)
+  // What has no address on the web says so by leaving it out. The core knows which elements may.
+  const named = file && !/^(blob|data):/i.test(file.address) ? file.address : ""
+  return {
+    frame, place: frame.touches, token: facts!.token, newTab: facts!.newTab, ...(file && { file }),
+    deed: { agent: work.agent, action, tab: target.tab, document: frame.document, touches: all ? [...new Set(all)] : frame.touches, target: element, page, detail: detail ?? named },
+  }
+}
 
 /**
- * Looks at the element, has it judged, and waits for the user if the core says so. Undefined when there
- * is nothing to do. `noted` is called before the action may begin, and nothing is done if it fails.
+ * Has what `look` sees judged, and waits for the user if the core says so. Undefined when there is nothing
+ * to do. `noted` is called before the action may begin, and nothing is done if it fails.
  */
-export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, { action, what, where, value }: Request, noted: () => Promise<void>): Promise<Allowed | undefined> {
+export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
   const { core } = rules, { note } = work
-  const look = async (): Promise<Seen | undefined> => {
-    // The browser's own input goes to a point, so every frame in the tab counts.
-    const all = what === "real" ? (await refuseMixed(target)).flatMap((f) => f.touches) : undefined
-    if (all) await mayPress(target)
-    const frame = await locate(target, where)
-    const { already, facts } = await mustAsk(target, frame, { do: "look", what, ...which(where), ...(value !== undefined && { value }) })
-    if (already) return undefined
-    const { target: element, page } = facts!.deed
-    note.label = (element.text || element.name).slice(0, 200)
-    return { frame, facts: facts!, deed: { agent: work.agent, action, tab: target.tab, document: frame.document, touches: all ? [...new Set(all)] : frame.touches, target: element, page, detail: "" } }
-  }
   let seen = await look()
   if (!seen) return undefined
   let decision = core.call(seen.deed, Date.now()), asked = false
   const final = (why: Why, how: "final" | "asked") => { note.decision = how; note.reason = word(why) }
   if (decision !== "Allow" && "Ask" in decision) {
-    const { id, why } = decision.Ask, question = questions.join(id, seen.frame.touches)
+    const { id, why } = decision.Ask, question = questions.join(id, seen.place)
     asked = true
     final(why, "asked")
     note.ask = id
@@ -90,12 +108,12 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     else { const why = refusal(core, deed); if (why) throw why === "approval_void" ? new Failure(why, VOID) : refused(why) }
     work.begin()
   }
-  return { target: { ...target, begin }, frame: seen.frame, token: seen.facts.token }
+  return { target: { ...target, begin }, seen }
 }
 
-/** Carries out what was allowed. `token` in place of the one that was judged is for the tests. */
-export async function carry({ target, frame, token }: Allowed, { what, where, value }: Request): Promise<Page.Click | undefined> {
-  if (what === "real") return debuggerClick(target, where, token)
-  const answer = await inFrame(target, frame, { do: what, token, ...(value !== undefined && { value }) }, where)
-  return answer.click
+/** Carries out what was allowed, in the page. */
+export async function carry({ target, seen: { frame, token } }: Allowed, { what, where, value, files }: Request): Promise<Page.Answer> {
+  if (what === "real") return { click: await debuggerClick(target, where, token) }
+  if (what === "download") throw new Error("a page downloads nothing")
+  return inFrame(target, frame!, { do: what, token: token!, ...(value !== undefined && { value }), ...(files && { files }) }, where)
 }

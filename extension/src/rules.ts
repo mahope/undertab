@@ -18,6 +18,8 @@ export interface Note {
   /** The user has it now. `message` is the agent's words. */
   withUser?: { message: string; since: number; site: string }
 }
+/** A tab where an agent's own code has run. What the code has left there lives as long as the document. */
+export interface Coded { tab: number; agent: string; document: string }
 /** Tabs the user has kept, so that the agent can be told so. */
 interface Kept { tab: number; agent: string }
 
@@ -34,6 +36,9 @@ export function readChoices(kept: unknown): SiteChoices {
 export class Rules {
   readonly notes = new Map<number, Note>()
   private kept: Kept[] = []
+  private codedIn: Coded[] = []
+  /** Called with every change in whose the tabs are and which sites are closed, before anybody acts on it. */
+  guard: (() => Promise<void>) | undefined
   /** Goes up with everything the user changes. What was approved before that is void. */
   version = 0
   private stops = 0
@@ -43,7 +48,7 @@ export class Rules {
 
   static async load(): Promise<Rules> {
     const list = await fetch(chrome.runtime.getURL("blocked-sites.json")).then((r) => r.json() as Promise<SiteList>)
-    const { stopped, sites, tabs = [], kept = [] } = await chrome.storage.local.get(["stopped", "sites", "tabs", "kept"]) as { stopped?: unknown; sites?: unknown; tabs?: Note[]; kept?: Kept[] }
+    const { stopped, sites, tabs = [], kept = [], coded = [] } = await chrome.storage.local.get(["stopped", "sites", "tabs", "kept", "coded"]) as { stopped?: unknown; sites?: unknown; tabs?: Note[]; kept?: Kept[]; coded?: Coded[] }
     const choices = readChoices(sites), core = await Policy.load(blockedSites(list, choices)), rules = new Rules(core, list, choices), now = Date.now()
     // Numbers that were never used before, or a window from before a restart could answer a new question.
     core.askFrom(now)
@@ -60,7 +65,7 @@ export class Rules {
       rules.notes.set(note.tab, note)
       turns.set(note.tab, note.turns)
     }
-    if (alive) rules.kept = kept
+    if (alive) { rules.kept = kept; rules.codedIn = coded }
     await rules.save()
     await chrome.storage.session.set({ alive: true })
     return rules
@@ -68,7 +73,7 @@ export class Rules {
 
   /** Writes down which tabs are whose. Wait for it before doing what depends on it. */
   save(): Promise<void> {
-    const saved = this.saving.catch(() => {}).then(() => chrome.storage.local.set({ tabs: [...this.notes.values()], kept: this.kept }))
+    const saved = this.saving.catch(() => {}).then(() => Promise.all([chrome.storage.local.set({ tabs: [...this.notes.values()], kept: this.kept, coded: this.codedIn }), this.guard?.()])).then(() => {})
     this.saving = saved
     saved.catch(() => {})
     return saved
@@ -99,15 +104,24 @@ export class Rules {
     this.core.change({ TabGone: { tab } }, Date.now())
     this.kept = this.kept.filter((k) => k.tab !== tab)
     turns.delete(tab)
-    if (this.notes.delete(tab)) await this.save()
+    if (this.notes.delete(tab) || this.uncoded(tab)) await this.save()
   }
   /** The tab shows another document. */
   async moved(tab: number, document: string): Promise<void> {
-    const note = this.notes.get(tab)
-    if (!note || note.document === document) return
-    note.document = document
+    const note = this.notes.get(tab), gone = this.codedIn.some((c) => c.tab === tab && c.document !== document) && this.uncoded(tab)
+    if (note && note.document !== document) note.document = document
+    else if (!gone) return
     await this.save()
   }
+  /** An agent's code is about to run in the page that the tab shows. */
+  async runsCode(tab: number, agent: string): Promise<void> {
+    this.uncoded(tab)
+    this.codedIn.push({ tab, agent, document: (await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 }))?.documentId ?? "" })
+    await this.save()
+  }
+  /** Tabs that still show a page where code has run. */
+  get coded(): readonly Coded[] { return this.codedIn }
+  private uncoded(tab: number): boolean { const all = this.codedIn; this.codedIn = all.filter((c) => c.tab !== tab); return this.codedIn.length < all.length }
   async handOver(tab: number, message: string, site: string): Promise<void> {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
@@ -157,6 +171,7 @@ export class Rules {
     if (!this.change({ SetBlocked: { sites: blockedSites(this.list, choices) } })) return false
     try { await chrome.storage.local.set({ sites: choices }) } catch (e) { this.change({ SetBlocked: { sites: before } }); throw e }
     this.picked = choices
+    await this.guard?.()
     return true
   }
 

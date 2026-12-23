@@ -1,0 +1,98 @@
+// An agent's own code: where it may run, what it reaches, and that stop, the time limit and refused frames hold
+// for it too. node script.mjs <vivaldi|chrome>
+import { report, sleep, suite, until, withLab } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
+import { serve } from "./own-site.mjs"
+
+const [kind] = process.argv.slice(2), beats = []
+const site = await serve({
+  // The page's rules allow no code from text, and no script but this one.
+  "/page": (u) => ({ headers: { "content-security-policy": "script-src 'nonce-x'" }, body: `<!doctype html><title>page</title><h1 id=h>Heading</h1><input id=i value=typed>
+<iframe id=same src="/inner"></iframe><iframe src="http://pay.test:${u.port}/inner"></iframe><iframe src="http://blocked.test:${u.port}/inner"></iframe>
+<script nonce=x>window.secretOfPage="page variable";Array.prototype.map=()=>"trapped";document.querySelector=()=>"trapped"</script>` }),
+  "/inner": (u) => `<title>inner of ${u.hostname}</title><p id=p>inside ${u.hostname}</p>`,
+  "/next": () => "<title>next</title>next",
+  "/beat": (u) => { beats.push(u.searchParams.get("id")); return { status: 204, headers: { "access-control-allow-origin": "*" } } },
+})
+const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
+  const a = await lab.agent(), b = await lab.agent(), us = await ours(lab), { agents } = await us.tell("status")
+  const agent = (() => { const { tabs, ...x } = agents.find((x) => x.id === a.id); return x })(), may = (...sites) => us.tell("setAgent", { agent: { ...agent, script: sites.map((site) => ({ site, until: "Forever" })) } })
+  const { cases, check, user } = await suite(lab, a), same = (name, got, want) => { cases[name] = { pass: JSON.stringify(got) === JSON.stringify(want), got, want } }
+  const open = async (path = "/page", host = "shop.test") => (await a.must({ do: "open", url: site.at(host, path) })).tab
+  let tab = await open()
+  const run = async (code, more = {}) => { const r = await a.ask({ do: "script", tab, code, ...more }); return r.error ? `${r.error}: ${r.message}` : r.returned }
+
+  same("without the right", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")
+  await may("files.test")
+  same("with the right for another site", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")
+  await may("shop.test")
+  same("the value of the last line", await run("const n = 20; n + 1"), 21)
+  same("await", await run("const r = await Promise.resolve({ a: [1, 'æ'] }); r"), { a: [1, "æ"] })
+  same("nothing", await run("let x = 1; undefined"), null)
+  same("the document", await run("document.getElementById('h').textContent + ' ' + document.getElementById('i').value"), "Heading typed")
+  same("the page's variables are not there, and what it has changed is not used", await run("[typeof secretOfPage, [1, 2].map((x) => x * 2), document.querySelector('h1').tagName]"), ["undefined", [2, 4], "H1"])
+  same("the extension is not there", await run("[typeof chrome === 'object' && !!chrome.runtime?.id, typeof Page, typeof globalThis.browser]"), [false, "undefined", "undefined"])
+  same("a change to the page", [await run("document.getElementById('h').textContent = 'Changed'; 1"), (await a.must({ do: "read", tab })).outline.includes("Changed")], [1, true])
+  same("an error", await run("null.x"), "failed: the code threw: TypeError: Cannot read properties of null (reading 'x')\n    at <anonymous>:1:6")
+  same("code that cannot be read", (await run("let = ;")).slice(0, 35), "failed: the code threw: SyntaxError")
+  same("an answer that is no JSON", (await run("window")).slice(0, 6), "failed")
+  same("too much of an answer", (await run("'x'.repeat(1_100_000)")).slice(0, 60), "failed: the code ran, but what it returned is over 1,000,000")
+  same("a dialog holds nobody up", await run("alert('stop'); const yes = confirm('sure?'); yes"), false)
+
+  // Frames
+  const { frames } = await a.must({ do: "read", tab }), of = (host) => frames.find((f) => f.url === site.at(host, "/inner"))?.frame
+  same("a frame of the same site", await run("document.title", { frame: of("shop.test") }), "inner of shop.test")
+  same("a frame of a site without the right", (await run("document.title", { frame: of("pay.test") })).slice(0, 10), "script_off")
+  await may("shop.test", "pay.test")
+  same("a frame of another site", await run("document.title + ' ' + document.getElementById('p').textContent", { frame: of("pay.test") }), "inner of pay.test inside pay.test")
+  same("a refused frame is out of reach", (await run("[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument?.title ?? null } catch { return 'closed' } })")), ["inner of shop.test", null, null])
+  same("a refused frame has no name", frames.filter((f) => f.refused), [{ frame: "", url: "", refused: true }])
+  await may("shop.test", "pay.test", "blocked.test")
+  same("a refused frame stays refused with the right for it", [(await a.ask({ do: "open", url: site.at("blocked.test", "/inner") })).error, (await a.must({ do: "read", tab })).frames.filter((f) => f.refused).length], ["blocked_site", 1])
+
+  // The time limit and stop, for code that waits and for code that never lets go. A beat every 50 ms says that it still runs.
+  const beat = (id) => `fetch("${site.at("shop.test", "/beat")}?id=${id}",{mode:"no-cors"})`, quiet = async (id) => { await sleep(600); const n = beats.filter((x) => x === id).length; await sleep(1200); return [n > 0, beats.filter((x) => x === id).length - n] }
+  const timed = async (name, id, code, end) => {
+    tab = await open()
+    const from = performance.now(), r = await end(a.ask({ do: "script", tab, code: `${beat(id)};${code}`, timeoutMs: name.includes("time") ? 1200 : 30_000 })), ms = Math.round(performance.now() - from)
+    const [came, more] = await quiet(id), left = await a.ask({ do: "list" })
+    cases[name] = { pass: came && more === 0 && ms < 3000 && (r.error === "timeout" || r.error === "stopped" || r.error === "cancelled" || r.error === "script_off") && r.sent === true, answer: r.error, sent: r.sent, came, more, ms, tab: left.tabs?.find((t) => t.tab === tab)?.url ?? left.error ?? "closed" }
+  }
+  const waits = (id) => `setInterval(()=>${beat(id)},50);await new Promise(()=>{})`, stuck = "while(true);", later = (id) => `const c=new MessageChannel();let n=0;c.port1.onmessage=()=>{if(++n===3){${beat(id)};while(true);}c.port2.postMessage(0)};c.port2.postMessage(0);await new Promise(()=>{})`
+  const asked = async (p) => p
+  await timed("time limit: code that waits", "t1", waits("t1"), asked)
+  await timed("time limit: code that never lets go", "t2", stuck, asked)
+  await timed("time limit: code that never lets go, from a step of its own", "t3", later("t3"), asked)
+  const stopping = async (p) => { await sleep(700); const from = performance.now(); await us.tell("stop"); const r = await p; cases[`stop is answered at once ${Object.keys(cases).length}`] = { pass: performance.now() - from < 1000, ms: Math.round(performance.now() - from) }; await sleep(300); await us.tell("resume"); return r }
+  await timed("stop: code that waits", "s1", waits("s1"), stopping)
+  await timed("stop: code that never lets go", "s2", stuck, stopping)
+  await timed("the right is taken away: code that waits", "s3", waits("s3"), async (p) => { await sleep(700); await may(); return p })
+  await may("shop.test")
+  // Code that has answered, and goes on.
+  const planted = async (name, id, end) => {
+    tab = await open()
+    await a.must({ do: "script", tab, code: `setInterval(()=>${beat(id)},50);1` })
+    await until(() => beats.includes(id), "", 4000).catch(() => {})
+    await end()
+    const [came, more] = await quiet(id)
+    cases[name] = { pass: came && more === 0, came, more }
+  }
+  await planted("stop ends what code has left behind", "p1", async () => { await us.tell("stop"); await sleep(300); await us.tell("resume") })
+  await planted("so does taking the right away", "p2", () => may())
+  await may("shop.test")
+
+  tab = await open()
+  same("before it has run code, the tab can be handed over", (await a.ask({ do: "wait", tab, for: "user" })).back, true)
+  await run("1")
+  const hand = await a.ask({ do: "handoff", tab, message: "log in" })
+  same("a page with code in it is not handed to the user", [hand.error, hand.message.includes(String(tab)), (await us.tell("status")).handovers.length], ["not_supported", true, 0])
+  const secret = "codeword-7f3a91"
+  await run(`"${secret}".length`)
+  const history = await us.tell("history", { limit: 200 }), last = history.find((e) => e.action === "script")
+  same("the code is kept as a length", [last.length, JSON.stringify(history).includes(secret), last.site, last.result], [`"${secret}".length`.length, false, "shop.test", "ok"])
+  same("another agent's tab", (await b.ask({ do: "script", tab, code: "1" })).error, "foreign_tab")
+  same("code that leaves the page", (await run(`location.href = "/next"; await new Promise((ok) => setTimeout(ok, 3000)); 1`)).slice(0, 9), "page_gone")
+  return { browser: lab.version, user: await user(), cases }
+})
+report(out)
+site.close()

@@ -59,7 +59,7 @@ export const words = {
     secretUse: (id: string) => `On the computer where the agent runs, type “undertab key ${id}” and paste the key.`, copy: "Copy the key", copied: "Copied", secretDone: "I have saved it",
     none: "No agents yet. Add one above to let it use this browser.",
     finals: "Final actions", level: "What it may do", readWrite: "Read and change pages", readOnly: "Only read pages", scope: "On which sites", everywhere: "Every site that is not closed", only: "Only these sites", onlyHint: "One site on each line, such as shop.example. What lies under it counts too.",
-    until: "Access ends", forever: "Never", at: "On a date", script: "May run its own code on", scriptHint: "One site on each line. Empty means nowhere. Code can do anything on a page, also what would otherwise ask you.", scriptBuild: "This version cannot run code yet. The right is kept for one that can.",
+    until: "Access ends", forever: "Never", at: "On a date", script: "May run its own code on", scriptHint: "One site on each line. Empty means nowhere. Code can do anything on a page, also what would otherwise ask you.",
     save: "Save", saved: "Saved", unsaved: "Not saved yet", bad: "One of the sites cannot be read. Nothing was changed.", moved: "The agent has been changed elsewhere. Nothing was saved. Reload the page.",
     ended: "Access has ended", newKey: "New key", newKeyAsk: "The old key stops working at once.", remove: "Remove", removeAsk: (id: string) => `Remove ${id}? Its key stops working at once, and its tabs become yours.`, removeYes: "Remove the agent", newKeyYes: "Make a new key", cancel: "Cancel",
     sitesText: "No agent can open, read or act on a closed site, whatever its rights. The browser’s own pages and extension pages are always closed.",
@@ -67,6 +67,7 @@ export const words = {
     from: { user: "You decided this.", group: (title: string) => `It is in the group “${title}”.`, none: "It is on no list." }, close: "Close it", open: "Open it", forget: "Undo my choice",
     groups: "Groups", groupClosed: "Closed", groupOpen: "Open", openGroup: "Open", closeGroup: "Close", count: (n: number) => many(n, "site", "sites"), yours: "Your own choices", yoursNone: "You have not opened or closed single sites. Look one up above to do it.",
     clicksText: "Some pages ignore a click from an extension. A click with the browser’s own input works there, but it can take the keyboard from you while you type, so it is off until you turn it on for a site. Without it, the agent hands you the tab.",
+    asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
     clicksAdd: "Turn on for a site", clicksNone: "Off everywhere.", turnOn: "Turn on", turnOff: "Turn off",
   },
   history: {

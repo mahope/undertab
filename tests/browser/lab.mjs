@@ -25,14 +25,15 @@ const BROWSERS = {
  * `where` is "profile" for a profile folder named on the command line, or "home" for the browser's
  * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
  * arguments for the browser. `bare` is the extension as it ships, without agents or the tests' own actions.
+ * `prefs` are settings of the browser, and `beside` is the folder of another extension.
  */
-export async function startLab(kind, { where = "profile", args = [], bare = false } = {}) {
+export async function startLab(kind, { where = "profile", args = [], bare = false, prefs = {}, beside } = {}) {
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
   const profile = where === "home" ? usual : `${dir}/profile`, portFile = `${dir}/port`, bin = `${dir}/bin`
   for (const d of [`${profile}/Default`, home, bin]) fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ extensions: { ui: { developer_mode: true } } }))
+  fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ ...prefs, extensions: { ui: { developer_mode: true } } }))
   // fluxbox draws its wallpaper with these, and one of them kept a core busy.
   for (const name of ["display", "fbsetbg", "fbsetroot"]) fs.writeFileSync(`${bin}/${name}`, "#!/bin/sh\nexit 0\n", { mode: 0o755 })
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: `${home}/.config`, DISPLAY: `:${display}`, PATH: `${bin}:${process.env.PATH}`, UNDERTAB_PORT_FILE: portFile }
@@ -70,7 +71,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const start = () => run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
+    const start = () => run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${[extension, ...(beside ? [beside] : [])].join()}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
     const browser = start(), portNow = () => until(() => fs.existsSync(portFile) && Number(fs.readFileSync(portFile, "utf8").trim()), "the host's port", 25_000), port = await portNow()
     /** Ends the browser as a user does, and starts it with the same profile. */
     const restart = async () => {
@@ -163,11 +164,14 @@ export const said = (answer, want = "") => (!answer.error ? "ok" : want.includes
  * user's tab was left alone.
  */
 export async function suite(lab, agent) {
-  const { site, x } = lab, cases = new Proxy({}, { set: (all, name, value) => { all[lab.last = name] = value; return true } })
+  const { site, x } = lab, about = () => site.user.events.length
+  let heard = Infinity
+  // What the user's tab has noticed since the case before is told with the case.
+  const cases = new Proxy({}, { set: (all, name, value) => { all[lab.last = name] = { ...value, ...(about() > heard && { noticed: site.user.events.slice(heard) }) }; heard = about(); return true } })
   x("type", "--delay", "35", "start ")
   await until(() => site.user.value === "start ", "the user's typing to arrive", 5000)
   const active = () => { try { return x("getactivewindow") } catch { return "" } } // Fails while no window is.
-  const window = await until(active, "an active window"), events = site.user.events.length, typing = typeAsUser(lab)
+  const window = await until(active, "an active window"), events = heard = about(), typing = typeAsUser(lab)
   const check = async (name, tab, request, want, wantHits) => {
     site.hits.clear()
     const answer = await agent.ask({ tab, ...request })
@@ -199,5 +203,5 @@ export const load = () => os.loadavg()[0].toFixed(1)
 export async function withLab(kind, options, body) {
   const lab = await startLab(kind, options)
   const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, 100_000)
-  try { return await body(lab) } finally { clearTimeout(timer); await lab.stop() }
+  try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

@@ -9,7 +9,7 @@ import { readSettings, saveSettings } from "./settings.js"
 import { openPanel } from "./notices.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
 import { refusal } from "./acts.js"
-import { addAgent, allow, clickOn, handlers, policy } from "./worker.js"
+import { addAgent, allow, clickOn, handlers, policy, rules } from "./worker.js"
 
 const AGENTS = 24
 const loading = performance.now()
@@ -17,6 +17,7 @@ let policyLoadMs = 0
 void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
+  await (await rules).guard()
   // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
   await saveSettings({ ...(await readSettings()), realClicks: ["localhost"] })
   for (let i = 0; i < AGENTS; i++) {
