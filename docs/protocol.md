@@ -220,9 +220,9 @@ Each call has a connection of its own. Those that change the same tab are sent o
    { "v": 1, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
    ```
 
-   Nothing opens and nothing comes in front of what the user is doing. The extension's icon gets a mark, and there is a notification. The user opens the window.
+   Nothing opens and nothing comes in front of what the user is doing. The extension's icon changes and gets a number, and there is a notification. The user opens the window.
 
-2. The window shows what the core stored in the question, not what the agent said about it: agent, site, action, the button's text and name, the text of the dialog around it, where it leads, and the files. "Don’t allow" has the focus, and "Allow once" cannot be pressed for the first second. More questions stand in a queue, and the one on screen stays until it is answered or gone.
+2. The window shows what the core stored in the question, not what the agent said about it: agent, site, action, the button's text and name, the text of the dialog around it, where it leads, and the files. "Don’t allow" has the focus, and "Allow once" cannot be pressed for the first second, nor for a second after it has moved. If it leads to another site than the one it is on, the window says so in the open. More questions stand in a queue, and the one on screen stays until it is answered or gone.
 3. **Yes:** the extension reads the live page again and puts the call to the core once more with the number of the question. The core allows it only if agent, action, tab, document, addresses, element, its text and target, and the state of the page are what the user saw. Anything else is `approval_void`.
 4. **No:** `denied`. **No answer in five minutes:** `ask_expired`. A yes must be used within 30 seconds and works for one attempt, whatever comes of it.
 
@@ -241,7 +241,7 @@ A login, a code or a check for robots is not the agent's to solve. It calls `han
 ```
 
 - There is no `expiresInMs`: the wait has no limit, and does not count in `timeoutMs`. A client may still give up. The tab stays with the user, and the agent can wait again with `wait` and `for: "user"`.
-- The user gets the mark on the icon and a notification with the agent's name, the site and the message, marked as the agent's words. They go to the tab when they like. **Continue** and **Keep the tab** are in the extension's window and in the notification, never in the page.
+- The user gets the mark on the icon and a notification with the agent's name, the site and the message, marked as the agent's words. They go to the tab when they like. **Continue** and **Keep the tab** are in the extension's window and in the notification, never in the page. In the window neither can be pressed for the first second.
 - While the user has the tab, the agent can only wait for it. `read`, `close` and everything else answer `with_user`, calls under way there end with it, and `list` does not say where the user is. Tabs that the page opens meanwhile are the user's own.
 - After **Continue** the result is `{"back": true}`. Every handle from before is dead, also if the page is the same. Fields that held a password or a code while the user had the tab stay masked. What the page itself shows or writes in its address afterwards is read as on any page.
 - After **Keep the tab** it is `{"back": false}`, and the tab is a foreign one to the agent. If the user closes it, the call ends with `page_gone`.
@@ -295,7 +295,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 |---|---|
 | `stopped` | `true` after a stop. Anything but `false` or nothing at all is a stop |
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
-| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in |
+| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
@@ -306,7 +306,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: whether agents are stopped, the agents and their rights, open questions, tabs the user has, and whether the host is there |
+| `status` | Answer: whether agents are stopped, the agents and their rights, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
@@ -316,11 +316,12 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | `setNewAgents` | What new agents get |
 | `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
 | `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
-| `history` | `limit`, `before`. Answer: records, the newest first |
+| `language`, `setLanguage` | The language of the windows. When it changes, every open window begins anew |
+| `history` | `limit`, `before`. Answer: records, the newest first. The history page does not use it: it reads the records from IndexedDB itself, so that ten thousand of them need not pass through the worker |
 
 The answer is `{"ok": true, "value": …}` or `{"ok": false, "problem": …}`. [`status.ts`](../extension/src/status.ts) has the types. The worker sends `{"type": "changed"}` when there is something new to ask about.
 
-**Text from others.** What a page or an agent has written goes in as text, never as markup, on a ground of its own. Line breaks become spaces, signs that turn or hide text are left out and the window says so, and what is long is cut with `…`.
+**Text from others.** What a page or an agent has written goes in as text, never as markup, on a ground of its own that nothing of ours has. Line breaks become spaces, signs that turn or hide text are left out and the window says so, and what is long is cut with `…`.
 
 The user's changes to the shipped list are kept as lists of their own, opened and closed. An update of the shipped list then keeps them. Some shipped groups are open from the start (`open` in the list): webmail, public self-service and health. The first page offers to close each. A site the user types goes through `new URL("https://" + text).hostname` before the core sees it, so `bänk.example` works.
 

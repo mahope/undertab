@@ -98,7 +98,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   same("the history can be taken out as a file, with lengths and never text", [file.some((e) => e.action === "fill" && e.length === 13), file.some((e) => e.action === "click" && e.decision === "final"), JSON.stringify(file).includes("private"), rows.includes("private"), rows.includes("13 characters"), await past.run("return window.saved.endsWith('.json')")], [true, true, false, false, true, true])
 
   const only = (kind) => past.run(`document.querySelector('[name=kind][value=${kind}]').click();return [...document.querySelectorAll('.task')].map(t=>[t.querySelector('h3')?.firstChild.data,[...t.querySelectorAll('.marks .kind')].map(k=>k.textContent)])`)
-  same("final actions and what was refused are found with one press, and what is unknown is not made up", [(await only("final")).every(([who, marks]) => who === "helper" && marks.includes("Final")), (await only("refused")).every(([, marks]) => marks.includes("Refused")), await only("unknown")], [true, true, []])
+  same("final actions and what was refused are found with one press, and what is unknown is not made up", [(await only("final")).map(([who, marks]) => who === "helper" && marks.includes("Final")), (await only("refused")).map(([, marks]) => marks.includes("Refused")), await only("unknown")], [[true], [true], []])
   await past.press("Show everything")
 
   // The language: chosen here, and every window follows.

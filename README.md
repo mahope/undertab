@@ -16,15 +16,22 @@ A layer that lets AI agents work in background tabs of the browser you already u
 
 ## What the user sees
 
-| | |
-|---|---|
-| ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you](docs/screens/panel-handover-dark.png) |
+The agents work under your tabs, and the windows are drawn that way: the thick line is the edge of your tabs, and the agents hang under it. What needs you comes up over the line, in yellow.
 
-- **The first page** says what agents may do from the start and what is closed, and offers to close webmail, public self-service and health too. There you choose whether new agents finish things on their own or ask first.
-- **The small window** under the icon has the button that stops all agents (or Ctrl+Shift+Period), the questions, and the tabs that agents have handed to you. Nothing opens by itself: the icon gets a mark, and there is a notification.
-- **Settings** has agents with their keys and rights, open and closed sites, clicks with the browser's own input, and the history.
+| At work | A question | A handover |
+|---|---|---|
+| ![Two agents are working: shopping-helper reads shop.test and travel-planner fills in a form on rail.test](docs/screens/panel-working-light.png) | ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you, in dark colours](docs/screens/panel-handover-dark.png) |
 
-All of them, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in one file, `extension/src/words.ts`.
+- **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and your first agent.
+- **The small window** under the icon has what waits for you first, then what each agent does now and for how long. Press an agent to see its tab. The button that stops all agents is always there (or Ctrl+Shift+Period). Nothing opens by itself: the icon changes, and there is a notification.
+- **History** has one line for each task, day by day. Final actions, refusals and what nobody knows the end of stand out, and the routine is folded. Search it, or take it out as a file.
+- **Settings** has agents with their keys and rights, a field that tells whether a site is open or closed and why, clicks with the browser's own input, and the language.
+
+![The history: one line for each task, with final actions in the open](docs/screens/history-light.png)
+
+The windows are in English and Danish and follow the browser's language until you choose. What a page or an agent has written stands on a blue ground that nothing of ours has.
+
+All of the windows, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in `extension/src/words-en.ts` and `words-da.ts`, and a test requires that both have all of them. The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), cut down to Latin letters, under the [SIL Open Font License](extension/ui/schibsted-grotesk-OFL.txt). The icons are drawn in `extension/icons/`, and `make.mjs` there turns them into pictures.
 
 An agent begins like this: add it under Settings, copy its key, and run `undertab key NAME` where the agent runs.
 
@@ -35,7 +42,7 @@ An agent begins like this: add it under Settings, copy its key, and run `underta
 | `core/` | The policy core: a pure function in Blood, its model check, and the list of blocked sites |
 | `wasm/` | The core as a WebAssembly module for the extension |
 | `cli/` | `undertab`: the command line and the MCP server for agents, and the native messaging host the browser starts |
-| `extension/` | The extension (Manifest V3, TypeScript, nothing from npm in it): `src/`, and the user's windows in `ui/` |
+| `extension/` | The extension (Manifest V3, TypeScript, nothing from npm in it): `src/`, the user's windows in `ui/`, their texts for the browser itself in `_locales/`, and the icons in `icons/` |
 | `tests/` | Host, command line, MCP, policy and key tests, the button collection, and `mutants*.mjs`, which remove one rule at a time; `tests/browser/` needs real browsers |
 
 ## The command line
@@ -100,7 +107,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens`. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows screens speed`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
 

@@ -81,6 +81,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     for (const t of picture ? ["light", "dark"] : ["light"]) {
       await theme(p, t); await size(p, width); await sleep(120)
       await size(p, width, Math.min(await p.run("return Math.ceil(document.body.getBoundingClientRect().height)"), 2600)); await sleep(120)
+      await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }) // Nothing is pointed at.
       await check(p, `${name}, ${width} wide, ${t}`)
       if (folder && picture) fs.writeFileSync(`${folder}/${name}-${t}.png`, Buffer.from((await p.send("Page.captureScreenshot", { format: "png" })).data, "base64"))
     }
