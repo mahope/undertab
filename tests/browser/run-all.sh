@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every browser measurement of phase 0, about six minutes. Run it on a disposable machine.
+# Every browser measurement of phase 0, about eight minutes. Run it on a disposable machine.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [repeats of the click test]
 # Needs Xvfb, fluxbox, xdotool and ffmpeg. The two browsers run side by side, never two of one kind.
 # Results: build/results/<browser>-<test>.json
@@ -20,7 +20,7 @@ browser() {
   one "$kind-frames" frames "$kind" || failed=1
   one "$kind-typing-page" typing "$kind" page || failed=1
   one "$kind-typing-debugger" typing "$kind" debugger || failed=1
-  for n in $(seq "$repeats"); do for m in click click_events debugger_click; do
+  for n in $(seq "$repeats"); do for m in plain_click click debugger_click; do
     one "$kind-clicks-$m-$n" clicks "$kind" "$m" || failed=1
   done; done
   return $failed

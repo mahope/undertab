@@ -62,8 +62,8 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   cancel: { call: text(64) },
 }
 
-/** Actions that leave a page or a tab as it was. All others on one tab run one at a time. */
-const LEAVES_ALONE = new Set(["open", "list", "read", "wait", "screenshot", "cancel"])
+/** Actions that leave a tab as it was. All others on one tab run one at a time. */
+const LEAVES_ALONE = new Set(["read", "wait", "screenshot"])
 
 interface Running { agent: string; id: string; end(code: "cancelled" | "timeout", message: string): void }
 interface Client { session: Session; ids: Set<string>; running: Set<Running> }
@@ -154,13 +154,14 @@ export class Calls {
     const limit = setTimeout(() => running.end("timeout", `not finished in ${timeoutMs} ms`), timeoutMs)
     c.running.add(running)
     const work: Work = { agent, action, fields, signal: stop.signal, begin: () => { stop.signal.throwIfAborted(); sent = true } }
-    const before = LEAVES_ALONE.has(action) ? undefined : this.tails.get(fields.tab)
+    const changes = fields.tab !== undefined && !LEAVES_ALONE.has(action)
+    const before = changes ? this.tails.get(fields.tab) : undefined
     const doing = (async () => {
       await before
       stop.signal.throwIfAborted()
       return this.run(work)
     })()
-    if (!LEAVES_ALONE.has(action)) {
+    if (changes) {
       // Not longer than the call itself, or a page that hangs would lock the agent out of closing it.
       const ended = new Promise((r) => stop.signal.addEventListener("abort", r))
       const tail = Promise.race([doing.catch(() => {}), ended]).then(() => { if (this.tails.get(fields.tab) === tail) this.tails.delete(fields.tab) })

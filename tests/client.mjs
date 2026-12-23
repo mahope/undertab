@@ -16,6 +16,7 @@ export function signed(secret, { agent = "a", session, seq = 1, body, ...more })
 export class Agent {
   seq = 0
   ids = 0
+  /** By the call's id: its number, and who waits for the result. */
   waiting = new Map()
   /** Messages about a call, before its result. */
   notes = []
@@ -31,8 +32,13 @@ export class Agent {
   }
 
   async listen() {
-    for (let m; (m = await this.next()); ) m.type === "result" ? this.waiting.get(m.id)?.(m) : this.notes.push(m)
-    for (const done of this.waiting.values()) done({ ok: false, error: { code: "lost", message: "the connection ended" } })
+    for (let m; (m = await this.next()); ) {
+      if (m.type !== "result") { this.notes.push(m); continue }
+      // A call that was not let in is named by its number, and one the host refused not at all.
+      const about = m.id === undefined ? [...this.waiting.values()].find((w) => m.seq === undefined || w.seq === m.seq) : this.waiting.get(m.id)
+      about?.done(m)
+    }
+    for (const { done } of this.waiting.values()) done({ ok: false, error: { code: "lost", message: "the connection ended" } })
     this.closed = true
   }
 
@@ -40,6 +46,7 @@ export class Agent {
   call(action, fields = {}, { id = `c${++this.ids}`, timeoutMs } = {}) {
     if (this.closed) throw new Error("the connection has ended")
     this.send(signed(this.secret, { agent: this.agent, session: this.session, seq: ++this.seq, body: { id, do: action, ...(timeoutMs && { timeoutMs }), ...fields } }))
-    return new Promise((ok) => this.waiting.set(id, (m) => { this.waiting.delete(id); ok(m) }))
+    const seq = this.seq
+    return new Promise((ok) => this.waiting.set(id, { seq, done: (m) => { this.waiting.delete(id); ok(m) } }))
   }
 }

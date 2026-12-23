@@ -1,9 +1,11 @@
 // One throwaway browser on its own virtual display: test site, host registration, agents, typing user.
 import { execFileSync, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
+import { Agent } from "../client.mjs"
 import { connect } from "../host.mjs"
 import { pages } from "./pages.mjs"
 
@@ -46,6 +48,13 @@ export async function startLab(kind, { where = "profile" } = {}) {
   for (const [n, p] of Object.entries(hosts))
     fs.writeFileSync(`${folder}/${n}.json`, JSON.stringify({ name: n, description: "test", path: p, type: "stdio", allowed_origins: [origin] }))
 
+  // The extension as it is built, and beside it what only the tests need.
+  const extension = `${dir}/extension`, manifest = JSON.parse(fs.readFileSync(`${root}/extension/dist/manifest.json`, "utf8"))
+  fs.cpSync(`${root}/extension/dist`, extension, { recursive: true })
+  fs.copyFileSync(`${root}/tests/browser/bench.js`, `${extension}/bench.js`)
+  manifest.background.service_worker = "bench.js"
+  fs.writeFileSync(`${extension}/manifest.json`, JSON.stringify(manifest))
+
   const site = await startSite()
   const children = []
   const run = (cmd, args) => { const c = spawn(cmd, args, { env, detached: true, stdio: "ignore" }); c.on("error", (e) => console.error(cmd, e.message)); children.push(c); return c }
@@ -60,18 +69,23 @@ export async function startLab(kind, { where = "profile" } = {}) {
     run("Xvfb", [env.DISPLAY, "-screen", "0", "1440x960x24"])
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
-    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${root}/extension/dist`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", `${site.url}/user`])
+    const browser = run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${extension}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", `${site.url}/user`])
     const port = Number(await until(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim(), "the host's port", 25_000))
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
+    let agents = 0
+    /** Another agent on a connection of its own. `ask` gives the value, or `error` with a code. */
     const agent = async () => {
-      const c = await connect(port)
-      const ask = async (request) => { c.send(JSON.stringify(request)); const r = await c.replies.next(); if (!r) throw new Error("host closed the connection"); return JSON.parse(r) }
-      const must = async (request) => { const r = await ask(request); if (r.error) throw new Error(`${request.do}: ${r.error}`); return r }
-      return { ...c, ask, must }
+      const c = await connect(port), id = `agent-${agents++}`, secret = createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
+      const a = await new Agent(id, secret, (m) => c.send(JSON.stringify(m)), async () => { const m = await c.replies.next(); return m && JSON.parse(m) }).hello()
+      const ask = async ({ do: action, timeoutMs, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs }); return r.ok ? r.value : { error: r.error.code, message: r.error.message } }
+      const must = async (request) => { const r = await ask(request); if (r.error) throw new Error(`${request.do}: ${r.error}: ${r.message}`); return r }
+      // The extension adds the agents while the browser starts.
+      await until(async () => (await ask({ do: "list" })).error !== "not_signed_in", "the agent's key")
+      return { id, secret, ask, must }
     }
     const screenshot = (file) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1440x960", "-i", env.DISPLAY, "-frames:v", "1", file], { env })
-    return { kind, site, x, env, port, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
+    return { kind, site, x, env, port, portFile, agent, stop, browser, screenshot, version: execFileSync(program, ["--version"], { encoding: "utf8" }).trim() }
   } catch (e) { await stop(); throw e }
 }
 
