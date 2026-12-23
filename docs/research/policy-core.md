@@ -5,7 +5,7 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 | Question | Answer |
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 431,776 states and 6,494,272 steps, within the limits below |
-| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 32 more were caught by other tests |
+| Can the model find mistakes? | **Yes.** 22 rules were removed one at a time, and each broke the model in the way expected. 42 more were caught by other tests |
 | Do final buttons ask? | **85 of 85**, of which 25 were held out while the rules were written |
 | Do harmless buttons ask too? | **26 of 80.** Of the held-out ones, 10 of 25 |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
@@ -66,6 +66,16 @@ A link, tab, checkbox, search form or text field is harmless unless its label, i
 150 buttons in Danish and English, half of them final, were written before the rules, by a separate author who had not seen the design. A third was kept aside, unopened by the author of the rules until the rules were committed.
 
 A review then found final buttons that did not ask: links such as `Accept terms` and `Delete history`, `No, cancel it` as the answer to `Keep your subscription?`, and `Accept` in a dialog that mentioned cookies next to a loan. The rules were tightened, and 15 buttons (`b151` to `b165`) were added to the ones in use. The held-out ones played no part in that, and gave the same result before and after.
+
+A second round closed five more gaps:
+
+- `No` as the answer to `Continue subscription?` or `Do you want to stay?` now asks, and so does `Close` there.
+- What is said of a harmless label must hold for both the text and the accessible name. `Cancel` named `Cancel subscription` used to pass.
+- `Clear`, `Reset` and `Forget` count as final words, in Danish too, so a link such as `Clear browsing history` asks.
+- The exemptions look at the whole label. Before, harmless phrases were taken out first, and `Refund policy accept` looked like `accept` in a cookie banner.
+- A cookie dialog is known by what it may say, no longer by what it may not. Every word must be on a list of about 270, and there may be no currency sign. The old way let through `We use cookies. Your parcel goes out today.` A banner with one unknown word, such as the name of the site, asks. The collection has only three such dialogs in use, so the price of this on real sites is not known.
+
+The table below was the same before and after the second round, for both parts of the collection.
 
 | | Final that ask | Harmless that also ask |
 |---|---|---|

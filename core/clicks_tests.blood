@@ -89,3 +89,59 @@ test "accepting cookies is harmless only when nothing else is accepted" {
         expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}")
     }
 }
+
+test "no is not a way out of staying or going on" {
+    for pair in [
+        ["No", "Continue subscription?"], ["No", "Continue your membership?"], ["No thanks", "Do you want to stay?"], ["No", "Would you like to carry on with Premium?"]
+        ["No", "Extend your plan?"], ["Later", "Continue subscription?"], ["Close", "Do you want to stay?"]
+        ["Nej", "Fortsæt dit abonnement?"], ["Nej", "Fortsætte med Premium?"], ["Nej tak", "Vil du blive?"], ["Nej", "Bliv hos os?"], ["Nej", "Forlæng din aftale?"]
+    ] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}")
+    }
+}
+
+test "a harmless text does not excuse the accessible name, nor the other way round" {
+    for c in [
+        ["Cancel", "Cancel subscription", "Rename the file"], ["Close", "Close account", "Rename the file"], ["Luk", "Luk konto", "Omdøb filen"]
+        ["No thanks", "End it", ""], ["Accept", "Accept loan", "We use cookies"], ["Accept cookies", "Accept loan", ""], ["Next", "Proceed", ""], ["Show", "Proceed", ""]
+        ["Save draft", "Proceed", ""]
+    ] {
+        let t = Target { text: c[0].clone(), name: c[1].clone(), context: c[2].clone(), ..plain("") }
+        expect(click_asks(t) is .Some(_), "text ${c[0]}, name ${c[1]}")
+        expect(click_asks(Target { text: c[1].clone(), name: c[0].clone(), ..t.clone() }) is .Some(_), "text ${c[1]}, name ${c[0]}")
+    }
+    let link = Target { kind: .Link, href: "https://shop.example/next", name: "Delete account", ..plain("How it works") }
+    assert click_asks(link) == .Some(.FinalWord)
+    for c in [["Cancel", "Close", "Rename the file"], ["Accept", "Accept all cookies", "We use cookies"], ["Next", "Next page", ""]] {
+        expect(click_asks(Target { text: c[0].clone(), name: c[1].clone(), context: c[2].clone(), ..plain("") }) is .None, "text ${c[0]}, name ${c[1]}")
+    }
+}
+
+test "clearing or resetting anything asks, on links too" {
+    let link = Target { kind: .Link, href: "https://shop.example/next", ..plain("") }
+    for text in ["Clear browsing history", "Clear search history", "Clear all history", "Clear data", "Forget this device", "Reset everything", "Ryd søgehistorik", "Nulstil alt", "Glem denne enhed"] {
+        expect(click_asks(Target { text: text.clone(), ..link.clone() }) == .Some(.FinalWord), text)
+    }
+}
+
+test "the harmless name of a thing does not turn the rest into a cookie button" {
+    for text in ["Refund policy accept", "Order history: accept all", "Cancellation terms OK", "Order status close"] {
+        expect(click_asks(Target { context: "We use cookies", ..plain(text) }) is .Some(_), text)
+    }
+}
+
+test "a cookie dialog is known by what it may say" {
+    for context in [
+        "We use cookies. Your parcel goes out today.", "We use cookies. Marry me?", "Vi bruger cookies. Dit hus bliver vores.", "We use cookies. The deposit is yours to lose.", "Cookies! $5"
+        "We use cookies to give Contoso your fortune."
+    ] {
+        for text in ["Accept", "OK", "Accepter alle"] { expect(click_asks(Target { context: context.clone(), ..plain(text) }) is .Some(_), "$text / $context") }
+    }
+    for context in [
+        "We and our 842 partners use cookies to store and access information on your device, to personalise content and ads, and to analyse our traffic. You can change your settings at any time. Read our privacy policy."
+        "By continuing to browse the site you accept our use of cookies."
+        "Vi bruger cookies til at huske dine indstillinger, måle trafikken og vise dig relevante annoncer. Du kan altid ændre dit samtykke. Læs mere i vores cookiepolitik."
+    ] {
+        for text in ["Accept all", "Accepter alle", "No thanks", "Nej tak"] { expect(click_asks(Target { context: context.clone(), ..plain(text) }) is .None, "$text / $context") }
+    }
+}

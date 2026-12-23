@@ -159,10 +159,10 @@ priv fn leads_somewhere(href: str) -> bool {
 /// Why clicking `t` needs the user, or `.None` when it is known to be harmless.
 pub fn click_asks(t: Target) -> Option<Why> {
     if t.kind is .Field { return .None }
-    let text = without(words(t.text), NOT_FINAL)
-    let name = without(words(t.name), NOT_FINAL)
     let context = words(t.context)
-    let label = if is_blank(text) { name.clone() } else { text.clone() }
+    // The text and the accessible name. What is said of a harmless label must hold for both.
+    let labels: Vec<str> = []
+    for label in [words(t.text), words(t.name)] { if !is_blank(label) { labels.push(label.clone()) } }
     if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }
 
     let is_link = (t.kind is .Link) && leads_somewhere(t.href)
@@ -175,16 +175,25 @@ pub fn click_asks(t: Target) -> Option<Why> {
         }
     }
 
-    if dismisses(t, label, context) || declines(t, label, context) { return .None }
-    if is_about_cookies(t, label, context) && !is_blank(label) && is_blank(without(label, COOKIES)) { return .None }
-    let describes = is_link && starts_with_any(label, ABOUT_FIRST)
-    if !describes && (has_any(text, FINAL_WORDS) || has_any(name, FINAL_WORDS)) { return .Some(.FinalWord) }
+    if leaves(t, labels, context) || accepts_cookies(labels, t.context) { return .None }
+    let describes = is_link && all(labels, { l => starts_with_any(l, ABOUT_FIRST) })
+    if !describes {
+        for label in labels { if has_any(without(label, NOT_FINAL), FINAL_WORDS) { return .Some(.FinalWord) } }
+    }
     if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
+    // `Close` could close the thing itself.
+    if asks_to_keep(t, context) { for label in labels { if is_any(label, CANCELLING) { return .Some(.FinalContext) } } }
 
     if is_link || t.kind is .Summary { return .None }
-    if is_blank(label) { return .Some(.NoLabel) }
+    if labels.is_empty() { return .Some(.NoLabel) }
     if t.kind is .Tab || t.kind is .Toggle || is_search(t.form) { return .None }
-    if is_harmless(label) { .None } else { .Some(.Unplaced) }
+    if all(labels, { l => is_harmless(l) }) { .None } else { .Some(.Unplaced) }
+}
+
+/// Whether there is a label and `holds` is true of every one.
+priv fn all(labels: Vec<str>, holds: str -> bool from {}) -> bool {
+    for label in labels { if !holds(label) { return false } }
+    !labels.is_empty()
 }
 
 priv fn is_search(f: Form) -> bool {
@@ -194,11 +203,19 @@ priv fn is_search(f: Form) -> bool {
     }
 }
 
-/// A button that leaves a dialog. `Cancel` in a dialog about cancelling, or about something that can
-/// be cancelled, could mean either.
-priv fn dismisses(t: Target, label: str, context: str) -> bool {
-    if !(t.kind is .Button) || is_blank(context) || is_blank(label) { return false }
-    if has_stem(context, KEEPING) { return false }
+/// Whether the dialog asks if something should go on. Cookie banners say `by continuing`.
+priv fn asks_to_keep(t: Target, context: str) -> bool { has_stem(context, KEEPING) && !is_only_about_cookies(t.context) }
+
+/// A button that leaves a dialog, or says no with or without one. In a dialog that asks whether
+/// something should go on, leaving may be what ends it.
+priv fn leaves(t: Target, labels: Vec<str>, context: str) -> bool {
+    if !(t.kind is .Button) || asks_to_keep(t, context) { return false }
+    all(labels, { l => dismisses(l, context) || declines(l) })
+}
+
+/// `Cancel` in a dialog about cancelling, or about something that can be cancelled, could mean either.
+priv fn dismisses(label: str, context: str) -> bool {
+    if is_blank(context) { return false }
     if is_any(label, CANCELLING) {
         if has_stem(context, AGREEMENTS) { return false }
     } else if !is_blank(without(label, DISMISSING)) { return false }
@@ -208,19 +225,21 @@ priv fn dismisses(t: Target, label: str, context: str) -> bool {
     true
 }
 
-/// `No thanks` and the like, which mean the same with or without a dialog, except as the answer to
-/// whether something should be kept.
-priv fn declines(t: Target, label: str, context: str) -> bool {
-    t.kind is .Button && !has_stem(context, KEEPING) && starts_with_any(label, "no\nnej") && is_blank(without(label, DISMISSING))
-}
+/// `No thanks` and the like, which mean the same with or without a dialog.
+priv fn declines(label: str) -> bool { starts_with_any(label, "no\nnej") && is_blank(without(label, DISMISSING)) }
 
 /// Whether accepting means accepting cookies: the label says so, or the dialog is about nothing else.
-priv fn is_about_cookies(t: Target, label: str, context: str) -> bool {
-    if has_any(label, "cookies\ncookie") { return true }
-    if !has_any(context, "cookies\ncookie") { return false }
-    for c in t.context.chars() { if c == '$' || c == 0xa3 || (c >= 0x20a0 && c <= 0x20cf) { return false } }
-    let rest = without(context, COOKIE_TALK)
-    !has_stem(rest, FINAL_STEMS) && !has_stem(rest, AGREEMENTS) && !has_stem(rest, COMMITMENTS) && !has_any(rest, MONEY)
+priv fn accepts_cookies(labels: Vec<str>, context: str) -> bool {
+    let said = is_only_about_cookies(context)
+    for label in labels { if has_any(label, "cookies\ncookie") { said = true } }
+    said && all(labels, { l => is_blank(without(l, COOKIES)) })
+}
+
+/// Known by what it may say. What it may not say has no end.
+priv fn is_only_about_cookies(context: str) -> bool {
+    for c in context.chars() { if c == '$' || (c >= 0xa2 && c <= 0xa5) || (c >= 0x20a0 && c <= 0x20cf) { return false } }
+    let said = words(context)
+    !hides_something(context) && has_any(said, "cookies\ncookie") && is_blank(without(without(said, COOKIES), COOKIE_TALK))
 }
 
 priv fn is_harmless(label: str) -> bool {
