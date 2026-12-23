@@ -79,7 +79,7 @@ To stop that machine, remove the line, and the agent in the extension. A connect
 Needs Linux on x86-64, Node 22 or newer, and Clang and LLD 19 (`clang-19`, `lld-19`). The Blood compiler is downloaded at a pinned version and checked.
 
 ```sh
-scripts/check.sh                    # check, lint, build and every test that needs no browser; three to four minutes
+scripts/check.sh                    # check, lint, build and every test that needs no browser; about five minutes
 scripts/build-windows-objects.sh    # compile the host for Windows, without linking
 tests/browser/run-all.sh            # the browser measurements and frame tests; disposable machine only
 ```
