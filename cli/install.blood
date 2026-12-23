@@ -189,11 +189,33 @@ priv fn is_ours(path: str) -> bool needs { std.sys.Fs } {
     field_text(std.json.Value.parse(text) ?? return false, "name") == HOST_NAME
 }
 
+/// Whether what `reg query` prints about a key is nothing but keys in `gone`. A key without any values
+/// and keys of its own prints nothing.
+pub fn is_left_empty(text: str, gone: Vec<str>) -> bool {
+    for line in text.lines() {
+        let at = std.text.ascii_lower_str(line.trim()).replace("hkey_current_user\\", "hkcu\\")
+        if at.is_empty() { continue }
+        let known = false
+        for key in gone { if std.text.ascii_lower_str(key) == at { known = true } }
+        if !known { return false }
+    }
+    true
+}
+
+/// Whether the folder would be empty without what is in `gone`.
+priv fn holds_only(folder: str, gone: Vec<str>) -> bool needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(folder) ?? return false
+    for e in entries { if !gone.contains(join(folder, e.name)) { return false } }
+    true
+}
+
 /// Returns what was removed, or would be.
 pub fn uninstall(dry_run: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Stuck } {
     let receipt = state_file("installed") ?? fail Stuck { why: "no folder for $NAME's files; set HOME" }
     let pieces = read_receipt(receipt)?
     let done: Vec<str> = []
+    // What a dry run counts as removed.
+    let gone: Vec<str> = [receipt.clone()]
     pieces.reverse()
     for p in pieces {
         match p {
@@ -202,24 +224,32 @@ pub fn uninstall(dry_run: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std
                 if !(std.sys.Fs.exists(at) ?? false) { continue }
                 if !is_ours(at) { fail Stuck { why: "$at has been changed into something else; remove it by hand" } }
                 if !dry_run { try { std.sys.Fs.remove(at)? } catch { e => fail stuck(e) } }
+                gone.push(at.clone())
                 done.push("manifest  $at")
             }
             .Key(at) => {
                 if registry(["query", at.clone()]) is .None { continue }
                 if !dry_run && registry(["delete", at.clone(), "/f"]) is .None { fail Stuck { why: "the registry key $at could not be removed" } }
+                gone.push(at.clone())
                 done.push("registry  $at")
             }
             .Branch(at) => {
-                // Others may have put something there since. An empty key prints nothing.
+                // Others may have put something there since.
                 let .Some(text) = registry(["query", at.clone()]) else { continue }
-                if dry_run || (text.trim().is_empty() && registry(["delete", at.clone(), "/f"]) is .Some(_)) { done.push("registry  $at") }
+                if !is_left_empty(text, if dry_run { gone.clone() } else { Vec.new<str>() }) { continue }
+                if !dry_run && registry(["delete", at.clone(), "/f"]) is .None { continue }
+                gone.push(at.clone())
+                done.push("registry  $at")
             }
         }
     }
     if !dry_run && !pieces.is_empty() { try { std.sys.Fs.remove(receipt)? } catch { e => fail stuck(e) } }
     for p in pieces {
         // A folder that others use now is not empty, and stays.
-        if p is .Folder(at) && (dry_run || (try std.sys.Fs.remove(at)) is .Ok(_)) { done.push("folder    $at") }
+        if p is .Folder(at) && (if dry_run { holds_only(at, gone) } else { (try std.sys.Fs.remove(at)) is .Ok(_) }) {
+            gone.push(at.clone())
+            done.push("folder    $at")
+        }
     }
     done
 }

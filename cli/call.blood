@@ -1,5 +1,8 @@
 /// One call from an agent: connect to the host, say hello, sign, send, and wait for the answer. The
 /// host may be anyone's program, so nothing it says is believed further than it can do harm.
+///
+/// A `Call` never waits by itself. Whoever has one waits in a poll loop and hands it the events, so the
+/// command line can have one under way and the MCP server many.
 namespace host
 
 const SECOND: u64 = 1_000_000_000
@@ -60,54 +63,6 @@ pub enum Answer {
     Lost(str)
 }
 
-/// A connection with a time limit on everything.
-struct Line {
-    poll: std.sys.Poller
-    rx: std.bytes.Bytes
-    tx: std.bytes.Bytes
-}
-
-enum Heard {
-    Message(Vec<u8>)
-    Closed
-    Late
-}
-
-/// Sends what there is to send and waits for one message.
-priv fn Line.hear(mut l: Line, fd: std.os.Fd, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
-    let events: Vec<std.sys.PollEvent> = []
-    loop {
-        match take_frame(mut l.rx, FROM_BROWSER_MAX) {
-            .Frame(body) => return .Message(move body)
-            .TooLarge(_) => return .Closed
-            .Partial => {}
-        }
-        let now = std.sys.Clock.now()
-        if now >= until { return .Late }
-        let read = std.sys.Interest.of(.Readable)
-        let want = if l.tx.len() > 0 { read.with(.Writable) } else { read }
-        if (try std.sys.Poll.modify(mut l.poll, fd.borrow().raw_fd(), std.sys.Token { raw: 0 }, want)) is .Err(_) { return .Closed }
-        events.clear()
-        if (try std.sys.Poll.wait(mut l.poll, mut events, .Some(until - now))) is .Err(_) { return .Closed }
-        for event in events {
-            if event.writable && l.tx.len() > 0 {
-                let sent = try std.sys.Net.send_from(fd, l.tx, 0)
-                match sent {
-                    .Ok(n) => l.tx.consume(n)
-                    .Err(e) => { if !(e.kind is .WouldBlock) { return .Closed } }
-                }
-            }
-            if event.readable || event.hangup || event.error {
-                let got = try std.sys.Net.recv_upto(fd, mut l.rx, 1_048_576)
-                match got {
-                    .Ok(n) => { if n == 0 { return .Closed } }
-                    .Err(e) => { if !(e.kind is .WouldBlock) { return .Closed } }
-                }
-            }
-        }
-    }
-}
-
 /// What a message from the extension says, as far as a client cares.
 @derive(Eq)
 pub enum Said {
@@ -154,67 +109,224 @@ pub fn find_port() -> Result<u16, str> needs { std.sys.Env, std.sys.Fs } {
     .Ok(port.to_u16())
 }
 
-/// Makes the call. Without a secret it only says hello, and `Value(Null)` means that an extension
-/// answered.
-pub fn speak(agent: str, secret: Option<Vec<u8>>, r: Request) -> Answer
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
-    let port = match find_port() { .Ok(port) => port, .Err(why) => return .Unreachable(why) }
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: CONNECT_S, nsec: 0 })) ?? return .Unreachable("the browser has closed, or the $NAME extension is switched off")
-    defer std.sys.Net.close_quiet(move fd)
-    let gone = "the $NAME extension does not answer"
-    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) { return .Unreachable(gone.clone()) }
-    let poll = std.sys.Poll.open() ?? return .Unreachable(gone.clone())
-    let line = Line { poll, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
-    defer { let _ = try std.sys.Poll.close(mut line.poll) }
-    if (try std.sys.Poll.register(mut line.poll, fd.borrow().raw_fd(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))) is .Err(_) { return .Unreachable(gone.clone()) }
-    push_frame(mut line.tx, b"{\"v\":1,\"type\":\"hello\"}")
-    let until = std.sys.Clock.now() + HELLO_NS
-    let session = ""
-    while session.is_empty() {
-        let .Message(body) = line.hear(fd, until) else { return .Unreachable(gone.clone()) }
-        match read_message(body, "") {
-            .Welcome(text) => {
-                if !is_session(text) { return .Unreachable("what answers at the port is not the $NAME extension") }
-                session = text
-            }
-            .Result(answer) => return answer
-            _ => {}
+@derive(Copy)
+enum Stage {
+    /// Not begun, or over.
+    Idle
+    /// Waiting for the welcome.
+    Hello
+    /// The call is on its way or carried out.
+    Sent
+}
+
+pub struct Call {
+    agent: str
+    /// Empty when there is nothing to do but say hello.
+    pub secret: Vec<u8>
+    pub request: Request
+    session: str = ""
+    fd: i32 = -1
+    rx: std.bytes.Bytes
+    tx: std.bytes.Bytes
+    writing: bool = false
+    stage: Stage = .Idle
+    /// When to give up.
+    pub until: u64 = 0
+    again: bool = false
+    cancelled: bool = false
+    /// Why the user is being asked, once the extension has said so.
+    pub waits: Option<str> = .None
+    pub answer: Option<Answer> = .None
+}
+
+/// Without a secret it only says hello, and `Value(Null)` means that an extension answered.
+pub fn Call.new(agent: str, move secret: Vec<u8>, move request: Request) -> Call {
+    Call { agent: agent.clone(), secret, request, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
+}
+
+/// Connects and says hello. `token` is what the events for this call carry.
+pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let port = match find_port() { .Ok(port) => port, .Err(why) => { c.answer = .Some(.Unreachable(why)); return } }
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: CONNECT_S, nsec: 0 })) ?? {
+        c.answer = .Some(.Unreachable("the browser has closed, or the $NAME extension is switched off"))
+        return
+    }
+    let ready = try std.sys.Net.set_nonblocking(fd, true)
+    c.fd = std.os.into_raw(move fd)
+    c.rx.clear()
+    c.tx.clear()
+    push_frame(mut c.tx, b"{\"v\":1,\"type\":\"hello\"}")
+    c.writing = true
+    c.stage = .Hello
+    c.until = std.sys.Clock.now() + HELLO_NS
+    let known = try std.sys.Poll.register(mut poll, c.fd, std.sys.Token { raw: token }, std.sys.Interest.of(.Readable).with(.Writable))
+    if (ready is .Err(_)) || (known is .Err(_)) { c.lose("the $NAME extension does not answer") }
+}
+
+/// The answer never comes. What that means depends on whether the call was on its way.
+priv fn Call.lose(mut c: Call, why: str) {
+    c.answer = .Some(if c.stage is .Sent { Answer.Lost(why.clone()) } else { .Unreachable("the $NAME extension does not answer") })
+}
+
+/// Sends and receives what `event` allows, and reads what has come. `answer` is set when it is over.
+pub fn Call.turn(mut c: Call, mut poll: std.sys.Poller, event: std.sys.PollEvent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    if (c.stage is .Idle) || (c.answer is .Some(_)) { return }
+    let closed = false
+    let fd = std.os.from_raw(c.fd)
+    if event.writable && c.tx.len() > 0 {
+        let sent = try std.sys.Net.send_from(fd, c.tx, 0)
+        match sent {
+            .Ok(n) => c.tx.consume(n)
+            .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
         }
     }
-    let key = secret ?? return .Value(.Null)
-    push_call(mut line.tx, agent, key, session, r)
-    if line.tx.len() > TO_BROWSER_MAX - 64 {
-        return .Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false) }
-    }
-    let until = std.sys.Clock.now() + r.timeout_ms * 1_000_000 + GRACE_NS
-    let asked = false
-    loop {
-        match line.hear(fd, until) {
-            .Message(body) => {
-                match read_message(body, r.id) {
-                    .Result(answer) => return answer
-                    .Waiting { reason, ms } => {
-                        // Once, or a false host could keep the call open for ever.
-                        if !asked {
-                            asked = true
-                            until = std.sys.Clock.now() + (std.num.min(ms, USER_MS) + r.timeout_ms) * 1_000_000 + GRACE_NS
-                            std.sys.Stdio.eprintln("waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${r.id}")
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            .Closed => return .Lost("the connection to the browser ended before the answer came")
-            .Late => return .Lost("no answer came in time")
+    if event.readable || event.hangup || event.error {
+        let got = try std.sys.Net.recv_upto(fd, mut c.rx, 1_048_576)
+        match got {
+            .Ok(n) => { if n == 0 { closed = true } }
+            .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
         }
+    }
+    let _ = std.os.into_raw(move fd)
+    while c.answer is .None {
+        match take_frame(mut c.rx, FROM_BROWSER_MAX) {
+            .Frame(body) => c.heard(body)
+            .TooLarge(_) => { closed = true; break }
+            .Partial => break
+        }
+    }
+    // The extension has started again since the hello. Nothing that changes a page is sent twice,
+    // because only the host says that the first one was not carried out.
+    if c.answer is .Some(.Refused { code, .. }) && code == "session_expired" && is_repeatable(c.request.action) && !c.again && !c.cancelled {
+        c.again = true
+        c.answer = .None
+        c.hang_up(mut poll)
+        c.begin(mut poll, event.token.raw)
+        return
+    }
+    if c.answer is .None && closed { c.lose("the connection to the browser ended before the answer came") }
+    if c.answer is .None { c.watch(mut poll, event.token.raw) }
+}
+
+/// Asks for write events only while there is something to write.
+priv fn Call.watch(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std.sys.Poll } {
+    let write = c.tx.len() > 0
+    if write == c.writing { return }
+    c.writing = write
+    let read = std.sys.Interest.of(.Readable)
+    if (try std.sys.Poll.modify(mut poll, c.fd, std.sys.Token { raw: token }, if write { read.with(.Writable) } else { read })) is .Err(_) {
+        c.lose("the connection to the browser ended before the answer came")
     }
 }
 
-priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, r: Request) {
+priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
+    if c.stage is .Hello {
+        match read_message(body, "") {
+            .Welcome(session) => {
+                if !is_session(session) { c.answer = .Some(.Unreachable("what answers at the port is not the $NAME extension")); return }
+                if c.secret.is_empty() { c.answer = .Some(.Value(.Null)); return }
+                c.session = session
+                c.send()
+            }
+            .Result(answer) => c.answer = .Some(answer)
+            _ => {}
+        }
+        return
+    }
+    match read_message(body, c.request.id) {
+        .Result(answer) => c.answer = .Some(answer)
+        .Waiting { reason, ms } => {
+            // Once, or a false host could keep the call open for ever.
+            if c.waits is .None {
+                c.waits = .Some(reason)
+                c.until = std.sys.Clock.now() + (std.num.min(ms, USER_MS) + c.request.timeout_ms) * 1_000_000 + GRACE_NS
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn Call.send(mut c: Call) needs { std.sys.Clock } {
+    let call = std.bytes.Bytes.new()
+    push_call(mut call, c.agent, c.secret, c.session, 1, c.request)
+    if call.len() > TO_BROWSER_MAX - 64 {
+        c.answer = .Some(.Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false) })
+        return
+    }
+    c.tx.push_bytes(call)
+    c.stage = .Sent
+    c.until = std.sys.Clock.now() + c.request.timeout_ms * 1_000_000 + GRACE_NS
+}
+
+/// Gives up when the time has run out.
+pub fn Call.late(mut c: Call, now: u64) {
+    if !(c.stage is .Idle) && c.answer is .None && now >= c.until { c.lose("no answer came in time") }
+}
+
+/// Gives up a call that has not been sent, and says whether it could.
+pub fn Call.recall(mut c: Call) -> bool {
+    if (c.answer is .Some(_)) || (c.stage is .Sent) { return false }
+    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false) })
+    true
+}
+
+/// Tells the extension to stop, on the same connection, so that it cannot come before the call itself.
+/// The call then ends with its own answer, soon or at the latest when `until` is up.
+pub fn Call.cancel(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std.sys.Clock, std.sys.Poll } {
+    if c.recall() || (c.answer is .Some(_)) { return }
+    c.cancelled = true
+    let r = Request.new("cancel")
+    r.id = if c.request.id == "stop" { "stop-it" } else { "stop" }
+    r.text("call", c.request.id)
+    push_call(mut c.tx, c.agent, c.secret, c.session, 2, r)
+    c.until = std.num.min(c.until, std.sys.Clock.now() + HELLO_NS)
+    c.watch(mut poll, token)
+}
+
+/// Closes the connection. The host then tells the extension, which cancels what is still under way.
+pub fn Call.hang_up(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    if c.fd < 0 { return }
+    let _ = try std.sys.Poll.deregister(mut poll, c.fd)
+    std.sys.Net.close_quiet(std.os.from_raw(c.fd))
+    c.fd = -1
+    c.stage = .Idle
+}
+
+/// Closes the connection and forgets the secret.
+pub fn Call.end(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    c.hang_up(mut poll)
+    c.secret.zeroize()
+}
+
+/// Makes one call and waits for what comes of it.
+pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let c = Call.new(agent, move secret, move r)
+    let poll = std.sys.Poll.open() ?? { c.secret.zeroize(); return .Unreachable("the system gives no way to wait for an answer") }
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    let events: Vec<std.sys.PollEvent> = []
+    let said = false
+    c.begin(mut poll, 0)
+    while c.answer is .None {
+        let now = std.sys.Clock.now()
+        events.clear()
+        if c.until > now && (try std.sys.Poll.wait(mut poll, mut events, .Some(c.until - now))) is .Err(_) { c.lose("the connection to the browser ended before the answer came"); break }
+        for event in events { c.turn(mut poll, event) }
+        c.late(std.sys.Clock.now())
+        if !said && c.waits is .Some(reason) {
+            said = true
+            std.sys.Stdio.eprintln("waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${c.request.id}")
+        }
+    }
+    c.end(mut poll)
+    c.answer ?? .Lost("")
+}
+
+priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, seq: u64, r: Request) {
     let body = r.body()
     let call = std.bytes.Bytes.new()
-    call.push_str("{\"v\":1,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":1,\"body\":")
+    call.push_str("{\"v\":1,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":$seq,\"body\":")
     std.json.push_str(mut call, body)
-    call.push_str(",\"mac\":\"${sign(secret, agent, session, 1, body)}\"}")
+    call.push_str(",\"mac\":\"${sign(secret, agent, session, seq, body)}\"}")
     push_frame(mut out, call)
 }

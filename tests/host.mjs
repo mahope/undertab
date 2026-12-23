@@ -43,8 +43,14 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "undertab-test-"))
 process.on("exit", () => fs.rmSync(scratch, { recursive: true, force: true }))
 let hosts = 0
 
+/** What a test has started and may not have got to the end of. Call `endAll` when the file is done, or
+ * `node --test` waits for ever for what a failed test left running. */
+const running = new Set()
+export const endAll = () => { for (const child of running) child.kill("SIGKILL") }
+export function track(child) { running.add(child); child.on("close", () => running.delete(child)); return child }
+
 export async function startHost(args = [ORIGIN], portFile = path.join(scratch, `port-${++hosts}`)) {
-  const child = spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, UNDERTAB_PORT_FILE: portFile } })
+  const child = track(spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, UNDERTAB_PORT_FILE: portFile } }))
   let stderr = ""
   child.stderr.on("data", (d) => (stderr += d))
   child.stdin.on("error", () => {})

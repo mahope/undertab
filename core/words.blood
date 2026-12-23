@@ -658,40 +658,40 @@ opretholde
 forny
 """
 
-/// Words of an answer that may end what a dialog asks to keep. They matter for what would otherwise
-/// pass there: labels that begin by showing something (`See you later`), tabs and switches.
-const WAYS_OUT: str = """
-no
-nope
-not
-stop
-end
-quit
-exit
-skip
-back
-dismiss
-close
-cancel
-later
-leave
-hide
-collapse
-without
-nej
-ikke
-stop
-afslut
-afbryd
-spring over
-tilbage
-annuller
-fortryd
-luk
-senere
-forlad
-skjul
-uden
+/// The only labels that do not ask in such a dialog, each one whole. They explain the thing, or keep
+/// somebody logged in. A label belongs here only if it cannot be read as an answer.
+const HARMLESS_WHEN_KEEPING: str = """
+details
+see details
+show details
+view details
+more information
+learn more
+read more
+how it works
+see benefits
+show benefits
+terms and conditions
+privacy policy
+keep me logged in
+keep me signed in
+stay logged in
+stay signed in
+remember me
+detaljer
+se detaljer
+vis detaljer
+mere information
+læs mere
+sådan virker det
+sådan fungerer det
+se fordele
+vis fordele
+vilkår og betingelser
+privatlivspolitik
+forbliv logget ind
+hold mig logget ind
+husk mig
 """
 
 /// Every word a dialog about cookies and nothing else may hold, besides `COOKIES`, phrases first. A dialog with any

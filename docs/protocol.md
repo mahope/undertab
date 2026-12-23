@@ -2,7 +2,7 @@
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
-Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest. Of the values under "Actions", `click` gives only `sent` so far, not `changed` and `opened`.
+Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), and the [extension's side](../extension/src/calls.ts) of everything up to "Results". Of the actions, the extension carries out `open`, `list`, `close`, `fill`, `select`, `click` and `cancel`; it finds elements by `selector` alone and answers `not_supported` to the rest. Of the values under "Actions", `click` gives only `sent` so far, not `changed` and `opened`.
 
 **Clicks do not ask yet.** There is no window to ask in, so the test build judges a click as writing, and buying, sending and deleting are not stopped. Nor is there a window to add an agent in, and the state of the core does not survive the worker. The rest of this document is what the next jobs build.
 
@@ -141,7 +141,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
-- `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model.
+- `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
 - After `handoff` the tab belongs to the user and is a foreign tab to the agent.
 - Size of `upload`: the 1 MiB limit covers the whole call. Larger files need a later version.
 
@@ -181,6 +181,22 @@ Clients act on `code`:
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
+
+## Over MCP
+
+`undertab mcp` is a client like the command line, and calls go the same way. There is one tool for each action, with its name and fields. All but `cancel` also take `timeoutMs`, and `id`, so that the agent can cancel a call by name.
+
+| Here | In MCP |
+|---|---|
+| `value` | A text with one field on each line. What a page wrote comes last, each line after `\| ` |
+| The picture from `screenshot` | An image, and its size as text |
+| `error` | A result with `isError`. The first line is `error: ` and the `code`. Then comes whether it was carried out, and what to do. `message` may quote a page, so it is marked like a page's words |
+| No connection, no answer or no key | The same, with the codes `unreachable`, `lost` and `no_key`. More than 32 calls at once: `too_many_calls` |
+| Wrong fields | The same, with `bad_request`. An unknown tool is an error in the protocol of MCP |
+| `waiting` | `notifications/progress`, if the request had a `progressToken`. A call that takes time is heard of every ten seconds in any case |
+| `cancel` | `notifications/cancelled` becomes one, signed, on the connection of the call it stops |
+
+Each call has a connection of its own. Those that change the same tab are sent one at a time, in the order they came, because nothing else keeps two connections in order. The tool `cancel` also stops one that waits its turn, which is then never sent. When nobody answers the first, those that wait for it fail with it. An `id` that a call under way has is refused with `bad_request`.
 
 ## When the user must answer
 
