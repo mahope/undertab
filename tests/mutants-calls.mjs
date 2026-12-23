@@ -1,0 +1,54 @@
+// Removes one check at a time from the extension's side of the protocol and shows that a test notices.
+//   node tests/mutants-calls.mjs [part of a name]
+// Works on copies of what scripts/build.sh made. The mutants of the policy core are in mutants.mjs.
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+const root = path.resolve(import.meta.dirname, "..")
+// [name, file, text to replace, replacement, start of the test that must fail]
+const MUTANTS = [
+  ["the signature is not checked", "keys.js", /if \(![^;\n]*crypto\.subtle\.verify[^;\n]*\)/, "if (await crypto.subtle.verify('HMAC', key, new Uint8Array(32), new Uint8Array(1)))", "nobody is let in"],
+  ["a repeated seq is let in", "keys.js", " || seq <= this.last", "", "nobody is let in"],
+  ["a call from another session is let in", "calls.js", "m.session !== c.session.id", "false", "a call from an old session"],
+  ["a client that has not said hello borrows a session", "calls.js", "const c = this.clients.get(client);\n        if (!c ||", "const c = this.clients.get(client) ?? [...this.clients.values()][0];\n        if (!c ||", "a call from an old session"],
+  ["unknown fields in a call are let in", "calls.js", "if (!Object.hasOwn(checks, name))", "if (false)", "fields nobody knows"],
+  ["unknown fields outside the signature are let in", "calls.js", /m\.type !== "call" \|\| !only\(m, \[[^\]]*\]\)/, 'm.type !== "call"', "fields nobody knows"],
+  ["fields are not looked at", "calls.js", "if (!check(fields[name], fields))", "if (false)", "fields nobody knows"],
+  ["the version is not checked", "calls.js", "if (m.v !== 1)", "if (false)", "another version"],
+  ["an id can be used twice", "calls.js", "if (c.ids.has(id))", "if (false)", "fields nobody knows"],
+  ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],
+  ["what was cancelled begins anyway", "calls.js", /begin: \(\) => \{ stop\.signal\.throwIfAborted\(\);/, "begin: () => {", "a client that leaves"],
+  ["calls on one tab overlap", "calls.js", "await before;", "", "calls that change one tab"],
+  ["nobody says that a call had begun", "calls.js", "sent = true;", "", "a call that takes too long"],
+]
+
+const run = (dir) => new Promise((done) => {
+  let out = ""
+  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", "tests/calls.test.mjs", "tests/keys.test.mjs"], { cwd: dir, timeout: 30_000 })
+  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d))
+  p.on("close", () => done([...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])))
+})
+
+async function attempt([name, file, from, to, test]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "undertab-mutant-"))
+  try {
+    fs.cpSync(path.join(root, "extension/dist"), path.join(dir, "extension/dist"), { recursive: true })
+    fs.mkdirSync(path.join(dir, "tests"))
+    for (const f of ["calls.test.mjs", "keys.test.mjs", "client.mjs"]) fs.copyFileSync(path.join(root, "tests", f), path.join(dir, "tests", f))
+    const target = path.join(dir, "extension/dist", file), source = fs.readFileSync(target, "utf8")
+    if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
+    fs.writeFileSync(target, source.replace(from, () => to))
+    const failed = await run(dir)
+    return failed.some((t) => t.startsWith(test)) ? `caught   ${name}: ${test}` : `PROBLEM  ${name}: ${failed.length ? `only ${failed.join("; ")}` : "survived"}`
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+const jobs = MUTANTS.filter(([name]) => name.includes(process.argv[2] ?? "")), results = []
+let next = 0
+await Promise.all(Array.from({ length: Math.min(4, os.availableParallelism()) }, async () => { while (next < jobs.length) { const n = next++; results[n] = await attempt(jobs[n]) } }))
+console.log(results.join("\n"))
+const bad = results.filter((r) => r.startsWith("PROBLEM")).length
+console.log(`${results.length - bad} of ${results.length} caught`)
+process.exit(bad || !results.length ? 1 : 0)

@@ -30,7 +30,7 @@ const out = await withLab(kind, {}, async (lab) => {
     if (site.hits.has(id)) throw new Error(`${name}: counted before the click`)
     const seen = site.user.events.length, open = windows()
     const from = performance.now()
-    const r = await a.ask({ do: method, tab, selector: "#t", ...(name.startsWith("iframe") && { frame: "#frame" }) })
+    const r = await a.ask({ do: method, tab, selector: "#t", ...(method === "debugger_click" && name.startsWith("iframe") && { frame: "#frame" }) })
     const ms = Math.round(performance.now() - from)
     let hit = false
     for (let i = 0; i < 24 && !hit; i++) { await sleep(50); hit = site.hits.has(id) }
