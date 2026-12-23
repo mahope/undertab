@@ -202,7 +202,16 @@ priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.
         .Ok(r) => r
         .Err(why) => { s.answer_tool(id, modern, refusal("bad_request", false, "$why.", ""), true, ""); return }
     }
+    // The extension does not know of a call that has not been sent.
+    if request.action == "cancel" && s.recall(field_text(arguments, "call")) {
+        s.answer_tool(id, modern, "cancelled: true\n", false, "")
+        return
+    }
     if s.pending.len() >= CALLS_MAX { s.answer_tool(id, modern, refusal("too_many_calls", false, "$CALLS_MAX calls are under way already.", ""), true, ""); return }
+    // The extension cancels by name, and would stop both.
+    for p in s.pending {
+        if !request.id.is_empty() && p.call.request.id == request.id { s.answer_tool(id, modern, refusal("bad_request", false, "${tool.name}: id belongs to a call that is still under way.", ""), true, ""); return }
+    }
     if request.id.is_empty() {
         let random = std.sys.Random.bytes(12) ?? { s.answer_tool(id, modern, refusal("failed", false, "The system gives no random numbers.", ""), true, ""); return }
         request.id = std.enc.base64_str(random, .UrlNoPad)
@@ -214,6 +223,12 @@ priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.
         id: id.clone(), serial: s.serial, modern, progress_token: token, beat_at: std.sys.Clock.now() + BEAT_NS
         changes: if is_repeatable(request.action) { 0 } else { tab }, call: Call.new(s.agent, [], request)
     })
+}
+
+/// Gives up the call with this name if it has not been sent, and says whether there was one.
+priv fn Server.recall(mut s: Server, name: str) -> bool {
+    for p in mut s.pending { if p.call.request.id == name && p.call.recall() { return true } }
+    false
 }
 
 /// The client no longer wants the answer, and must not get one.
@@ -250,7 +265,7 @@ priv fn Server.beat(mut s: Server, now: u64) {
         p.beats += 1
         p.beat_at = now + BEAT_NS
         let reason = p.call.waits ?? ""
-        let what = if !asks { "still under way" } else if is_reason(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
+        let what = if !asks { "still under way" } else if is_code(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
         news.push("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":${p.progress_token},\"progress\":${p.beats},\"message\":\"$what\"}}")
     }
     for line in news { s.say(line) }
@@ -263,6 +278,10 @@ priv fn Server.settle(mut s: Server, mut poll: std.sys.Poller) needs { std.sys.N
         if (s.pending[i].call.answer is .None) && s.pending[i].no_key.is_empty() { i += 1; continue }
         let p = s.pending.remove(i) ?? { return }
         p.call.end(mut poll)
+        // Nobody will answer those that wait for this one either, and each would take seconds to find out.
+        if p.changes != 0 && p.call.answer is .Some(.Unreachable(why)) {
+            for other in mut s.pending { if !other.begun && other.changes == p.changes && other.call.answer is .None { other.call.answer = .Some(.Unreachable(why.clone())) } }
+        }
         if p.id.is_empty() { continue }
         if !p.no_key.is_empty() { s.answer_tool(p.id, p.modern, refusal("no_key", false, "${clean_line(p.no_key)}.", ""), true, ""); continue }
         let answer = p.call.answer ?? .Lost("")

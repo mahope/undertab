@@ -68,7 +68,8 @@ priv fn has_text(v: std.json.Value) -> bool {
     match v {
         .Str(_) => return true
         .List { items } => for i in 0..items.len() { if has_text(items[i]) { return true } }
-        .Object { values, .. } => for i in 0..values.len() { if has_text(values[i]) { return true } }
+        // A name in there can be a page's too: `returned` is not the only object a page can fill.
+        .Object { keys, values } => for i in 0..values.len() { if !keys[i].is_empty() || has_text(values[i]) { return true } }
         _ => {}
     }
     false

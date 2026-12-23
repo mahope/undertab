@@ -249,13 +249,11 @@ priv fn advice(code: str) -> str {
 }
 
 /// A code is one word. Anything else in its place comes from somebody who is not our extension.
-priv fn is_code(code: str) -> bool {
+pub fn is_code(code: str) -> bool {
     if code.is_empty() || code.len() > 40 { return false }
     for i in 0..code.len() { if !((code.byte(i) >= 'a' && code.byte(i) <= 'z') || code.byte(i) == '_') { return false } }
     true
 }
-
-pub fn is_reason(text: str) -> bool { is_code(text) }
 
 /// A refusal for a model. `ours` is written by this program; `theirs` comes through the extension and
 /// may quote a page, so it is marked like everything else from there.

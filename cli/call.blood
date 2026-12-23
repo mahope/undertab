@@ -133,6 +133,7 @@ pub struct Call {
     /// When to give up.
     pub until: u64 = 0
     again: bool = false
+    cancelled: bool = false
     /// Why the user is being asked, once the extension has said so.
     pub waits: Option<str> = .None
     pub answer: Option<Answer> = .None
@@ -196,7 +197,7 @@ pub fn Call.turn(mut c: Call, mut poll: std.sys.Poller, event: std.sys.PollEvent
     }
     // The extension has started again since the hello. Nothing that changes a page is sent twice,
     // because only the host says that the first one was not carried out.
-    if c.answer is .Some(.Refused { code, .. }) && code == "session_expired" && is_repeatable(c.request.action) && !c.again {
+    if c.answer is .Some(.Refused { code, .. }) && code == "session_expired" && is_repeatable(c.request.action) && !c.again && !c.cancelled {
         c.again = true
         c.answer = .None
         c.hang_up(mut poll)
@@ -262,11 +263,18 @@ pub fn Call.late(mut c: Call, now: u64) {
     if !(c.stage is .Idle) && c.answer is .None && now >= c.until { c.lose("no answer came in time") }
 }
 
+/// Gives up a call that has not been sent, and says whether it could.
+pub fn Call.recall(mut c: Call) -> bool {
+    if (c.answer is .Some(_)) || (c.stage is .Sent) { return false }
+    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false) })
+    true
+}
+
 /// Tells the extension to stop, on the same connection, so that it cannot come before the call itself.
 /// The call then ends with its own answer, soon or at the latest when `until` is up.
 pub fn Call.cancel(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std.sys.Clock, std.sys.Poll } {
-    if c.answer is .Some(_) { return }
-    if !(c.stage is .Sent) { c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false) }); return }
+    if c.recall() || (c.answer is .Some(_)) { return }
+    c.cancelled = true
     let r = Request.new("cancel")
     r.id = if c.request.id == "stop" { "stop-it" } else { "stop" }
     r.text("call", c.request.id)

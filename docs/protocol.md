@@ -196,7 +196,7 @@ The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, 
 | `waiting` | `notifications/progress`, if the request had a `progressToken`. A call that takes time is heard of every ten seconds in any case |
 | `cancel` | `notifications/cancelled` becomes one, signed, on the connection of the call it stops |
 
-Each call has a connection of its own. Those that change the same tab are sent one at a time, in the order they came, because nothing else keeps two connections in order.
+Each call has a connection of its own. Those that change the same tab are sent one at a time, in the order they came, because nothing else keeps two connections in order. The tool `cancel` also stops one that waits its turn, which is then never sent. When nobody answers the first, those that wait for it fail with it. An `id` that a call under way has is refused with `bad_request`.
 
 ## When the user must answer
 

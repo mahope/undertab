@@ -112,7 +112,7 @@ test("a page's words stay behind their mark, wherever they come from", limit, as
   const tabs = [{ tab: 1, url: `https://shop.example/#${NASTY}`, title: NASTY }]
   const values = {
     read: { url: NASTY, title: NASTY, outline: NASTY, frames: [{ frame: "f1", url: NASTY, refused: false }] }, open: { tab: 1, url: NASTY, title: NASTY }, list: { tabs }, script: { returned: { [NASTY]: [NASTY] } },
-    select: { selected: [NASTY] }, download: { name: NASTY, size: 3 }, click: { sent: true, changed: true, opened: tabs }, wait: { met: true, a_later_field: NASTY },
+    select: { selected: [NASTY] }, download: { name: NASTY, size: 3 }, click: { sent: true, changed: true, opened: tabs }, wait: { met: true, a_later_field: NASTY }, close: { a_later_field: { [NASTY]: 1 } },
   }
   const b = await startBrowser({ helper }, async ({ action, fields }) => { if (fields.url === "https://fail.example/") throw new Failure("not_found", NASTY); return values[action] })
   for (const version of VERSIONS) {
@@ -200,6 +200,59 @@ test("the `cancel` tool stops a call by the name it was given", limit, async () 
   assert.match(words((await s.call("cancel", { call: "the slow one" })).result).ours, /cancelled: true/)
   assert.equal(words((await slow).result).code, "cancelled")
   await s.stop(); await b.stop()
+})
+
+test("the `cancel` tool stops a call that waits its turn, which then never reaches the extension", limit, async () => {
+  let go; const b = await startBrowser({ helper }, async ({ fields }) => { if (fields.text === "A") await new Promise((r) => (go = r)); return {} }), s = startServer(b)
+  const fill = (text) => s.call("fill", { tab: 1, ref: "e1", text, id: text }), first = fill("A")
+  await until(() => go)
+  const second = fill("B"), third = fill("C")
+  assert.match(words((await s.call("cancel", { call: "B" })).result).ours, /^cancelled: true$/m)
+  const { result } = await second
+  assert.deepEqual([result.isError, words(result).code, words(result).ours.includes("Nothing was carried out")], [true, "cancelled", true])
+  go()
+  for (const c of [first, third]) assert.equal((await c).result.isError, false)
+  assert.deepEqual(b.seen.map((w) => w.fields.text), ["A", "C"])
+  // Over by now, so the extension is asked, and finds nothing.
+  assert.match(words((await s.call("cancel", { call: "B" })).result).ours, /^cancelled: false$/m)
+  await s.stop(); await b.stop()
+})
+
+test("a name that a call under way has is not given to another", limit, async () => {
+  let go; const b = await startBrowser({ helper }, async () => { await new Promise((r) => (go = r)); return { met: true } }), s = startServer(b), wait = (tab) => s.call("wait", { tab, for: "load", id: "n" })
+  const first = wait(1)
+  await until(() => go)
+  assert.equal(words((await wait(2)).result).code, "bad_request")
+  go()
+  assert.equal((await first).result.isError, false)
+  const seen = b.seen.length, again = wait(2)
+  await until(() => b.seen.length > seen)
+  go()
+  assert.equal((await again).result.isError, false)
+  await s.stop(); await b.stop()
+})
+
+test("when nobody answers, the calls that wait their turn fail with the first", limit, async () => {
+  const f = await startFalseHost(helper.secret, () => {}), s = startServer(f), began = Date.now()
+  const results = (await Promise.all(["1", "2", "3", "4"].map((text) => s.call("fill", { tab: 1, ref: "e1", text })))).map((m) => m.result)
+  assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`)
+  for (const r of results) assert.deepEqual([r.isError, words(r).code, words(r).ours.includes("Nothing was carried out")], [true, "unreachable", true])
+  await s.stop(); f.stop()
+})
+
+test("a cancelled call is not tried again when the session has ended", limit, async () => {
+  const f = await startFalseHost(helper.secret, (m, reply) => {
+    if (m.type === "hello") return reply(welcome)
+    const { do: action, call } = JSON.parse(m.body)
+    if (action === "cancel") reply({ v: 1, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
+  })
+  const s = startServer(f), slow = s.call("wait", { tab: 1, for: "load" })
+  await until(() => f.got.length === 2)
+  s.tell("notifications/cancelled", { requestId: slow.id })
+  await until(() => f.got.length >= 3)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(f.got.map((m) => m.type), ["hello", "call", "call"])
+  await s.stop(); f.stop()
 })
 
 test("calls that change one tab go in the order they came, and others need not wait", limit, async () => {

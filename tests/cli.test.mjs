@@ -47,8 +47,8 @@ test("every command sends its call", limit, async () => {
   await Promise.all(commands.map(async ([args, action, fields, input]) => {
     const r = await b.cli(["--json", ...args], { input })
     assert.deepEqual([r.code, r.err], [0, ""], args.join(" "))
-    // A field this program does not know is a page's words if there is any text in it.
-    assert.deepEqual(r.json(), { ok: true, value: { fields }, fromPage: /:"|\["/.test(JSON.stringify(fields)) ? ["fields"] : [] })
+    // A field this program does not know is a page's words if there is any text in it, names too.
+    assert.deepEqual(r.json(), { ok: true, value: { fields }, fromPage: Object.keys(fields).length ? ["fields"] : [] })
     assert.ok(b.seen.some((w) => w.action === action && JSON.stringify(w.fields) === JSON.stringify(fields)), args.join(" "))
   }))
   assert.equal(b.seen.length, commands.length)
