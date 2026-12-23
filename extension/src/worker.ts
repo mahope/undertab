@@ -287,8 +287,9 @@ async function endRefusedCode(): Promise<void> {
   const r = await rules
   await Promise.all(r.coded.map(async ({ tab, agent }) => {
     const page = (await chrome.tabs.get(tab).catch(() => undefined))?.url
-    if (page === undefined || !refusal(r.core, deed(agent, "Script", tab, [page]))) return
-    calls.endWhere((c) => c.agent === agent && c.tab === tab, "script_off", "the user has changed what the agent may do")
+    const why = page && refusal(r.core, deed(agent, "Script", tab, [page]))
+    if (!why) return
+    calls.endWhere((c) => c.agent === agent && c.tab === tab, why, why === "script_off" ? "the user has changed what the agent may do" : refused(why).message)
     await endCode(tab)
   }))
 }

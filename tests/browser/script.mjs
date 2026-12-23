@@ -78,6 +78,14 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     cases[name] = { pass: came && more === 0, came, more }
   }
   await planted("stop ends what code has left behind", "p1", async () => { await us.tell("stop"); await sleep(300); await us.tell("resume") })
+  // The code on the tab is ended at the same time, and that must not be given as the reason.
+  tab = await open()
+  await run("1")
+  await us.tell("stop")
+  const told = new Set()
+  for (let i = 0; i < 6; i++) for (const r of await Promise.all(["read", "script", "screenshot"].map((action) => a.ask({ do: action, tab, ...(action === "script" && { code: "1" }), ...(action === "screenshot" && { format: "png" }) })))) told.add(r.error)
+  await us.tell("resume")
+  same("after stop every call is told that it was the stop", [...told], ["stopped"])
   await planted("so does taking the right away", "p2", () => may())
   await may("shop.test")
 

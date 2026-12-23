@@ -391,10 +391,16 @@ pub fn without_keys(text: str, args: [str]) -> str {
 
 priv fn run_command(args: Vec<str>) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Tty, std.tasks.Tasks } {
-    let o = try { cli.try_parse_env_as<Options>("", "")? } catch { u => {
+    // Not `cli.try_parse_env_as`: in Blood 0.0.19 it reads the arguments in Windows' old code page, where
+    // a letter such as "å" is an error. These are right everywhere, but the variables are then for us to read.
+    let o = try { cli.parse<Options>(args)? } catch { u => {
         u.message = without_keys(u.message, args)
         return cli.report(u)
     } }
+    // What is not text comes with this mark in it. Something else than was meant must not be sent.
+    for arg in args { if arg.contains("\u{FFFD}") { return wrong(o, "the command line is not text in UTF-8; use standard input or another name") } }
+    if o.agent is .None { o.agent = std.sys.Env.var("UNDERTAB_AGENT") }
+    if o.key_file is .None { o.key_file = std.sys.Env.var("UNDERTAB_KEY_FILE") }
     let r = try { request(o.command)? } catch { Wrong { why } => return wrong(o, why) }
     if r is .Some(call) { return carry_out(o, call) }
     match o.command {

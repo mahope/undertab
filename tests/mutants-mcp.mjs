@@ -14,6 +14,7 @@ const MUTANTS = [
   ["a line break ends the mark", "show.blood", 'for line in clean(text).split("\\n") { lines.push(line.clone()) }', "lines.push(clean(text))", "a page's words"],
   ["what the extension says is ours", "tools.blood", 'out.push("| $line\\n")', 'out.push("$line\\n")', "a page's words"],
   ["an error on the command line is ours", "show.blood", "\\n| ${clean_line(message)}", "\\n${clean_line(message)}", "nor in an error", "cli"],
+  ["a command line that is not text goes out", "main.blood", "if arg.contains(\"\\u{FFFD}\") {", "if false {", "a command that is written wrong", "cli"],
   ["a code can be any text", "tools.blood", 'if is_code(code) { code.clone() } else { "failed" }', "code.clone()", "a code or a reason"],
   ["a reason can be any text", "mcp.blood", "else if is_code(reason)", "else if true", "a code or a reason"],
   ["what is unknown is called undone", "tools.blood", "refusal(code, may_be_done(answer), ", "refusal(code, false, ", "a refusal is a result"],

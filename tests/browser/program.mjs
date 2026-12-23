@@ -11,7 +11,7 @@ export function asProgram(lab, agent) {
   const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-")), folder = path.join(home, windows ? "undertab" : ".config/undertab")
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(`${folder}/${agent.id}.key`, `${agent.secret}\n`, { mode: 0o600 })
-  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "inherit"] })
+  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "inherit"] })
   return {
     /** One command: its value, or `error` with the code. */
     cli: async (...args) => {

@@ -1,9 +1,11 @@
 // The command line against the real host and the extension's side of the protocol.
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import test, { after } from "node:test"
 import { Failure } from "../extension/dist/calls.js"
+import { HOST } from "./host.mjs"
 import { home, key, leaks, printed, saveKey, startBrowser, startFalseHost, undertab } from "./cli.mjs"
 
 const limit = { timeout: 60_000 }
@@ -78,6 +80,9 @@ test("a command that is written wrong is not sent", limit, async () => {
     ["--key-file", "-", "fill", "12", "--ref", "e1", "--stdin"],
   ]
   await Promise.all(wrong.map(async (args) => assert.deepEqual([(await b.cli(args)).code, args], [2, args])))
+  // A byte that is no letter, which only a shell can give.
+  const odd = spawnSync("sh", ["-c", `"$0" --agent helper fill 12 --ref e1 "$(printf 'a\\377')"`, HOST], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: b.dir } })
+  if (process.platform !== "win32") assert.match(odd.stderr, /not text in UTF-8/)
   assert.equal(b.seen.length, 0)
   const help = await b.cli(["--help"])
   assert.equal(help.code, 0)

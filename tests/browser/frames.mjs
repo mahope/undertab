@@ -1,7 +1,7 @@
 // What an action may touch: one element, in one frame, never on a blocked site. node frames.mjs <vivaldi|chrome>
 // Prints every case and fails if one of them is wrong.
 import { isDeepStrictEqual } from "node:util"
-import { load, sleep, withLab } from "./lab.mjs"
+import { load, report, sleep, withLab } from "./lab.mjs"
 
 const [kind] = process.argv.slice(2)
 const REFUSED = "blocked_site"
@@ -82,5 +82,4 @@ const out = await withLab(kind, {}, async (lab) => {
   cases["tab closed while loading"] = { pass: answer.error === "page_gone", answer: answer.error }
   return { kind, version: lab.version, load: load(), failed: Object.values(cases).filter((c) => !c.pass).length, of: Object.keys(cases).length, cases }
 })
-console.log(JSON.stringify(out, null, 1))
-if (out.failed) { console.error(`Error: ${out.failed} of ${out.of} cases are wrong`); process.exitCode = 1 }
+report(out)
