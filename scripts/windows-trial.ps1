@@ -83,7 +83,7 @@ try {
     $alone = $LASTEXITCODE
 
     Write-Output ''
-    Write-Output "With $Browser, about six minutes. Please leave the new window alone."
+    Write-Output "With $Browser, about five minutes. Please leave the new window alone."
     $env:LAB_DIR = $dir
     $env:LAB_PROFILE = $name
     $env:LAB_VERSION = "$Browser $((Get-Item -LiteralPath $BrowserPath).VersionInfo.ProductVersion)"

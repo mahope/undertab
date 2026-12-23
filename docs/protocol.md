@@ -4,7 +4,7 @@ How a client (CLI, MCP server), the host, the extension, its page scripts and th
 
 Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), the [extension's side](../extension/src/calls.ts), and the [user's windows](../extension/src/windows.ts). The page's part of the actions is in the [page scripts](research/phase-1-pages.md).
 
-**Not built yet:** `upload`, `download`, `screenshot` and `script`. They answer `not_supported`, and what this document says of them is for the next jobs. `select` takes one value.
+All actions are built. What the last four cost and where they fall short is in [the research notes](research/phase-1-actions.md), and the test for each rule is in [threats.md](research/threats.md). `select` takes one value.
 
 ## Who decides what
 
@@ -136,7 +136,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `check` | element, `checked` | `checked` | write or final |
 | `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed` | final |
-| `upload` | element, `files`: `[{name, mime, data}]` | | final |
+| `upload` | element, `files`: `[{name, mime, data}]`, `data` in base64, `name` without a path | `files`: `[{name, size}]` that the field holds, and `emptied: true` if it holds none | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
@@ -150,10 +150,13 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 - `open` and `wait` for `"load"` answer when the page is done, or when it can be read and has gone on fetching for two seconds more. `loading` is then `true`. Some pages are never done in the background.
 - `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
-- `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
+- `read` writes `(hidden)` in place of what is in fields for passwords, cards and codes. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
 - `handoff` and `wait` for `"user"`: see [When only the user can go on](#when-only-the-user-can-go-on).
 - A final action asks the user first or is carried out and noted as final, whichever the user has chosen for the agent. The agent is not told which.
-- Size of `upload`: the 1 MiB limit covers the whole call. Larger files need a later version.
+- `screenshot` is of what the tab shows, taken while it stays in the background. Fields for passwords, cards and codes are painted black. It is refused if any frame in the tab is off limits, also one that comes while the picture is taken. It answers `not_supported` if a frame belongs to the browser or another extension, or if such a field is in a frame whose place is unknown, and `failed` if the page does not hold still or the browser does not draw it.
+- `upload` takes the contents of the files in the call. No action takes a path on the user's disk. The element may be the field or what stands in front of it, if only one field can be meant. Many pages empty the field at once, and then it says `emptied`. The 1 MiB limit covers the whole call; larger files need a later version.
+- `download` answers when the file is whole, with the name it got and its size, never where it is. No file is opened. `click` and `open` never download: what leads to a file answers `use_download`. It answers `not_supported` if the browser asks the user where to save each file, if it warns about the kind of file, or if the element is not one link. The user alone can keep a file that the browser warns about.
+- `script` runs in a world of its own beside the page. It reaches the document, not the page's variables. `await` works at the top. A dialog is dismissed. When the time is up, the user presses stop, or the right is taken away, the code is ended and the tab shows an empty page. A tab where code has run cannot be handed to the user: `handoff` answers `not_supported`.
 
 ## Results
 
@@ -286,7 +289,7 @@ Whether an agent asks is `finals` in its rights, `AskFirst` or `OnItsOwn`. Only 
    | `data:` | `touches` alone. The address is the file itself and names nobody |
    | Anything else | Refused |
 
-   This holds for files only. `open` and `download` with `url` still refuse `blob:` and `data:`.
+   This holds for files only. `open` and `download` with `url` still refuse `blob:` and `data:`. The browser holds the block list as well, so that a redirect to a closed site stops before anything is sent. Chrome always does. Vivaldi 8.3 has often sent the request by then; its answer is not used.
 7. **Tell the core about tabs**, including those an agent's page opens, which belong to the same agent, and those that close or are handed over.
 
 What lasts, in `chrome.storage.local`. No call can change any of it:
@@ -297,6 +300,8 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
 | `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
+| `coded` | Tabs where an agent has run code, and which agent |
+| `asksWhere` | `true` when the browser has turned out to ask where to save each file. Then nothing is downloaded |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
 
@@ -316,6 +321,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | `setNewAgents` | What new agents get |
 | `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
 | `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
+| `asksWhere`, `tryDownloads` | Whether downloads are refused because the browser asks where to save each file, and the user's word that it no longer does |
 | `history` | `limit`, `before`. Answer: records, the newest first |
 
 The answer is `{"ok": true, "value": …}` or `{"ok": false, "problem": …}`. [`status.ts`](../extension/src/status.ts) has the types. The worker sends `{"type": "changed"}` when there is something new to ask about.
@@ -326,4 +332,4 @@ The user's changes to the shipped list are kept as lists of their own, opened an
 
 ## Records
 
-One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): time, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` was begun and never finished, because the browser or the extension stopped. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` are kept as lengths. Codes from `script`, page contents, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): time, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` was begun and never finished, because the browser or the extension stopped. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.

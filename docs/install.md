@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File trial.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File trial.ps1 -Browser chrome
 ```
 
-It takes about six minutes. It opens one new browser window with an empty profile in a folder of its own, installs,
+It takes about five minutes. It opens one new browser window with an empty profile in a folder of its own, installs,
 runs `undertab doctor` and the tests, uninstalls, and deletes the folder. Your own browser can stay open, and you can
 work in other windows meanwhile. It presses no keys and does not move the pointer.
 
