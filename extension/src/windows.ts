@@ -73,6 +73,8 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
       const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices
       return r.choose({ ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] })
     },
+    language: async () => (await readSettings()).language,
+    async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
     async setRealClicks({ site, on }) {
       const host = siteIn(site), settings = await readSettings()
@@ -83,14 +85,14 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks", "language"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
     const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
     const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
     if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
-    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "language"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
     return true
   })
 }

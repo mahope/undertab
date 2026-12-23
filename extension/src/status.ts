@@ -1,6 +1,8 @@
 /** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
+import type { Doing } from "./doing.js"
 import type { Agent, Finals } from "./policy.js"
 import type { Entry } from "./records.js"
+import type { Language } from "./words.js"
 
 /** One question, as the core has stored it. None of this is the agent's words. */
 export interface Asked {
@@ -33,7 +35,8 @@ export interface Status {
   problem: string
   /** Null until the user has chosen. */
   newAgents: Finals | null
-  agents: (Agent & { tabs: number })[]
+  /** `doing`: what it did last, or does now. Null if it has never been heard from. Its `tab` is 0 unless the agent has it. */
+  agents: (Agent & { tabs: number; doing: Doing | null })[]
   questions: Asked[]
   handovers: Handover[]
 }
@@ -62,6 +65,8 @@ export interface Messages {
   setGroup: [{ id: string; closed: boolean }, boolean]
   realClicks: [object, string[]]
   setRealClicks: [{ site: string; on: boolean }, boolean]
+  language: [object, Language]
+  setLanguage: [{ language: Language }, boolean]
   history: [{ limit: number; before?: number }, Entry[]]
 }
 export type Message = { [K in keyof Messages]: { type: K } & Messages[K][0] }[keyof Messages]
