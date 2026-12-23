@@ -51,8 +51,8 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 ### How tabs are driven
 
 - **Read and fill:** through `chrome.scripting`, inside the page. No debugger, so no keyboard routing and no conflict with other extensions' popups. Filled values are read back and an error is returned if they differ.
-- **Click:** inside the page first, as pointer and mouse events with coordinates. This was enough for 18 to 19 of 28 test elements. The rest, such as pages that check for a real click, need a debugger click. That takes keyboard focus from the user's page in Vivaldi, shows Chrome's debugging bar, and needs focus emulation and a drawn frame to hit anything. The user can turn debugger clicks off per site.
-- **New tabs:** links that open a tab are opened behind the user's. A debugger click that opens a tab takes the user's visible tab in both browsers; the extension must put it back at once, or refuse and hand over. Phase 1 tests which.
+- **Click:** inside the page first, as pointer and mouse events with coordinates. This was enough for 18 to 19 of 28 test elements. The rest, such as pages that check for a real click, need a debugger click. That takes keyboard focus from the user's page in Vivaldi, shows Chrome's debugging bar, and needs focus emulation and a drawn frame to hit anything. So debugger clicks are off in every browser until the user turns them on for a site. Without that, `click` says so and points to `handoff`. A click is refused when the element is covered, or when it could get to more than one link or submit button.
+- **New tabs:** links that open a tab are opened behind the user's. A debugger click that opens a tab takes the user's visible tab in both browsers. Holding Ctrl during the press keeps the new tab behind in most cases, and the extension puts the user's tab back in the rest.
 - **Frames:** every frame is judged by its own address, and an action runs in one frame. If several match, the agent must name one. Debugger input is refused in a tab that holds a blocked frame.
 - **Honest answers:** `click` reports that it was sent and whether the page changed, never that it worked. Page scripts must not wait on timers, because background tabs run them once a second.
 - **Screenshot:** debugger, attached only for the call.
@@ -64,7 +64,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 |---|---|---|
 | `open`, `close`, `list` | read | Own tabs only. `close` also works on a blocked page, so an agent can leave it. Loading an address can do something by itself, such as an unsubscribe link, and `open` does not ask |
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked in `read`. `screenshot` is refused when any frame in the tab is blocked |
-| `fill`, `select`, `check`, `click` | write | `check` follows the same rules as `click`. Rich text editors: phase 1 finds a way or says they are not supported |
+| `fill`, `select`, `check`, `click` | write | `check` follows the same rules as `click`. Rich text editors are filled by pasting, which replaces everything and drops formatting |
 | `submit`, and clicks that buy, send, delete or publish | final | Asks only an agent set to ask |
 | `upload` | final | Its own action: no click opens a file chooser from a background tab. How to set the file is not tested |
 | `download` | final | In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused |
