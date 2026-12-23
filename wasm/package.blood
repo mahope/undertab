@@ -4,5 +4,5 @@ Package {
     src: "."
     deps: [Dep { name: "policy" }]
     caps: []
-    ffi: Ffi { symbols: ["policy_decide"] }
+    ffi: Ffi { symbols: ["policy_call", "policy_change"] }
 }

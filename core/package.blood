@@ -3,4 +3,5 @@ Package {
     name: "policy"
     src: "."
     caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

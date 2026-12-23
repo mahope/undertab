@@ -1,14 +1,19 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { act, type PageAction, type PageResult } from "./page.js"
-import type { Decision } from "./policy.js"
 
-/** A tab the client may act in, and the policy core's answer for the host of each frame in it. */
-export interface Target { tab: number; judge: (host: string) => Decision }
+/** A tab the client may act in. `judge` says why the policy core refuses these addresses, if it does. */
+export interface Target { tab: number; judge: (touches: string[]) => string | undefined }
 
-/** Every frame of the tab, with the core's decision for the frame's own host. */
+/** Every frame of the tab, with the core's refusal for the frame and the frames it is inside. */
 async function survey({ tab, judge }: Target, selector: string) {
-  const frames = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: act, args: ["find", selector, ""] })
-  return frames.map((f) => ({ document: f.documentId, top: f.frameId === 0, found: !!f.result?.ok, decision: judge(f.result?.host ?? "") }))
+  const [frames, chains] = await Promise.all([
+    chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: act, args: ["find", selector, ""] }),
+    // A frame without an address of its own has its maker's origin. A sandboxed one has "null", which
+    // the core refuses.
+    chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, func: () => [origin, ...location.ancestorOrigins] }),
+  ])
+  const touches = new Map(chains.map((c) => [c.documentId, c.result ?? []]))
+  return frames.map((f) => ({ document: f.documentId, top: f.frameId === 0, found: !!f.result?.ok, why: judge(touches.get(f.documentId) ?? []) }))
 }
 
 /**
@@ -17,7 +22,7 @@ async function survey({ tab, judge }: Target, selector: string) {
  */
 export async function inPage(target: Target, action: PageAction, selector: string, value = "", inFrame = false): Promise<PageResult> {
   const frames = await survey(target, selector)
-  const hits = frames.filter((f) => f.found && f.decision === "allow" && !(inFrame && f.top))
+  const hits = frames.filter((f) => f.found && !f.why && !(inFrame && f.top))
   // The same answer whether or not the refused frame has the element, so nobody can probe it.
   if (!hits.length) throw new Error(refusal(frames) ?? "element not found")
   const hit = hits.find((f) => f.top) ?? hits[0]!
@@ -28,9 +33,9 @@ export async function inPage(target: Target, action: PageAction, selector: strin
   return done.result
 }
 
-const refusal = (frames: { decision: Decision }[]) => {
-  const refused = frames.find((f) => f.decision !== "allow")
-  return refused && `refused: ${refused.decision}`
+const refusal = (frames: { why: string | undefined }[]) => {
+  const refused = frames.find((f) => f.why)
+  return refused && `refused: ${refused.why}`
 }
 
 /** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */

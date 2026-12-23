@@ -1,43 +1,195 @@
 namespace policy
 
-const BLOCKED: [u8; 24] = b"bank.example\nvault.test\n"
+priv fn agent(id: str) -> Agent { Agent { id: id.clone(), level: .ReadWrite, scope: .Everywhere, script: [], until: .Forever } }
 
-priv fn ask(action: Action) -> Request {
-    Request { action, owns_tab: true, stopped: false, approved: false }
+/// Agent `a` with tab 1 and agent `b` with tab 2.
+priv fn ready() -> State {
+    let s = State.new(["bank.example"])
+    for e in [Change.SetAgent(agent("a")), Change.SetAgent(agent("b")), Change.TabOpened { tab: 1, agent: "a" }, Change.TabOpened { tab: 2, agent: "b" }] {
+        s = change(s, Event { change: e.clone(), now: 0 }).state.clone()
+    }
+    s
 }
 
-test "read and write are allowed and a final action asks" {
-    assert decide(ask(.Read), b"shop.test", BLOCKED) == .Allow
-    assert decide(ask(.Write), b"shop.test", BLOCKED) == .Allow
-    assert decide(ask(.Final), b"shop.test", BLOCKED) == .Ask
-    assert decide(Request { approved: true, ..ask(.Final) }, b"shop.test", BLOCKED) == .Allow
+priv fn button(text: str) -> Target {
+    Target { kind: .Button, element: "e1", text: text.clone(), name: "", href: "", download: false, context: "", form: .NoForm }
 }
 
-test "a blocked site covers its subdomains, any case and a trailing dot" {
-    for host in ["bank.example", "www.bank.example", "WWW.Bank.Example", "bank.example.", "a.b.vault.test"] {
-        assert decide(ask(.Read), host, BLOCKED) == .DenyBlockedSite
+priv fn deed(action: Action) -> Deed {
+    let target: Option<Target> = if action is .Check | .Click | .Submit | .Upload | .Download { .Some(button("Slet")) } else { .None }
+    Deed { agent: "a", action, tab: 1, document: "d", touches: ["https://shop.example/"], target, page: "", detail: "" }
+}
+
+priv fn decide(s: State, d: Deed) -> Decision { call(s.clone(), Call { deed: d.clone(), now: 0, ask: .None }).decision }
+
+priv fn told(s: State, e: Change, now: u64) -> State { change(s.clone(), Event { change: e.clone(), now }).state.clone() }
+
+test "reading and writing are allowed, final actions ask, scripts are off" {
+    for a in [Action.Open, Action.List, Action.Close, Action.Handoff, Action.Read, Action.Wait, Action.Screenshot, Action.Fill, Action.Select] {
+        expect(decide(ready(), deed(a)) == .Allow, "$a")
+    }
+    for a in [Action.Submit, Action.Upload, Action.Download, Action.Click, Action.Check] { expect(decide(ready(), deed(a)) is .Ask { .. }, "$a") }
+    assert decide(ready(), deed(.Script)) == .Deny(.ScriptOff)
+}
+
+test "every address an action touches is judged, and none is a mistake" {
+    let shop = "https://shop.example/"
+    let lists: Vec<Vec<str>> = [["https://bank.example/"], [shop.clone(), "https://bank.example/"], ["https://bank.example/", shop.clone()], [shop.clone(), shop.clone(), "https://www.bank.example/"]]
+    for touches in lists {
+        for a in [Action.Read, Action.Screenshot, Action.Fill, Action.Submit, Action.Script] {
+            assert decide(ready(), Deed { touches: touches.clone(), ..deed(a) }) == .Deny(.BlockedSite)
+        }
+    }
+    assert decide(ready(), Deed { touches: [], ..deed(.Read) }) == .Deny(.Malformed)
+    assert decide(ready(), Deed { touches: [shop, "null"], ..deed(.Read) }) == .Deny(.Malformed)
+}
+
+test "no setting opens the browser's own pages or an extension" {
+    let s = told(ready(), .SetBlocked([]), 0)
+    for text in ["chrome://settings/", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/approve.html", "vivaldi://flags", "about:blank", "file:///"] {
+        for a in [Action.Open, Action.Read, Action.Click, Action.Script] {
+            expect(decide(s, Deed { touches: [text.clone()], ..deed(a) }) == .Deny(.NotWeb), text)
+        }
+    }
+    assert !change(ready(), Event { change: .SetAgent(Agent { scope: .Only(["chrome://settings"]), ..agent("a") }), now: 0 }).done
+}
+
+test "a blocked page can still be closed or handed to the user" {
+    for a in [Action.Close, Action.Handoff] { assert decide(ready(), Deed { touches: ["https://bank.example/"], ..deed(a) }) == .Allow }
+}
+
+test "a link or form that leads to a blocked site is refused" {
+    let link = Target { kind: .Link, href: "https://bank.example/pay", ..button("Read more") }
+    assert decide(ready(), Deed { target: .Some(link), ..deed(.Click) }) == .Deny(.BlockedSite)
+    let form = Form.Form { method: "get", address: "https://bank.example/", changed: false, search: true, password: false }
+    assert decide(ready(), Deed { target: .Some(Target { form, ..button("Vis") }), ..deed(.Click) }) == .Deny(.BlockedSite)
+}
+
+test "a download link must use the download action" {
+    let link = Target { kind: .Link, href: "https://shop.example/a.zip", download: true, ..button("Zip") }
+    assert decide(ready(), Deed { target: .Some(link), ..deed(.Click) }) == .Deny(.UseDownload)
+}
+
+test "the address of a download is judged" {
+    let shop = told(ready(), .SetAgent(Agent { scope: .Only(["shop.example"]), ..agent("a") }), 0)
+    let by_address = Deed { target: .None, ..deed(.Download) }
+    for d in [by_address.clone(), deed(.Download)] {
+        assert decide(ready(), Deed { detail: "https://shop.example/a.pdf", ..d.clone() }) is .Ask { .. }
+        assert decide(ready(), Deed { detail: "https://bank.example/a.pdf", ..d.clone() }) == .Deny(.BlockedSite)
+        assert decide(ready(), Deed { detail: "chrome://settings/", ..d.clone() }) == .Deny(.NotWeb)
+        assert decide(ready(), Deed { detail: "a.pdf", ..d.clone() }) == .Deny(.Malformed)
+        assert decide(shop, Deed { detail: "https://files.example/a.pdf", ..d.clone() }) == .Deny(.OutsideSites)
+    }
+    // Only an element without a web address of its own may come without the address.
+    assert decide(ready(), by_address) == .Deny(.Malformed)
+    assert decide(ready(), deed(.Download)) is .Ask { .. }
+    let link = Target { kind: .Link, href: "https://shop.example/a.pdf", ..button("Pdf") }
+    assert decide(ready(), Deed { target: .Some(link), ..deed(.Download) }) == .Deny(.Malformed)
+}
+
+test "an action on an element must name it" {
+    for a in [Action.Check, Action.Click, Action.Submit, Action.Upload] {
+        expect(decide(ready(), Deed { target: .None, ..deed(a) }) == .Deny(.Malformed), "$a")
+        expect(decide(ready(), Deed { target: .Some(Target { element: "", ..button("Slet") }), ..deed(a) }) == .Deny(.Malformed), "$a")
     }
 }
 
-test "look-alike names are not blocked" {
-    for host in ["mybank.example", "bank.example.evil.test", "example", "ank.example"] {
-        assert decide(ask(.Read), host, BLOCKED) == .Allow
+test "narrowing an agent" {
+    let reader = told(ready(), .SetAgent(Agent { level: .ReadOnly, ..agent("a") }), 0)
+    assert decide(reader, deed(.Read)) == .Allow
+    for a in [Action.Fill, Action.Select, Action.Check, Action.Click, Action.Submit, Action.Upload, Action.Download, Action.Script] { expect(decide(reader, deed(a)) == .Deny(.ReadOnly), "$a") }
+    let shop = told(ready(), .SetAgent(Agent { scope: .Only(["shop.example"]), ..agent("a") }), 0)
+    assert decide(shop, deed(.Read)) == .Allow
+    assert decide(shop, Deed { touches: ["https://shop.example/", "https://ads.example/"], ..deed(.Read) }) == .Deny(.OutsideSites)
+    assert decide(told(ready(), .SetAgent(Agent { scope: .Only([]), ..agent("a") }), 0), deed(.Read)) == .Deny(.OutsideSites)
+    let bank = told(ready(), .SetAgent(Agent { scope: .Only(["bank.example"]), ..agent("a") }), 0)
+    assert decide(bank, Deed { touches: ["https://bank.example/"], ..deed(.Read) }) == .Deny(.BlockedSite)
+}
+
+test "scripts run only on the named sites and until the right runs out" {
+    let s = told(ready(), .SetAgent(Agent { script: [ScriptRight { site: "shop.example", until: .Time(1000) }], ..agent("a") }), 0)
+    assert decide(s, deed(.Script)) == .Allow
+    assert decide(s, Deed { touches: ["https://shop.example/", "https://ads.example/"], ..deed(.Script) }) == .Deny(.ScriptOff)
+    assert call(s, Call { deed: deed(.Script), now: 1000, ask: .None }).decision == .Deny(.ScriptOff)
+}
+
+test "agents and tabs" {
+    assert decide(ready(), Deed { agent: "x", ..deed(.List) }) == .Deny(.UnknownAgent)
+    for a in [Action.Read, Action.Close, Action.Handoff] {
+        assert decide(ready(), Deed { tab: 2, ..deed(a) }) == .Deny(.ForeignTab)
+        assert decide(ready(), Deed { tab: 9, ..deed(a) }) == .Deny(.ForeignTab)
+    }
+    let s = told(ready(), .SetAgent(Agent { until: .Time(1000), ..agent("a") }), 0)
+    assert call(s.clone(), Call { deed: deed(.Read), now: 999, ask: .None }).decision == .Allow
+    assert call(s, Call { deed: deed(.Read), now: 1000, ask: .None }).decision == .Deny(.AgentExpired)
+    assert decide(told(ready(), .TabGone(1), 0), deed(.Read)) == .Deny(.ForeignTab)
+    // A tab keeps its owner, and an agent that is removed and added again starts without tabs.
+    assert !change(ready(), Event { change: .TabOpened { tab: 2, agent: "a" }, now: 0 }).done
+    let back = told(told(ready(), .RemoveAgent("a"), 0), .SetAgent(agent("a")), 0)
+    assert decide(back, deed(.Read)) == .Deny(.ForeignTab)
+}
+
+test "stop refuses everything until the user lifts it, and ends open questions" {
+    let asked = call(ready(), Call { deed: deed(.Submit), now: 0, ask: .None })
+    let s = told(told(asked.state, .Approve(1), 0), .Stop, 0)
+    for a in [Action.Open, Action.List, Action.Close, Action.Read, Action.Fill, Action.Submit] { assert decide(s, deed(a)) == .Deny(.Stopped) }
+    assert call(told(s, .Resume, 0), Call { deed: deed(.Submit), now: 0, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
+}
+
+/// A submit that is asked at 0 and approved at 1000.
+priv fn approved() -> State { told(call(ready(), Call { deed: deed(.Submit), now: 0, ask: .None }).state, .Approve(1), 1000) }
+
+test "an approval works once and runs out" {
+    let used = call(approved(), Call { deed: deed(.Submit), now: 1000 + USE_MS - 1, ask: .Some(1) })
+    assert used.decision == .Allow
+    assert call(used.state.clone(), Call { deed: deed(.Submit), now: 1001, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
+    assert call(approved(), Call { deed: deed(.Submit), now: 1000 + USE_MS, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
+    // A clock set back does not make it last longer.
+    assert call(approved(), Call { deed: deed(.Submit), now: 999, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
+    let late = change(call(ready(), Call { deed: deed(.Submit), now: 0, ask: .None }).state.clone(), Event { change: .Approve(1), now: ASK_MS })
+    assert !late.done
+}
+
+test "an approval covers exactly one thing" {
+    let d = deed(.Submit)
+    let target = Option.Some(Target { element: "e2", ..button("Slet") })
+    for other in [
+        Deed { document: "d2", ..d.clone() }, Deed { page: "x", ..d.clone() }, Deed { detail: "x", ..d.clone() }, Deed { target: target.clone(), ..d.clone() }
+        Deed { touches: ["https://shop.example/", "https://shop.example/"], ..d.clone() }, Deed { action: .Upload, ..d.clone() }
+    ] {
+        let tried = call(approved(), Call { deed: other.clone(), now: 1001, ask: .Some(1) })
+        assert tried.decision == .Deny(.ApprovalVoid)
+        // And it is spent, so going back does not help.
+        assert call(tried.state.clone(), Call { deed: d.clone(), now: 1002, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
     }
 }
 
-test "approval never lifts a refusal" {
-    let r = Request { approved: true, ..ask(.Final) }
-    assert decide(r, b"bank.example", BLOCKED) == .DenyBlockedSite
-    assert decide(Request { stopped: true, ..r }, b"shop.test", BLOCKED) == .DenyStopped
-    assert decide(Request { owns_tab: false, ..r }, b"shop.test", BLOCKED) == .DenyForeignTab
+test "another agent can neither use nor spend an approval" {
+    let theirs = call(approved(), Call { deed: Deed { agent: "b", tab: 2, ..deed(.Submit) }, now: 1001, ask: .Some(1) })
+    assert theirs.decision == .Deny(.ApprovalVoid)
+    assert call(theirs.state.clone(), Call { deed: deed(.Submit), now: 1002, ask: .Some(1) }).decision == .Allow
 }
 
-test "a host that is not a plain ASCII name is refused" {
-    for host in ["", ".", "a b.test", "user@bank.example", "bank.example/x", "bänk.example"] {
-        assert decide(ask(.Read), host, BLOCKED) == .DenyMalformed
+test "a new call never inherits an answered question" {
+    assert call(approved(), Call { deed: deed(.Submit), now: 1001, ask: .None }).decision is .Ask { id: 2, .. }
+}
+
+test "the same open question is not asked twice, and an agent has a limit" {
+    let s = ready()
+    for i in 1..=MAX_ASKS {
+        let answer = call(s, Call { deed: Deed { page: "$i", ..deed(.Submit) }, now: 0, ask: .None })
+        assert answer.decision is .Ask { .. }
+        s = answer.state.clone()
     }
+    assert decide(s, Deed { page: "1", ..deed(.Submit) }) is .Ask { id: 1, .. }
+    assert decide(s, deed(.Submit)) == .Deny(.TooManyAsks)
+    assert decide(s, Deed { agent: "b", tab: 2, ..deed(.Submit) }) is .Ask { .. }
 }
 
-test "empty entries in the block list block nothing" {
-    assert !is_blocked(b"shop.test", b"\n\n.\n")
+test "settings that cannot be read change nothing" {
+    let bad = change(ready(), Event { change: .SetBlocked(["shop.example", "b nk.example"]), now: 0 })
+    assert !bad.done && bad.state == ready()
 }
+
+/// `assert` with a name for the case that failed.
+fn expect(ok: bool, what: str) needs { std.test.Asserts } { if !ok { std.test.fail_msg(what) } }
