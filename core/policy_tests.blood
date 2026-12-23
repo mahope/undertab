@@ -1,6 +1,6 @@
 namespace policy
 
-priv fn agent(id: str) -> Agent { Agent { id: id.clone(), level: .ReadWrite, scope: .Everywhere, script: [], until: .Forever } }
+priv fn agent(id: str) -> Agent { Agent { id: id.clone(), level: .ReadWrite, finals: .AskFirst, scope: .Everywhere, script: [], until: .Forever } }
 
 /// Agent `a` with tab 1 and agent `b` with tab 2.
 priv fn ready() -> State {
@@ -161,7 +161,7 @@ priv fn approved() -> State { told(call(ready(), Call { deed: deed(.Submit), now
 
 test "an approval works once and runs out" {
     let used = call(approved(), Call { deed: deed(.Submit), now: 1000 + USE_MS - 1, ask: .Some(1) })
-    assert used.decision == .Allow
+    assert used.decision == .AllowFinal(.AlwaysAsks)
     assert call(used.state.clone(), Call { deed: deed(.Submit), now: 1001, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
     assert call(approved(), Call { deed: deed(.Submit), now: 1000 + USE_MS, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
     // A clock set back does not make it last longer.
@@ -187,7 +187,7 @@ test "an approval covers exactly one thing" {
 test "another agent can neither use nor spend an approval" {
     let theirs = call(approved(), Call { deed: Deed { agent: "b", tab: 2, ..deed(.Submit) }, now: 1001, ask: .Some(1) })
     assert theirs.decision == .Deny(.ApprovalVoid)
-    assert call(theirs.state.clone(), Call { deed: deed(.Submit), now: 1002, ask: .Some(1) }).decision == .Allow
+    assert call(theirs.state.clone(), Call { deed: deed(.Submit), now: 1002, ask: .Some(1) }).decision == .AllowFinal(.AlwaysAsks)
 }
 
 test "a new call never inherits an answered question" {
@@ -209,6 +209,67 @@ test "the same open question is not asked twice, and an agent has a limit" {
 test "settings that cannot be read change nothing" {
     let bad = change(ready(), Event { change: .SetBlocked(["shop.example", "b nk.example"]), now: 0 })
     assert !bad.done && bad.state == ready()
+}
+
+/// Agent `a` works on its own, `b` still asks.
+priv fn on_its_own() -> State { told(ready(), .SetFinals { id: "a", finals: .OnItsOwn }, 0) }
+
+test "an agent on its own does not ask, and its final actions are told apart" {
+    for a in [Action.Submit, Action.Upload, Action.Download] { expect(decide(on_its_own(), deed(a)) == .AllowFinal(.AlwaysAsks), "$a") }
+    for a in [Action.Click, Action.Check] { expect(decide(on_its_own(), deed(a)) == .AllowFinal(.FinalWord), "$a") }
+    assert decide(on_its_own(), deed(.Read)) == .Allow
+    assert decide(on_its_own(), Deed { target: .Some(button("Vis")), ..deed(.Click) }) == .Allow
+    assert decide(on_its_own(), Deed { agent: "b", tab: 2, ..deed(.Submit) }) is .Ask { .. }
+}
+
+test "on its own or not, the same things are refused" {
+    for s in [ready(), on_its_own()] {
+        assert decide(told(s, .Stop, 0), deed(.Submit)) == .Deny(.Stopped)
+        assert decide(s, Deed { touches: ["https://bank.example/"], ..deed(.Submit) }) == .Deny(.BlockedSite)
+        assert decide(s, Deed { tab: 2, ..deed(.Submit) }) == .Deny(.ForeignTab)
+        assert decide(s, Deed { target: .None, ..deed(.Submit) }) == .Deny(.Malformed)
+        assert decide(s, deed(.Script)) == .Deny(.ScriptOff)
+        let link = Target { kind: .Link, href: "https://bank.example/pay", ..button("Slet") }
+        assert decide(s, Deed { target: .Some(link), ..deed(.Click) }) == .Deny(.BlockedSite)
+    }
+    let own = Agent { finals: .OnItsOwn, ..agent("a") }
+    assert decide(told(on_its_own(), .SetAgent(Agent { level: .ReadOnly, ..own.clone() }), 0), deed(.Submit)) == .Deny(.ReadOnly)
+    assert decide(told(on_its_own(), .SetAgent(Agent { scope: .Only(["mail.example"]), ..own.clone() }), 0), deed(.Submit)) == .Deny(.OutsideSites)
+    assert call(told(on_its_own(), .SetAgent(Agent { until: .Time(1000), ..own }), 0), Call { deed: deed(.Submit), now: 1000, ask: .None }).decision == .Deny(.AgentExpired)
+}
+
+test "only its own change moves an agent between asking and not" {
+    // A window that shows old settings must not bring them back.
+    for pair in [(ready(), Finals.OnItsOwn), (on_its_own(), .AskFirst)] {
+        let tried = change(pair.0.clone(), Event { change: .SetAgent(Agent { level: .ReadOnly, finals: pair.1, ..agent("a") }), now: 0 })
+        assert !tried.done && tried.state == pair.0
+    }
+    assert !change(ready(), Event { change: .SetFinals { id: "x", finals: .OnItsOwn }, now: 0 }).done
+    // One that is added again is what it is added as.
+    let back = told(told(on_its_own(), .RemoveAgent("a"), 0), .SetAgent(agent("a")), 0)
+    assert decide(told(back, .TabOpened { tab: 1, agent: "a" }, 0), deed(.Submit)) is .Ask { .. }
+}
+
+test "a tab the user has is closed to the agent until the user gives it back" {
+    let s = told(ready(), .HandedOver(1), 0)
+    for a in [Action.Close, Action.Handoff, Action.Read, Action.Wait, Action.Screenshot, Action.Fill, Action.Select, Action.Check, Action.Click, Action.Submit, Action.Upload, Action.Download, Action.Receive, Action.Script] {
+        expect(decide(s, deed(a)) == .Deny(.WithUser), "$a")
+    }
+    assert decide(s, deed(.Await)) == .Allow
+    assert decide(s, deed(.List)) == .Allow
+    // Nobody else learns that the user has it.
+    assert decide(s, Deed { agent: "b", ..deed(.Await) }) == .Deny(.ForeignTab)
+    assert decide(s, Deed { agent: "b", ..deed(.Read) }) == .Deny(.ForeignTab)
+    assert decide(told(s, .HandedBack(1), 0), deed(.Read)) == .Allow
+    assert decide(told(s, .TabGone(1), 0), deed(.Await)) == .Deny(.ForeignTab)
+    assert !change(s, Event { change: .HandedOver(1), now: 0 }).done
+    assert !change(ready(), Event { change: .HandedBack(1), now: 0 }).done
+    assert !change(ready(), Event { change: .HandedOver(9), now: 0 }).done
+}
+
+test "a yes does not outlive a handoff" {
+    let s = told(told(approved(), .HandedOver(1), 1000), .HandedBack(1), 1000)
+    assert call(s, Call { deed: deed(.Submit), now: 1001, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
 }
 
 /// `assert` with a name for the case that failed.

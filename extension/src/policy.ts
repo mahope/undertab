@@ -1,12 +1,15 @@
 /** Loads the policy core and keeps its state. The types mirror `core/policy.blood`. */
 
 export type Action =
-  | "Open" | "List" | "Close" | "Handoff" | "Read" | "Wait" | "Screenshot" | "Fill" | "Select" | "Check"
+  | "Open" | "List" | "Close" | "Handoff" | "Await" | "Read" | "Wait" | "Screenshot" | "Fill" | "Select" | "Check"
   | "Click" | "Submit" | "Upload" | "Download" | "Receive" | "Script"
 export type Until = "Forever" | { Time: { ms: number } }
+/** Whether buying, sending, deleting and publishing wait for the user. */
+export type Finals = "AskFirst" | "OnItsOwn"
 export interface Agent {
   id: string
   level: "ReadOnly" | "ReadWrite"
+  finals: Finals
   scope: "Everywhere" | { Only: { sites: string[] } }
   script: { site: string; until: Until }[]
   until: Until
@@ -36,25 +39,29 @@ export interface Deed {
 }
 export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
-  | "Stopped" | "UnknownAgent" | "AgentExpired" | "ForeignTab" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
+  | "Stopped" | "UnknownAgent" | "AgentExpired" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
   | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid"
-export type Decision = "Allow" | { Ask: { id: number; why: Why } } | { Deny: { why: Refusal } }
+export type Decision = "Allow" | { AllowFinal: { why: Why } } | { Ask: { id: number; why: Why } } | { Deny: { why: Refusal } }
 export type Change =
   | "Stop" | "Resume"
   | { Approve: { ask: number } } | { Reject: { ask: number } }
   | { SetBlocked: { sites: string[] } }
-  | { SetAgent: { agent: Agent } } | { RemoveAgent: { id: string } }
+  | { SetAgent: { agent: Agent } } | { SetFinals: { id: string; finals: Finals } } | { RemoveAgent: { id: string } }
   | { TabOpened: { tab: number; agent: string } } | { TabGone: { tab: number } }
+  | { HandedOver: { tab: number } } | { HandedBack: { tab: number } }
 export interface State {
   stopped: boolean
   blocked: string[]
   agents: Agent[]
-  tabs: { tab: number; agent: string }[]
+  tabs: { tab: number; agent: string; with_user: boolean }[]
   asks: { id: number; deed: Deed; why: Why; asked: number; approved: number | null }[]
   next_ask: number
 }
-/** `core/blocked-sites.json`. */
-export interface SiteList { groups: { sites: string[] }[] }
+/** `core/blocked-sites.json`. A group that is `open` is not blocked from the start, but can be closed in one go. */
+export interface SiteList { groups: { id: string; title: string; open?: boolean; sites: string[] }[] }
+/** What the user has changed. A site of its own counts before the group it is in. */
+export interface SiteChoices { opened: string[]; closed: string[]; openedGroups: string[]; closedGroups: string[] }
+export const NO_CHOICES: SiteChoices = { opened: [], closed: [], openedGroups: [], closedGroups: [] }
 
 type Entry = (state: number, stateSize: number, input: number, inputSize: number, out: number, outSize: number) => number
 interface Exports {
@@ -70,8 +77,8 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
 /** The sites that are blocked once the user's own changes are applied to the list we ship. */
-export function blockedSites(list: SiteList, user: { opened: string[]; closed: string[] }): string[] {
-  const sites = new Set(list.groups.flatMap((g) => g.sites))
+export function blockedSites(list: SiteList, user: SiteChoices): string[] {
+  const sites = new Set(list.groups.filter((g) => (g.open ? user.closedGroups.includes(g.id) : !user.openedGroups.includes(g.id))).flatMap((g) => g.sites))
   for (const site of user.opened) sites.delete(site)
   for (const site of user.closed) sites.add(site)
   return [...sites]

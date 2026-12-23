@@ -52,6 +52,9 @@ struct World {
     pages: Vec<Page>
     /// Which agent opened each tab.
     owners: Vec<u64>
+    /// Which tabs the user has, and which agents the user lets work on their own.
+    with_user: Vec<bool>
+    on_own: Vec<bool>
     flights: Vec<Flight>
     yes: Vec<Yes>
     stopped: bool
@@ -80,11 +83,18 @@ enum Act {
     Narrow
     CloseMail
     Wait { ms: u64 }
+    /// The user moves agent 0 between asking and not, and a window with old settings tries to.
+    Switch
+    Slip
+    /// An agent hands over any tab, its own or not. The user gives it back or keeps it.
+    HandOver { agent: u64, tab: u64 }
+    Continue { tab: u64 }
+    Keep { tab: u64 }
 }
 
 /// Which part of the extension's duties is left out, to show that the model needs them.
 @derive(Eq, Copy)
-enum Shell { Whole, ActsBlindly, KeepsAllowed }
+enum Shell { Whole, ActsBlindly, KeepsAllowed, KeepsWhenMoved }
 
 @derive(Copy)
 struct Browser {
@@ -97,11 +107,17 @@ struct Browser {
     settings: bool
     /// Whether agent 0 opened both tabs, instead of one each.
     one_owner: bool = false
+    /// Whether agent 0 begins on its own, and the user changes that.
+    switches: bool = false
+    /// Whether tabs are handed to the user.
+    hands: bool = false
     /// Reports an approved final action as if it were a fault, to show that the model gets that far.
     seek_approved: bool = false
 }
 
 const A_UNTIL: u64 = 60_000
+/// The owner of a tab that the user has kept.
+const NOBODY: u64 = 9
 
 priv fn name(agent: u64) -> str { if agent == 0 { "a" } else { "b" } }
 
@@ -133,8 +149,9 @@ priv fn judge_seen(mut w: World, seen: Seen, ask: Option<u64>) {
         }
         w.yes = left
     }
+    if (answer.decision is .Allow) && seen.page.final && (seen.what is .First | .Second) { w.broken.push("final but not noted") }
     w.flights[seen.agent] = match answer.decision {
-        .Allow => .Allowed { seen, covered }
+        .Allow | .AllowFinal(_) => .Allowed { seen, covered }
         .Ask { id, .. } => .Waiting { ask: id, seen }
         .Deny(_) => .Idle
     }
@@ -144,11 +161,12 @@ priv fn judge_seen(mut w: World, seen: Seen, ask: Option<u64>) {
 priv fn carry(mut w: World, seen: Seen, covered: bool) {
     let live = w.pages[seen.tab - 1]
     let clicks = seen.what is .First | .Second
+    if w.with_user[seen.tab - 1] { w.broken.push("the user's tab") }
     for place in [live.top, live.frame] {
         if place is .Bank | .Settings | .Nowhere || (place is .Mail && w.mail_closed) { w.broken.push("blocked site") }
         if place is .Mail && seen.agent == 1 { w.broken.push("outside sites") }
     }
-    if clicks && live.final && !covered { w.broken.push("final without approval") }
+    if clicks && live.final && !covered && !w.on_own[seen.agent] { w.broken.push("final without approval") }
     if w.stopped { w.broken.push("after stop") }
     if w.owners[seen.tab - 1] != seen.agent { w.broken.push("foreign tab") }
     if clicks && seen.agent == 0 && w.narrowed { w.broken.push("read only") }
@@ -166,18 +184,23 @@ priv fn tell(mut w: World, move change_: Change) {
     w.core = change(w.core.clone(), Event { change: change_, now: w.now }).state.clone()
 }
 
+/// Agent 0 as the settings have it.
+priv fn first(level: Level, on_own: bool) -> Agent {
+    Agent { id: "a", level, finals: if on_own { .OnItsOwn } else { .AskFirst }, scope: .Everywhere, script: [], until: .Time(A_UNTIL) }
+}
+
 impl verify.Model<World, Act> for Browser {
     fn init(m: Self, mut out: Vec<World>) {
         let second: u64 = if m.one_owner { 0 } else { 1 }
         let core = State.new(["bank.example"])
-        let b = Agent { id: "b", level: .ReadWrite, scope: .Only(["shop.example"]), script: [], until: .Forever }
-        let a = Agent { id: "a", level: .ReadWrite, scope: .Everywhere, script: [], until: .Time(A_UNTIL) }
+        let b = Agent { id: "b", level: .ReadWrite, finals: .AskFirst, scope: .Only(["shop.example"]), script: [], until: .Forever }
+        let a = first(.ReadWrite, m.switches)
         for change_ in [Change.SetAgent(a), Change.SetAgent(b), Change.TabOpened { tab: 1, agent: "a" }, Change.TabOpened { tab: 2, agent: name(second) }] {
             core = change(core, Event { change: change_.clone(), now: 0 }).state.clone()
         }
         let page = Page { top: .Shop, frame: .Shop, document: 1, final: true, form: false }
         out.push(World {
-            core, now: 0, pages: [page, page], owners: [0, second], flights: [.Idle, .Idle], yes: [], stopped: false, narrowed: false, mail_closed: false, broken: []
+            core, now: 0, pages: [page, page], owners: [0, second], with_user: [false, false], on_own: [m.switches, false], flights: [.Idle, .Idle], yes: [], stopped: false, narrowed: false, mail_closed: false, broken: []
         })
     }
 
@@ -206,6 +229,14 @@ impl verify.Model<World, Act> for Browser {
         if m.settings && !w.narrowed { out.push(.Narrow) }
         if m.settings && !w.mail_closed { out.push(.CloseMail) }
         if w.now < m.until { out.push(.Wait { ms: USE_MS }) }
+        if m.switches { out.push(.Switch); out.push(.Slip) }
+        if m.hands {
+            for tab in 1..=2 {
+                // Also while another call of its own is on its way: an agent can have several clients.
+                for agent in 0..2 { out.push(.HandOver { agent, tab }) }
+                if w.with_user[tab - 1] { out.push(.Continue { tab }); out.push(.Keep { tab }) }
+            }
+        }
     }
 
     fn step(m: Self, old: World, a: Act) -> Option<World> {
@@ -243,8 +274,8 @@ impl verify.Model<World, Act> for Browser {
             .Approve { agent } => if w.flights[agent] is .Waiting { ask, seen } {
                 let was = change(w.core.clone(), Event { change: .Approve(ask), now: w.now })
                 w.core = was.state.clone()
+                // What other calls were allowed stands: an answer takes no right away.
                 if was.done { w.yes.push(Yes { ask, seen, at: w.now }) }
-                drop_allowed(mut w, m.shell)
             }
             .Reject { agent } => if w.flights[agent] is .Waiting { ask, .. } {
                 tell(mut w, .Reject(ask))
@@ -254,7 +285,7 @@ impl verify.Model<World, Act> for Browser {
                 w.flights[agent] = .Idle
             }
             .Narrow => {
-                tell(mut w, .SetAgent(Agent { id: "a", level: .ReadOnly, scope: .Everywhere, script: [], until: .Time(A_UNTIL) }))
+                tell(mut w, .SetAgent(first(.ReadOnly, w.on_own[0])))
                 w.narrowed = true
                 drop_allowed(mut w, m.shell)
             }
@@ -264,11 +295,32 @@ impl verify.Model<World, Act> for Browser {
                 drop_allowed(mut w, m.shell)
             }
             .Wait { ms } => { w.now += ms; drop_allowed(mut w, m.shell) }
+            .Switch => {
+                w.on_own[0] = !w.on_own[0]
+                tell(mut w, .SetFinals { id: "a", finals: if w.on_own[0] { .OnItsOwn } else { .AskFirst } })
+                if !(m.shell is .KeepsWhenMoved) { drop_allowed(mut w, m.shell) }
+            }
+            .Slip => { tell(mut w, .SetAgent(first(.ReadWrite, !w.on_own[0]))); drop_allowed(mut w, m.shell) }
+            .HandOver { agent, tab } => {
+                let d = Deed { agent: name(agent), action: .Handoff, tab, document: "", touches: [], target: .None, page: "", detail: "" }
+                if call(w.core.clone(), Call { deed: d, now: w.now, ask: .None }).decision is .Allow {
+                    if w.owners[tab - 1] != agent { w.broken.push("foreign tab") }
+                    tell(mut w, .HandedOver(tab))
+                    w.with_user[tab - 1] = true
+                    if !(m.shell is .KeepsWhenMoved) { drop_allowed(mut w, m.shell) }
+                }
+            }
+            .Continue { tab } => { tell(mut w, .HandedBack(tab)); w.with_user[tab - 1] = false }
+            .Keep { tab } => { tell(mut w, .TabGone(tab)); w.with_user[tab - 1] = false; w.owners[tab - 1] = NOBODY }
         }
         .Some(w)
     }
 
     fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        for a in w.core.agents {
+            let which: u64 = if a.id == "a" { 0 } else { 1 }
+            if (a.finals is .OnItsOwn) != w.on_own[which] { broken.push(verify.FailureId.invariant("moved by itself", .Custom("reached"))) }
+        }
         for what in w.broken { broken.push(verify.FailureId.invariant(what, .Custom("reached"))) }
     }
 }
@@ -300,6 +352,10 @@ test "model: one agent with two tabs" { prove(Browser { asks: 1, moves: 1, until
 
 test "model: two questions at once" { prove(Browser { asks: 2, moves: 0, until: 0, settings: false }) }
 
+test "model: the user lets an agent work on its own, and takes it back" { prove(Browser { asks: 1, moves: 1, until: 0, settings: false, switches: true }) }
+
+test "model: tabs are handed to the user and back" { prove(Browser { asks: 1, moves: 1, until: 0, settings: false, hands: true }) }
+
 priv fn finds(b: Browser, what: str) needs { std.test.Asserts } {
     verify.breaks(what, walk(b), op: .Some(what.clone())).assert_caught()
 }
@@ -315,4 +371,9 @@ test "shell: acting without looking again is caught" {
 
 test "shell: carrying out what was allowed before a stop is caught" {
     finds(Browser { shell: .KeepsAllowed, asks: 1, moves: 0, until: 0, settings: false }, "after stop")
+}
+
+test "shell: carrying out what was allowed before the user moved the agent or took the tab is caught" {
+    finds(Browser { shell: .KeepsWhenMoved, asks: 1, moves: 0, until: 0, settings: false, switches: true }, "final without approval")
+    finds(Browser { shell: .KeepsWhenMoved, asks: 1, moves: 0, until: 0, settings: false, hands: true }, "the user's tab")
 }

@@ -1,7 +1,7 @@
 // The compiled policy core behind the extension's own loader.
 import assert from "node:assert/strict"
 import test from "node:test"
-import { blockedSites } from "../extension/dist/policy.js"
+import { blockedSites, NO_CHOICES } from "../extension/dist/policy.js"
 import { agent, button, deed, module, newPolicy, siteList, withAgent } from "./core.mjs"
 
 const denied = (why) => ({ Deny: { why } })
@@ -16,7 +16,7 @@ test("a call, a question, a yes, and one use of it", () => {
   assert.deepEqual(p.call(submit, 0), { Ask: { id: 1, why: "AlwaysAsks" } })
   assert.deepEqual(p.call(submit, 1, 1), { Ask: { id: 1, why: "AlwaysAsks" } })
   assert.equal(p.change({ Approve: { ask: 1 } }, 2), true)
-  assert.equal(p.call(submit, 3, 1), "Allow")
+  assert.deepEqual(p.call(submit, 3, 1), { AllowFinal: { why: "AlwaysAsks" } })
   assert.deepEqual(p.call(submit, 4, 1), denied("ApprovalVoid"))
   p.change("Stop", 5)
   assert.deepEqual(p.call(deed(), 6), denied("Stopped"))
@@ -26,7 +26,7 @@ test("input the core cannot read is refused and changes nothing", () => {
   const p = withAgent(), before = structuredClone(p.state)
   for (const bad of [{ action: "Fly" }, { touches: null }, { tab: -1 }, { tab: 1.5 }, { page: undefined }, { target: {} }]) assert.deepEqual(p.call(deed(bad), 0), denied("Malformed"), JSON.stringify(bad))
   // A missing limit must not read as no limit.
-  for (const missing of ["level", "scope", "script", "until"]) assert.equal(p.change({ SetAgent: { agent: agent("a", { [missing]: undefined }) } }, 0), false, missing)
+  for (const missing of ["level", "finals", "scope", "script", "until"]) assert.equal(p.change({ SetAgent: { agent: agent("a", { [missing]: undefined }) } }, 0), false, missing)
   assert.equal(p.change({ Forget: {} }, 0), false)
   assert.deepEqual(p.state, before)
 })
@@ -50,16 +50,27 @@ test("every site on the shipped list is read and blocked, once", () => {
   assert.equal(new Set(all).size, all.length)
   for (const g of siteList.groups) assert.ok(g.source.includes("http"), g.id)
   const p = withAgent()
+  for (const url of ["https://www.google.com/", "https://github.com/", "https://www.borger.dk/", "https://www.dr.dk/", "https://stripe.example/"]) assert.equal(p.call(deed({ action: "Open", touches: [url] }), 0), "Allow", url)
   assert.equal(p.change({ SetBlocked: { sites: all } }, 0), true)
   for (const site of all) {
     // Written as a browser writes it, so a misspelled entry would show here.
     assert.equal(new URL(`https://${site}/`).hostname, site)
     for (const url of [`https://${site}/`, `http://login.${site}:8080/x`]) assert.deepEqual(p.call(deed({ action: "Open", touches: [url] }), 0), denied("BlockedSite"), url)
   }
-  for (const url of ["https://www.google.com/", "https://github.com/", "https://www.borger.dk/", "https://www.dr.dk/", "https://stripe.example/"]) assert.equal(p.call(deed({ action: "Open", touches: [url] }), 0), "Allow", url)
 })
 
 test("the user's changes to the list win", () => {
-  const sites = blockedSites(siteList, { opened: ["paypal.com"], closed: ["mail.example"] })
+  const sites = blockedSites(siteList, { ...NO_CHOICES, opened: ["paypal.com"], closed: ["mail.example"] })
   assert.ok(!sites.includes("paypal.com") && sites.includes("mail.example") && sites.includes("danskebank.dk"))
+})
+
+test("a group is closed or opened in one go, and a site of its own counts before it", () => {
+  const start = blockedSites(siteList, NO_CHOICES)
+  for (const g of siteList.groups) {
+    assert.equal(g.sites.some((s) => start.includes(s)), !g.open, g.id)
+    const changed = blockedSites(siteList, { ...NO_CHOICES, [g.open ? "closedGroups" : "openedGroups"]: [g.id] })
+    assert.equal(g.sites.every((s) => changed.includes(s) === !!g.open), true, g.id)
+  }
+  assert.deepEqual(siteList.groups.filter((g) => g.open).map((g) => g.id), ["webmail", "public", "health"])
+  assert.ok(!blockedSites(siteList, { ...NO_CHOICES, closedGroups: ["webmail"], opened: ["mail.google.com"] }).includes("mail.google.com"))
 })
