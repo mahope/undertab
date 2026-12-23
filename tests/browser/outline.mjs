@@ -45,7 +45,7 @@ const out = await withLab(kind, {}, async (lab) => {
   same("the whole page", spaced(bare(page.frames[0].text)), spaced(PAGE))
   same("frames, and none that is blocked", JSON.stringify(page.frames.slice(1).map((f) => [f.frame, f.title, bare(f.text)])), JSON.stringify(["same", "other"].map((n, i) => [String(i), `frame ${n}`, `text in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`])))
   same("says that a frame is left out", page.refused, 1)
-  const all = JSON.stringify(page)
+  const all = JSON.stringify(page).replaceAll(`:${site.port}/`, "/") // The port can hold any of these numbers.
   same("no secret anywhere", ["secret", "4111", "4242", "998877", "hidden one", "hidden two", "hidden three", "hidden four", "hidden five", "hidden six", "hidden seven", "hidden button", "hidden field", "hidden eight", "hidden nine", "hidden ten", "hidden eleven", "hidden twelve", "folded away", "not shown"].filter((s) => all.includes(s) && !(s === "4242" && !/4242\d/.test(all))).join(), "")
   const again = await a.must({ do: "read", tab })
   same("the same references when nothing has changed", again.frames[0].text, page.frames[0].text)

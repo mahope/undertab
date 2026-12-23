@@ -148,6 +148,7 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 - The editors were tried with paragraphs of plain text, not with tables, mentions or collaboration.
 - Ctrl is right on Linux and Windows. On macOS it opens a menu, and the key must be Cmd. Not tested.
 - `Shift` or `Ctrl` pressed by the user at the moment of an agent's click was not tested.
+- In 2 of 7 rounds of the click test on a busy machine, the user's page saw its focus go and come back. No typed character was lost. Once it happened in both browsers in the same round, though they had a display each. It did not come back in 24 more runs, nor in 24 of the code from before the last changes. The cause is not known.
 
 ## Running it
 
