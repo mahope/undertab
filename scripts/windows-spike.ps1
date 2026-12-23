@@ -1,6 +1,6 @@
 # Links the host on Windows and runs the protocol tests against it.
 #
-# NOT YET RUN on Windows. The same objects have only been linked and tested under Wine on Linux.
+# Passed on Windows 11 on 2026-12-23.
 #
 # On Linux:   scripts/build-windows-objects.sh      (writes build/windows/)
 # Copy the repository folder, including build/windows/, to the Windows machine. Then, in a
@@ -12,7 +12,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $parts = Join-Path $root 'build\windows'
-$program = Join-Path $root 'build\blood-browser.exe'
+$program = Join-Path $root 'build\undertab.exe'
 
 if (-not (Test-Path (Join-Path $parts 'bootstrap.ps1'))) {
     throw 'build\windows is missing. Run scripts/build-windows-objects.sh on Linux first.'

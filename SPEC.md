@@ -1,6 +1,6 @@
-# blood-browser: the agent layer (step 1)
+# Undertab: the agent layer (step 1)
 
-Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Phase 2 and later need a new yes. blood-browser is a working name; the product name and part of the block list are [open](#open-decisions). Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
+Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Phase 2 and later need a new yes. Phase 0 is done: the design holds, see [phase-0.md](docs/research/phase-0.md). Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Agents and the user share one browser, with the user's logins and extensions. Ag
 
 ## Release note, written first
 
-> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. Your bank and password manager are off limits, and you can close any other site. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
+> Your agents can now use your own browser without getting in your way. Text they type always ends up in their own tab. Your bank and password manager are off limits until you say otherwise, and you can close any other site. Agents ask before they buy, send, delete or publish. You can see everything they did and stop them with one click. Agents on your servers use the same browser through a stable connection.
 
 ## What this gives that OpenCode Browse does not
 
@@ -35,7 +35,7 @@ agent on a server ── ssh, fixed command┘                                 �
 
 | Part | Language | Job |
 |---|---|---|
-| `blood-browser` (CLI, MCP over stdio, host) | Blood | One program. Carries requests to the extension. Decides nothing |
+| `undertab` (CLI, MCP over stdio, host) | Blood | One program. Carries requests to the extension. Decides nothing |
 | Policy core | Blood, compiled to WebAssembly | Pure function: state and request in, decision out. Runs inside the extension |
 | Extension (Manifest V3) | TypeScript | Tabs, page access, calling the policy core, the user's windows |
 | Page scripts | TypeScript | Page outline, filling, reading back |
@@ -51,11 +51,12 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 ### How tabs are driven
 
 - **Read and fill:** through `chrome.scripting`, inside the page. No debugger, so no keyboard routing and no conflict with other extensions' popups. Filled values are read back and an error is returned if they differ.
-- **Click:** inside the page first. Sites that only accept real clicks get a debugger click, which in Vivaldi takes keyboard focus from the user's page (measured). The user can turn that off per site.
+- **Click:** inside the page first, as pointer and mouse events with coordinates. This was enough for 18 to 19 of 28 test elements. The rest, such as pages that check for a real click, need a debugger click. That takes keyboard focus from the user's page in Vivaldi, shows Chrome's debugging bar, and needs focus emulation and a drawn frame to hit anything. The user can turn debugger clicks off per site.
+- **New tabs:** links that open a tab are opened behind the user's. A debugger click that opens a tab takes the user's visible tab in both browsers; the extension must put it back at once, or refuse and hand over. Phase 1 tests which.
+- **Frames:** every frame is judged by its own address, and an action runs in one frame. If several match, the agent must name one. Debugger input is refused in a tab that holds a blocked frame.
+- **Honest answers:** `click` reports that it was sent and whether the page changed, never that it worked. Page scripts must not wait on timers, because background tabs run them once a second.
 - **Screenshot:** debugger, attached only for the call.
 - **Raw key presses:** refused unless the agent's tab is alone in its own window. Editors drawn on a canvas need this.
-
-The first two are designs, not measurements: in the prototype the in-page methods ran through Browse's debugger connection. Phase 0 tests them.
 
 ## Actions in version 1
 
@@ -63,8 +64,10 @@ The first two are designs, not measurements: in the prototype the in-page method
 |---|---|---|
 | `open`, `close`, `list` | read | Own tabs only |
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked |
-| `fill`, `select`, `check`, `click` | write | |
+| `fill`, `select`, `check`, `click` | write | Rich text editors: phase 1 finds a way or says they are not supported |
 | `submit`, and clicks that buy, send, delete or publish | final | Always asks |
+| `upload` | final | Its own action: no click opens a file chooser from a background tab. How to set the file is not tested |
+| `download` | final | In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused |
 | `handoff` | read | Gives the tab to the user: login, two-factor, payment |
 | `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
 
@@ -92,7 +95,9 @@ This default puts the weight on two things: the block list, and recognising fina
 | A server is compromised | Its ssh key runs only the client, with that agent's rights, revocable alone | What that agent may do, until revoked |
 | Our own update is malicious or broken | Pinned dependencies, no remote code, signed releases, automatic updates off at first | |
 
-**Blocked from the start:** banks and payment providers, password managers, MitID, and the browser's own settings and extension pages. Public self-service, health and webmail are an open decision. Test builds block them until it is made.
+**Blocked from the start:** banks and payment providers, password managers and MitID. This is a starting point, not a fixed rule: the user can open and close any site in the extension's settings, and agents may use whatever the user allows. Everything else, including public self-service, health and webmail, starts open, and the first-run page says so and offers to close them. The browser's own pages and all extension pages can never be opened to agents, because the rules are set there.
+
+The core judges the whole address, not only the host name.
 
 **Stop:** refuses new calls, cancels running ones and detaches from every tab. It works without the agent's cooperation and stays on until the user lifts it.
 
@@ -114,15 +119,16 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 ## Phases and acceptance
 
 **0. Spike, on test profiles only.** Answers what can still overturn the design.
-- [ ] A Blood program works as native messaging host on Linux and Windows (binary stdio, 1 MB messages, loopback port at the same time)
-- [ ] Vivaldi on Windows finds and starts the host
-- [ ] The Blood policy core runs as WebAssembly in the extension's service worker
-- [ ] Filling through `chrome.scripting` lands right with four agents and a typing user, 0 wrong of 100, in Vivaldi and Chrome. The same test fails with debugger keys in Vivaldi
-- [ ] The share of test pages where an in-page click is enough
+- [x] A Blood program works as native messaging host on Linux and Windows (binary stdio, 1 MB messages, loopback port at the same time)
+- [ ] Vivaldi on Windows finds and starts the host. Moved to phase 2, where it comes first
+- [x] The Blood policy core runs as WebAssembly in the extension's service worker
+- [x] Filling through `chrome.scripting` lands right with four agents and a typing user, 0 wrong of 100, in Vivaldi and Chrome. The same test fails with debugger keys in Vivaldi
+- [x] The share of test pages where an in-page click is enough
 
 **1. Core, on test profiles only.** Extension, host, CLI, MCP, policy, record.
 - [ ] React, AngularJS and current Angular register every fill
-- [ ] Cross-origin frames and shadow DOM can be read and filled
+- [ ] Cross-origin frames and shadow DOM can be read and filled, and a blocked frame never is
+- [ ] A click never leaves another tab than the user's in front
 - [ ] A 60 s call completes
 - [ ] On a fixed set of at least 60 buttons in Danish and English, every final action asks. The share of harmless ones that also ask is reported
 - [ ] Every countermeasure in the threat table has a test that fails when the rule is removed
@@ -147,7 +153,7 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 ## Risks
 
 - **Upkeep.** Browse fixes browser quirks daily. We must find and fix the same ones. If phase 1 shows we spend our time on that, we reconsider using Browse underneath with our rules on top; the policy core, CLI and MCP carry over.
-- **Blood is pre-alpha,** and its Windows support is experimental. If the host fails in phase 0, it is written in Rust, and the policy core stays in Blood.
+- **Blood is pre-alpha,** and its Windows support is experimental. The host passed its protocol tests on Windows 11 in phase 0.
 - **Open source before testing.** Flaws in a security layer become visible while it is new. The README says "not ready for use" until phase 3, and there is a private channel for reports.
 - **Chrome Web Store.** The permissions needed (`debugger`, all sites) may slow or stop the review. Until then the extension is installed by hand.
 - **Wrongly classified clicks.** Too many approvals make people click yes without reading; too few let a purchase through. Phase 1 measures both on a fixed set of pages.
@@ -161,11 +167,6 @@ About twelve queued build jobs: one for phase 0, about seven for phase 1 (policy
 - **Policy function:** catches wrong decisions. Does not catch an extension that forgets to ask it.
 - **Host protocol against a fake extension:** catches lost and mixed-up answers. Does not catch browser behaviour.
 - **Real browser with test pages:** catches missing checks, typing, focus and popups. Slow, so it runs on a build machine.
-
-## Open decisions
-
-1. **Product name.** It must not clash with an existing browser extension. The repository goes public when it is settled.
-2. **Block list:** public self-service, health and webmail.
 
 ## Step 2, for later
 

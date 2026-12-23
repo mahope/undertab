@@ -5,7 +5,7 @@ import net from "node:net"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "..")
-export const HOST = process.env.HOST_PROGRAM ?? path.join(root, "build", process.platform === "win32" ? "blood-browser.exe" : "blood-browser")
+export const HOST = process.env.HOST_PROGRAM ?? path.join(root, "build", process.platform === "win32" ? "undertab.exe" : "undertab")
 export const ORIGIN = fs.readFileSync(path.join(root, "cli/name.blood"), "utf8").match(/"(chrome-extension:\/\/[a-p]{32}\/)"/)[1]
 
 export const frame = (body) => {
