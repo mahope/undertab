@@ -211,7 +211,7 @@ One of them was not noticed at first: without the guard on the press, a later ru
 - In the nesting test the page removes `target=_blank` before it clicks, or each click would open a tab. Three layers take the ways to put a label or a form around them in turn, not all for each.
 - Real clicks were compared in Chrome only, since they take the focus in Vivaldi, and on far fewer combinations. Left out are a `select` and the fields for a colour or a file, which open a window of the browser's own. What the browser itself draws in a page, such as the menu of a video player with its download, is not looked into.
 - The debugger is kept off a site that the tab moves to while the element is looked for. That check has no test, since the moment cannot be hit reliably.
-- **`open` can wait in vain.** A tab in the background that shows an SVG `use` from another file is not done loading until the user looks at it, in both browsers. `open` then ends with `timeout` and closes the tab. This is not new, and not solved here.
+- **Some pages are never done in the background.** A tab that shows an SVG `use` from another file goes on loading until the user looks at it, in both browsers. `open` and `wait` used to end with `timeout` there. They now answer two seconds after the page can be read, and say `loading: true`. An address that does not answer still ends with `timeout`.
 - Linux only, a virtual display, no real profile, no other extensions, and pages of our own.
 - The editors were tried with paragraphs of plain text, not with tables, mentions or collaboration.
 - Ctrl is right on Linux and Windows. On macOS it opens a menu, and the key must be Cmd. Not tested.

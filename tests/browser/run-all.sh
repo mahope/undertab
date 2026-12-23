@@ -2,14 +2,14 @@
 # Every browser test and measurement, about twenty minutes. Run it in tests/browser/sandbox/run.sh or on
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
-# Names: messaging frames typing clicks outline fill press hostile newtabs calls nested price. Without any, all of them.
+# Names: messaging frames typing clicks outline fill press hostile newtabs open calls nested price. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
 # Each script takes about a minute at most.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs calls nested price} "
+names=" ${*:-messaging frames typing clicks outline fill press hostile newtabs open calls nested price} "
 [ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
@@ -27,7 +27,7 @@ browser() {
   want nested && [ "$kind" = chrome ] && for m in one random; do one "$kind-nested-real-$m" nested "$kind" real "$m" || failed=1; done # Vivaldi: takes the focus.
   want nested && { for m in one two random; do one "$kind-nested-$m" nested "$kind" "$m" || failed=1; done
     for p in 0 1 2 3 4 5 6 7; do one "$kind-nested-three-$p" nested "$kind" three "$p" 8 || failed=1; done; }
-  for n in frames outline fill press hostile calls price; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
+  for n in frames outline fill press hostile open calls price; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed
 }
 browser chrome & a=$!

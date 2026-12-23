@@ -141,6 +141,8 @@ export function scene(url, port) {
     case "/combos": return combosPage
     case "/collection": return collection(q.get("file"))
     case "/usual": return usual
+    // The browser puts off fetching the drawing until the user looks at the tab, and the page is not done until then.
+    case "/drawn": return { title: "drawn", body: `<p>Text beside a drawing</p><button id=go><svg width=20 height=20><use href="/drawing.svg#d1"/></svg> Go on</button>`, script: "go.onclick=()=>report('hit',{id:'go'})" }
     case "/rows": return rows(Number(q.get("n")))
     case "/heavy": return heavy
     case "/tabs": { const [html, script] = TABS[q.get("name")]; return { title: "AGENT", body: html.replaceAll("ID", q.get("id")), script: script.replaceAll("ID", q.get("id")) } }

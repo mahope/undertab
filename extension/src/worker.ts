@@ -84,12 +84,13 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     begin()
     const tab = (await chrome.tabs.create({ url: href, active: false })).id!
     core.change({ TabOpened: { tab, agent } }, Date.now())
-    try { await loaded(tab, signal) } catch (e) { await chrome.tabs.remove(tab).catch(() => {}); throw e }
+    let loading = false
+    try { loading = await loaded(tab, signal) } catch (e) { await chrome.tabs.remove(tab).catch(() => {}); throw e }
     const { url, title } = await chrome.tabs.get(tab)
     // The page may have led somewhere else, and nothing from a refused one goes out.
     const led = refusal(core, deed(agent, "Read", tab, [url ?? ""]))
     if (led) { await chrome.tabs.remove(tab).catch(() => {}); throw refused(led) }
-    return { tab, url, title }
+    return { tab, url, title, loading }
   },
   async list({ agent }) {
     const core = await policy, why = refusal(core, deed(agent, "List", 0, []))
@@ -115,7 +116,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
   async wait(work) {
     const target = await allow(work, "Wait"), what = work.fields.for as "load" | { selector?: string; text?: string; frame?: string }
-    await (what === "load" ? loaded(target.tab, work.signal) : appears(target, what))
+    if (what === "load") return { met: true, loading: await loaded(target.tab, work.signal) }
+    await appears(target, what)
     return { met: true }
   },
   async fill(work) {

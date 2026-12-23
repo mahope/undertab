@@ -87,21 +87,40 @@ async function refuseMixed(target: Target): Promise<void> {
   if (why) throw why
 }
 
-export async function loaded(tab: number, signal: AbortSignal): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>()
-  const seen = (id: number, change: { status?: string }) => { if (id === tab && change.status === "complete") resolve() }
+/**
+ * How long a document that can be read may go on fetching before nobody waits for the rest. A tab in the
+ * background that shows a drawing from another file is never done, until the user looks at it. Longer for one
+ * that was done: then it is probably on its way to another address, and the old page is not what was meant.
+ */
+const REST_MS: Partial<Record<DocumentReadyState, number>> = { interactive: 2000, complete: 5000 }
+
+/** Waits until the page is there. True if it can be read but is still fetching something. */
+export async function loaded(tab: number, signal: AbortSignal): Promise<boolean> {
+  const { promise, resolve, reject } = Promise.withResolvers<boolean>()
+  const seen = (id: number, change: { status?: string }) => { if (id === tab && change.status === "complete") resolve(false) }
   const closed = (id: number) => { if (id === tab) reject(new Failure("page_gone", "the tab was closed")) }
   const ended = () => reject(signal.reason)
   signal.addEventListener("abort", ended)
   // Listen before asking, or a page that finishes in between is waited for forever.
   chrome.tabs.onUpdated.addListener(seen)
   chrome.tabs.onRemoved.addListener(closed)
+  let over = false
+  const look = async () => {
+    for (let same = "", since = 0; !over; await pause(250)) {
+      const now = await chrome.scripting.executeScript({ target: { tabId: tab }, injectImmediately: true, func: () => document.readyState }).then(([r]) => r, () => undefined)
+      const at = `${now?.documentId} ${now?.result}`
+      if (at !== same) { same = at; since = Date.now() }
+      if (Date.now() - since >= (REST_MS[now?.result as DocumentReadyState] ?? Infinity)) return resolve(true)
+    }
+  }
   try {
     // An event that has already been does not come again.
     signal.throwIfAborted()
-    if ((await chrome.tabs.get(tab)).status === "complete") resolve()
-    await promise
+    if ((await chrome.tabs.get(tab)).status === "complete") resolve(false)
+    else void look()
+    return await promise
   } finally {
+    over = true
     signal.removeEventListener("abort", ended)
     chrome.tabs.onUpdated.removeListener(seen)
     chrome.tabs.onRemoved.removeListener(closed)

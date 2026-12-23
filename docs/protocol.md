@@ -124,12 +124,12 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 | `do` | Fields | `value` in the result | Level |
 |---|---|---|---|
-| `open` | `url` | `tab`, `url`, `title` | read |
+| `open` | `url` | `tab`, `url`, `title`, `loading` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own | read |
 | `close` | | | read |
 | `handoff` | `message`, required, 1 to 500 characters | | read |
 | `read` | `frame`, or an element, optional. `from`: the `next` of an earlier answer, and `limit`: characters, 500 to 1,000,000, 20,000 if left out; both optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]`, `next` if there is more, `changed` if the page has changed since the part before | read |
-| `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met` | read |
+| `wait` | `for`: `"load"`, or `{selector, frame}`, or `{text, frame}` | `met`, and `loading` for `"load"` | read |
 | `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
@@ -147,6 +147,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 - `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
 - `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
 - `wait` ends with `timeout` if what it waits for does not come.
+- `open` and `wait` for `"load"` answer when the page is done, or when it can be read and has gone on fetching for two seconds more. `loading` is then `true`. Some pages are never done in the background.
 - `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
 - `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
 - `read` replaces the contents of password fields with their length. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
