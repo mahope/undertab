@@ -55,7 +55,7 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   fill: { ...tab, ...element, text: is("string") },
   select: { ...tab, ...element, options: (v) => list(v, (o) => typeof o === "string") },
   check: { ...tab, ...element, checked: is("boolean") },
-  click: { ...tab, ...element, position: optional((v) => only(v, ["x", "y"]) && Number.isFinite(v.x) && Number.isFinite(v.y)) },
+  click: { ...tab, ...element, position: optional((v) => only(v, ["x", "y"]) && Number.isFinite(v.x) && Number.isFinite(v.y)), real: optional(is("boolean")) },
   submit: { ...tab, ...element },
   upload: { ...tab, ...element, files: (v) => list(v, (f) => only(f, ["name", "mime", "data"]) && [f.name, f.mime, f.data].every((x) => typeof x === "string")) },
   download: { ...tab, ...element, selector: (v, all) => (all.url === undefined ? element.selector(v, all) : [v, all.ref, all.frame].every((x) => x === undefined)), url: optional(is("string")) },

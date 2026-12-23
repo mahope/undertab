@@ -1,6 +1,7 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure } from "./calls.js"
 import { askPage, confirmCheck, follow, framesOf, mustAsk, pause, type Frame, type Target } from "./page-access.js"
+import { readSettings, realClicksOn } from "./settings.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
@@ -133,9 +134,19 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
   return at!
 }
 
+/**
+ * The debugger takes the keyboard from the user's page, in Vivaldi with every click and in Chrome with some.
+ * So it stays away until the user has turned it on for the site they see in the tab.
+ */
+async function mayPress({ tab }: Target): Promise<void> {
+  if (!realClicksOn(await readSettings(), (await chrome.tabs.get(tab)).url ?? ""))
+    throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click")
+}
+
 /** A click from the browser's own input path, for pages that check for one. `token` as for a click in the page. */
 export async function debuggerClick(target: Target, where: Where, token?: string): Promise<Page.Click> {
   await refuseMixed(target)
+  await mayPress(target)
   const { tab } = target, frame = await locate(target, where)
   const look = async (expected?: string) => (await mustAsk(target, frame, { do: "watch", ...which(where), ...(expected && { token: expected }) })).facts!
   const facts = await look(token)

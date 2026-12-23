@@ -22,6 +22,8 @@ export async function addAgent(agent: Known): Promise<void> {
 
 chrome.tabs.onRemoved.addListener(async (tab) => { (await policy).change({ TabGone: { tab } }, Date.now()) })
 answerPages()
+// The page scripts run beside pages and have no business in the settings.
+void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 
 /** The core once it is loaded, for events that cannot wait. Before that no agent has a tab. */
 let ready: Policy | undefined
@@ -61,7 +63,9 @@ const whereOf = ({ fields: { ref, selector, frame, position } }: Work) => ({ ref
 /** Characters in one answer to `read`. */
 const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefined) ?? 20_000, 500), 1_000_000)
 
-/** Clicks, for the action and for the tests. `token`: only if the element is still what was looked at then. */
+/**
+ * Clicks, for the action and for the tests. `real`: with the browser's own input, where the user has turned
+ * that on. `token`: only if the element is still what was looked at then. */
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
   const target = await allow(work, "Fill"), since = Date.now(), where = whereOf(work)
   const { changed } = real ? await debuggerClick(target, where, token) : (await inPage(target, { do: "click", ...(token && { token }) }, where)).click!
@@ -129,7 +133,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     await inPage(await allow(work, "Fill"), { do: "check", value: String(checked) }, whereOf(work))
     return { checked }
   },
-  click: (work) => clickOn(work),
+  click: (work) => clickOn(work, { real: work.fields.real === true }),
 }
 
 const port = chrome.runtime.connectNative(NATIVE_HOST)

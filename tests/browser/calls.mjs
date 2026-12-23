@@ -65,6 +65,20 @@ const out = await withLab(kind, {}, async (lab) => {
   }
   cases["click out of time at any step: nothing was sent, and nothing comes"] = { pass: bursts.every((b) => b.pass) && bursts.some((b) => b.answer === "timeout"), bursts }
   await a.must({ do: "close", tab })
+
+  // Off until the user turns it on for the site. That a debugger came would show in the tab's own page.
+  tab = (await a.must({ do: "open", url: `http://shop.test:${site.port}/press` })).tab
+  await check("real click where the user has said nothing", tab, { do: "click", selector: "#plain", real: true }, "real_click_off", [])
+  const { message, sent } = await a.ask({ do: "click", tab, selector: "#plain", real: true })
+  cases["real click that is off: nothing sent, and says what to do"] = { pass: sent === false && message.includes("handoff"), message, sent }
+  await check("an ordinary click there", tab, { do: "click", selector: "#plain", real: false }, "ok", ["plain"])
+  if (kind === "chrome") { // In Vivaldi it takes the user's focus, which is why it is off.
+    await a.must({ do: "real_clicks", sites: ["shop.test"] })
+    await check("real click where the user has turned it on", tab, { do: "click", selector: "#plain", real: true }, "ok", ["plain"])
+    await a.must({ do: "real_clicks", sites: ["other.test"] })
+    await check("real click after the user has turned it off", tab, { do: "click", selector: "#plain", real: true }, "real_click_off", [])
+  }
+  await a.must({ do: "close", tab })
   const b = await lab.agent()
   tab = (await b.must({ do: "open", url: `${site.url}/press` })).tab
   await busy()

@@ -4,6 +4,7 @@
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
+import { saveSettings } from "./settings.js"
 import { debuggerType, inPage, locate } from "./tabs.js"
 import { addAgent, allow, clickOn, handlers, policy, refusal } from "./worker.js"
 
@@ -13,6 +14,8 @@ let policyLoadMs = 0
 void policy.then(async (core) => {
   policyLoadMs = performance.now() - loading
   core.change({ SetBlocked: { sites: [...core.state.blocked, "blocked.test", "bank.example"] } }, Date.now())
+  // Where the tests of these clicks are. The other names of this machine stay as a user has them at first.
+  await saveSettings({ realClicks: ["localhost"] })
   for (let i = 0; i < AGENTS; i++) {
     const id = `agent-${i}`, bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`undertab browser test ${id}`)))
     const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
@@ -23,7 +26,7 @@ void policy.then(async (core) => {
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  tell: { tab: any, all: any }, price: { tab: any, skip: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -97,6 +100,7 @@ Object.assign(handlers, {
   },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
+  async real_clicks({ fields }) { await saveSettings({ realClicks: fields.sites }); return {} },
   /** A click on what was looked at before, and on nothing else. */
   allowed_click: (work) => clickOn(work, { token: work.fields.token }),
   debugger_click: (work) => clickOn(work, { real: true, token: work.fields.token }),

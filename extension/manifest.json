@@ -12,6 +12,7 @@
     "debugger",
     "nativeMessaging",
     "scripting",
+    "storage",
     "tabs",
     "webNavigation"
   ],
