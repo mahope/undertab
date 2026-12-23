@@ -61,6 +61,17 @@ test("a stop that cannot be read is a stop, and what else cannot be read lets no
   await assert.rejects(Rules.load(), /cannot be read/)
 })
 
+test("a stop that comes while the last one is being lifted holds", async () => {
+  const b = browser({})
+  const r = await Rules.load()
+  await r.stop()
+  const lifting = r.resume(), stopping = r.stop()
+  assert.deepEqual([await lifting, await stopping], [false, undefined])
+  assert.deepEqual([r.core.state.stopped, b.storage.local.kept.stopped, (await Rules.load()).core.state.stopped], [true, true, true])
+  assert.equal(await r.resume(), true)
+  assert.deepEqual([r.core.state.stopped, b.storage.local.kept.stopped], [false, false])
+})
+
 test("an agent whose way with final actions cannot be read asks", async () => {
   const b = browser({}, { agents: [agent("a", { finals: "OnItsOwn" }), agent("b", { finals: "Maybe" }), agent("c", { finals: undefined })] })
   const r = await Rules.load()

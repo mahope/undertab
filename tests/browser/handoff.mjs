@@ -96,6 +96,22 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.inHidden(`await chrome.tabs.remove(${other})`)
   same("a tab that the user closes ends the wait", (await closed).error, "page_gone")
 
+  // Nothing changes hands or closes before it is in the history. Here the history is held up for a while.
+  const { tab: last } = await ask({ do: "open", url: `${site.url}/gate` })
+  const heldUp = async (request) => {
+    await us.inHidden("await new Promise((ok,no)=>{const o=indexedDB.open('history',1);o.onerror=no;o.onsuccess=()=>{window.hold=true;const t=o.result.transaction('entries','readwrite'),s=t.objectStore('entries');t.oncomplete=()=>o.result.close();const on=()=>{ok();if(window.hold)s.count().onsuccess=on};on()}})")
+    const call = ask(request)
+    await sleep(2500) // Longer than a handover waits for a page that hangs.
+    const before = await us.inHidden(`return !!(await chrome.tabs.get(${last}).catch(()=>null))`) && !(await us.tell("status")).handovers.some((i) => i.tab === last)
+    await us.inHidden("window.hold=false")
+    return { before, call }
+  }
+  const giving = await heldUp({ do: "handoff", tab: last, message: "Wait" }), h6 = await handover(last)
+  const pending = (await us.tell("history", { limit: 5 })).find((e) => e.action === "handoff" && e.tab === last)
+  await us.tell("continue", { tab: last, since: h6.since }); await giving.call
+  const closing = await heldUp({ do: "close", tab: last })
+  same("a handover and a closing are in the history before they happen", [giving.before, pending?.result, pending?.length, closing.before, said(await closing.call)], [true, "unknown", 4, true, "ok"])
+
   // A blocked page can be handed over, but not read.
   const { tab: moved } = await ask({ do: "open", url: `${site.url}/gate` })
   await us.inHidden(`await chrome.tabs.update(${moved},{url:"http://blocked.test:${site.port}/gate"});for(let i=0;i<50&&!(await chrome.tabs.get(${moved})).url.includes("blocked");i++)await new Promise(r=>setTimeout(r,100))`)

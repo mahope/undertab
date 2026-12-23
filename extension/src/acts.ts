@@ -65,7 +65,7 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
   let decision = core.call(seen.deed, Date.now()), asked = false
   const final = (why: Why, how: "final" | "asked") => { note.decision = how; note.reason = word(why) }
   if (decision !== "Allow" && "Ask" in decision) {
-    const { id, why } = decision.Ask, question = questions.join(id)
+    const { id, why } = decision.Ask, question = questions.join(id, seen.frame.touches)
     asked = true
     final(why, "asked")
     note.ask = id

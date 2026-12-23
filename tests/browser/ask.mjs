@@ -89,6 +89,22 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.tell("answer", { ask: q.ask, yes: false }); await call
   await inPage("reset();del.innerHTML='<b onclick=1>Delete</b><img src=x onerror=\"report(`hit`,{id:`markup`})\">'")
 
+  // A frame from another site in the page. With the browser's own input every frame of the tab counts, but the
+  // user is told of the page they see and of the frame that the button is in.
+  await inPage(`reset();document.body.append(Object.assign(document.createElement('iframe'),{id:'other',src:'http://trusted.test:${site.port}/shop?quiet'}))`)
+  const frame = await until(async () => (await a.must({ do: "read", tab })).frames.find((f) => f.url.includes("trusted.test"))?.frame, "the frame")
+  await panel.until("!document.querySelector('.asks')")
+  for (const real of [false, true]) for (const inside of [false, true]) {
+    call = click("#delete", { real, ...(inside && { frame }) }); q = await question(us, a.id)
+    await panel.until("document.querySelector('.asks')")
+    const shown = await panel.run("return document.querySelector('.asks').innerText.includes('trusted.test')")
+    await us.tell("answer", { ask: q.ask, yes: false }); await call
+    const { by, action, site: noted } = (await us.tell("history", { limit: 5 })).find((e) => e.by === "user")
+    same(`a ${real ? "real " : ""}click ${inside ? "in a frame" : "beside a frame"} from another site is asked about under the right names`, [q.site, q.frame, shown, by, action, noted], ["localhost", inside ? "trusted.test" : "", inside, "user", "deny", "localhost"])
+    await panel.until("!document.querySelector('.asks')")
+  }
+  await inPage("document.getElementById('other').remove()")
+
   // The other actions.
   same("harmless clicks and writing do not ask", [said(await click("#more")), said(await a.ask({ do: "fill", tab, selector: "#note", text: "hello" }))], ["ok", "ok"])
   site.hits.clear()

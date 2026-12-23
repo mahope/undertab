@@ -1,6 +1,6 @@
 // The user's choices, made in the real windows of the extension as it ships: the first page, agents and their keys,
 // rights, sites, real clicks and the history. node windows.mjs <vivaldi|chrome>
-import { load, report, said, until, withLab } from "./lab.mjs"
+import { load, report, said, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 
 const [kind] = process.argv.slice(2)
@@ -94,10 +94,16 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
 
   // A new key, and the end of an agent.
   const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;f.querySelectorAll('.apart>button')[${which}].click();f.querySelector('.sure button.stop').click()`) }
+  await us.tell("setFinals", { id: "helper", finals: "AskFirst" })
+  site.hits.clear()
+  const waits = a.ask({ do: "wait", tab, for: { text: "never" } }), asks = a.ask({ do: "click", tab, selector: "#delete" })
+  const { ask } = await until(async () => (await us.tell("status")).questions[0], "a question")
   await sure(0)
   await page.until("document.querySelector('.key')")
   const next = await page.run("return document.querySelector('.key').textContent")
   same("a new key ends the old one", [next !== secret, (await a.ask({ do: "list" })).error, said(await (await lab.agent("helper", next)).ask({ do: "read", tab }))], [true, "not_signed_in", "ok"])
+  const soon = (call) => Promise.race([call, sleep(3000).then(() => ({ error: "goes on" }))])
+  same("and the calls that came with it", [await us.tell("answer", { ask, yes: true }), said(await soon(asks)), said(await soon(waits)), (await us.tell("status")).questions.length, site.hits.has("deleted")], [false, "not_signed_in", "not_signed_in", 0, false])
   await sure(1)
   await until(async () => !(await rights()), "the agent to go")
   same("a removed agent is gone, and its tabs stay with the user", [await us.inHidden(`return !!(await chrome.tabs.get(${tab}))`), (await us.tell("status")).agents.map((g) => g.id)], [true, ["early"]])

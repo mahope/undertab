@@ -174,7 +174,7 @@ Clients act on `code`:
 |---|---|---|
 | `invalid_json`, `request_too_large` | From the host | No |
 | `unsupported_version`, `bad_request` | Not a call this version knows | No |
-| `not_signed_in` | Unknown agent, wrong signature or repeated `seq`. One code for all three | No |
+| `not_signed_in` | Unknown agent, wrong signature or repeated `seq`. One code for all three. Also a call that was under way when the user made a new key; `sent` says whether anything was done | No |
 | `session_expired` | Say hello again. The call was not carried out | Yes |
 | `stopped` | The user has stopped all agents | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
@@ -275,7 +275,7 @@ Whether an agent asks is `finals` in its rights, `AskFirst` or `OnItsOwn`. Only 
 1. **Look again when acting.** The page may change between the decision and the click. The page script gets the `target` and `page` that were judged, reads both again, and acts in the same turn only if they are equal. Actions are addressed to the `documentId`, so a frame that has moved on is never touched. The script asks the worker right before it acts whether the call still stands: a busy page runs a script when it has time, and by then the call may have been cancelled.
 2. **Drop what is under way when the user intervenes.** After any change by the user (stop, rights, block list, an answer), calls that are allowed but not carried out are cancelled. So is one that is not carried out within five seconds.
 3. **Ask again after waiting.** An approved call is judged again on the live page. It is never carried out on the strength of the first decision.
-4. **Write it down before acting.** The record of a call is in the history before it is carried out, and nothing is done if it cannot be written. Questions and answers are only in memory, so a restarted worker cannot use an approval at all. What lasts is in `chrome.storage.local`, below, and if it cannot be read, everything is refused.
+4. **Write it down before acting.** The record of a call that opens, closes, changes or hands over anything is in the history before it is carried out, and nothing is done if it cannot be written. `read`, `wait` and `list` are written down when they are over. Questions and answers are only in memory, so a restarted worker cannot use an approval at all. What lasts is in `chrome.storage.local`, below, and if it cannot be read, everything is refused.
 5. **Refuse on any fault.** An exception, an answer of length 0 or an unknown decision is a refusal.
 6. **Follow a download.** The file may come from another address than the one that was judged: a server redirects, or a button had no address to judge. For every address the browser reports for the download (`url` and `finalUrl` in `chrome.downloads`) the extension asks the core about a `Receive`: the `Deed` of the allowed download with that action, `target` `null` and the reported address as `detail`. `touches` stays as it was judged, not as the page looks now. If the answer is not `Allow`, also because the user has stopped everything or the tab is gone, it cancels the download and deletes the file. No client can ask for a `Receive`.
 
@@ -307,11 +307,11 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | Message | |
 |---|---|
 | `status` | Answer: whether agents are stopped, the agents and their rights, open questions, tabs the user has, and whether the host is there |
-| `stop`, `resume` | Stop is never kept waiting by another message |
+| `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
 | `visit` | `tab`. Brings an agent's tab to the front |
-| `newAgent`, `newKey` | `id`. Answer: the secret, once |
+| `newAgent`, `newKey` | `id`. Answer: the secret, once. A new key ends the calls that came with the old one, with `not_signed_in` |
 | `setAgent`, `setFinals`, `removeAgent` | Rights, whether it asks, and the end of it. `setAgent` cannot change whether it asks |
 | `setNewAgents` | What new agents get |
 | `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |

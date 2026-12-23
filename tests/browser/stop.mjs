@@ -51,6 +51,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const again = await open("/shop?quiet")
     same("until the user lets the agents work again", said(await a.ask({ do: "read", tab: again })), "ok")
 
+    // Pressed right after "Let agents go on", which is still being written down or waits behind another change.
+    await us.tell("stop")
+    same("a stop holds against a press on going on that came before it", [
+      await us.inHidden("const s=(m)=>chrome.runtime.sendMessage(m),all=[s({type:'setNewAgents',finals:'AskFirst'}),s({type:'resume'}),s({type:'stop'})];return (await Promise.all(all)).map((r)=>r.value)"),
+      (await status()).stopped, (await us.inHidden("return chrome.storage.local.get('stopped')")).stopped], [[true, false, true], true, true])
+    await us.tell("resume")
+
     // The button in the window.
     await panel.until("document.querySelector('header button.stop')")
     const pending = a.ask({ do: "wait", tab: again, for: { text: "never" } })

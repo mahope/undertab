@@ -36,6 +36,7 @@ export class Rules {
   private kept: Kept[] = []
   /** Goes up with everything the user changes. What was approved before that is void. */
   version = 0
+  private stops = 0
   private saving: Promise<unknown> = Promise.resolve()
 
   private constructor(readonly core: Policy, readonly list: SiteList, private picked: SiteChoices) {}
@@ -139,9 +140,15 @@ export class Rules {
   // ---- What the user decides
 
   /** At once here, then on disk. */
-  async stop(): Promise<void> { this.change("Stop"); await chrome.storage.local.set({ stopped: true }) }
-  /** On disk first: a stop that seems lifted must be. */
-  async resume(): Promise<void> { await chrome.storage.local.set({ stopped: false }); this.change("Resume") }
+  async stop(): Promise<void> { this.stops++; this.change("Stop"); await chrome.storage.local.set({ stopped: true }) }
+  /** On disk first: a stop that seems lifted must be. False if the user has pressed stop again meanwhile, which then holds. */
+  async resume(): Promise<boolean> {
+    const { stops } = this
+    await chrome.storage.local.set({ stopped: false })
+    // That stop was written after this, so the disk has it too.
+    if (this.stops !== stops) return false
+    return this.change("Resume")
+  }
 
   get choices(): SiteChoices { return this.picked }
   /** False if a site cannot be read. Then nothing has changed. */

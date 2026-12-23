@@ -152,6 +152,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
   async close(work) {
     const { tab, begin } = await allow(work, "Close")
+    await noted(work)
     begin()
     await chrome.tabs.remove(tab)
     return {}
@@ -160,6 +161,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
     await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
+    await noted(work)
     begin()
     await r.handOver(tab, work.fields.message as string, work.note.site ?? "")
     calls.endWhere((c) => c.tab === tab && !(c.agent === work.agent && c.id === work.id), "with_user", "the tab was handed to the user")
@@ -237,8 +239,8 @@ const calls = new Calls((client, response) => connection.send({ client, response
 
 // ---- The user
 
-function asked({ ask, deed: { agent, action, tab, touches, target, detail }, why, asked }: Question): Asked {
-  const site = hostOf(touches.at(-1) ?? ""), frame = hostOf(touches[0] ?? "")
+function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, place }: Question): Asked {
+  const site = hostOf(place.at(-1) ?? ""), frame = hostOf(place[0] ?? "")
   const leads = action === "Download" ? "" : target?.href || (target && typeof target.form === "object" && (target.kind === "Submit" || action === "Submit") ? target.form.Form.address : "")
   return {
     ask, agent, tab, site, frame: frame === site ? "" : frame, action: action as Asked["action"], text: target?.text ?? "", name: target?.name ?? "", leads,
@@ -287,7 +289,7 @@ async function visit(tab: number): Promise<boolean> {
 const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
   status, stop, changed,
-  async resume() { await (await rules).resume(); userDid("resume"); return true },
+  async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
   answer({ ask, yes }) {
     const question = questions?.answer(ask, yes)
     if (!question) return false
@@ -300,6 +302,7 @@ hearWindows(rules, {
   visit: ({ tab }) => visit(tab),
   history: ({ limit, before }) => entries(Math.min(limit, 10_000), before),
   removed: (agent) => calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent"),
+  renewed: (agent) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key"),
 })
 chrome.commands.onCommand.addListener((command) => { if (command === "stop") void stop() })
 
