@@ -15,6 +15,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const stuck = await ask({ do: "click", tab, selector: "#renew" }), late = await ask({ do: "wait", tab, for: { selector: "#renew" }, timeoutMs: 1500 })
   same("an error on a login page says that only the user can go on", [stuck.error, stuck.needs, /handoff/.test(stuck.message)], ["not_found", "login", true])
   same("so does the end of a wait", [late.error, late.needs], ["timeout", "login"])
+  const { tab: robot } = await ask({ do: "open", url: `${site.url}/robot` }), { tab: plain } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
+  same("and one on a check for robots, but none on another page", [(await ask({ do: "click", tab: robot, selector: "#go" })).needs, (await ask({ do: "click", tab: plain, selector: "#go" })).needs], ["robot", undefined])
+  for (const t of [robot, plain]) await ask({ do: "close", tab: t })
   const { ref } = { ref: (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Log in"/)[1] }
 
   // A call that is under way when the tab goes to the user gets nothing out of it.

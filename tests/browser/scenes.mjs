@@ -181,6 +181,7 @@ export function scene(url, port) {
     case "/based": return based
     case "/moved": return moved
     case "/shop": case "/shop/bought": return shop
+    case "/robot": return { title: "robot", body: "<p>One moment</p><div class=g-recaptcha style='width:300px;height:78px'></div>", script: "" }
     case "/gate": return gate(0)
     case "/gate/1": return gate(1)
     case "/gate/2": return gate(2)
