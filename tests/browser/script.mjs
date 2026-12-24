@@ -15,7 +15,8 @@ const site = await serve({
   "/beat": (u) => { beats.push(u.searchParams.get("id")); return { status: 204, headers: { "access-control-allow-origin": "*" } } },
 })
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
-  const a = await lab.agent(), b = await lab.agent(), us = await ours(lab), { agents } = await us.tell("status")
+  let a = await lab.agent()
+  const b = await lab.agent(), us = await ours(lab), { agents } = await us.tell("status")
   const agent = (() => { const { tabs, ...x } = agents.find((x) => x.id === a.id); return x })(), may = (...sites) => us.tell("setAgent", { agent: { ...agent, script: sites.map((site) => (typeof site === "string" ? { site, until: "Forever" } : site)) } })
   const { cases, check, user } = await suite(lab, a), same = (name, got, want) => { cases[name] = { pass: JSON.stringify(got) === JSON.stringify(want), got, want } }
   const open = async (path = "/page", host = "shop.test") => (await a.must({ do: "open", url: site.at(host, path) })).tab
@@ -57,7 +58,15 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       await until(async () => (await us.tell("status").catch(() => ({}))).connected, "the host again")
       await may()
     }, { may: ["shop.test"] })
-    return { browser: lab.version, user: await user(), cases }
+    // Last, since the user's page sees the keys go down.
+    const told = await user()
+    a = await lab.agent(a.id)
+    await planted("stop with the shortcut", "e5", async () => {
+      lab.x("key", "ctrl+shift+period")
+      await until(async () => (await us.tell("status")).stopped, "the stop")
+      await sleep(300); await us.tell("resume")
+    }, { may: ["shop.test"] })
+    return { browser: lab.version, user: told, cases }
   }
 
   same("without the right", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")

@@ -200,7 +200,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
     begin()
-    await letFilesGo(tab).catch(() => {})
+    // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
+    void letFilesGo(tab).catch(() => {})
     await r.handOver(tab, work.fields.message as string, work.note.site ?? "")
     calls.endWhere((c) => c.tab === tab && !(c.agent === work.agent && c.id === work.id), "with_user", "the tab was handed to the user")
     questions!.end((d) => d.tab === tab, "with_user", "the tab was handed to the user")

@@ -47,12 +47,13 @@
 | 29 | | No automatic updates | `manifest.json` | `shipped.test` | shipped: an `update_url` |
 | 30 | | Signed releases | [Not built](#read-not-tested) | | |
 
-Two promises stand below the table in the spec:
+Two promises stand below the table in the spec, and the last row is what they need to hold:
 
 | # | Rule | Code | Test | Break that is caught |
 |---|---|---|---|---|
-| 31 | Stop refuses new calls, ends those under way, and stays | `worker.ts` (`stop`), `rules.ts`, `core/policy.blood` | Model "after stop"; `stop`; `script`; `calls.test` "a stop that cannot be read is a stop…" | core: "stop not consulted", "stop keeps open questions". calls: "a stop that cannot be read is none". browser: "stop lets calls go on", "stop forgotten at a restart", "going on lifts a later stop" |
+| 31 | Stop refuses new calls, ends those under way, and stays | `worker.ts` (`stop`), `rules.ts`, `core/policy.blood` | Model "after stop"; `stop`; `script`; `calls.test` "a stop that cannot be read is a stop…" | core: "stop not consulted", "stop keeps open questions". calls: "a stop that cannot be read is none". browser: "stop lets calls go on", "stop forgotten at a restart", "going on lifts a later stop", "code goes on after the shortcut for stop" |
 | 32 | A tab that the user has is closed to the agent | `core/policy.blood`, `rules.ts` | Model "the user's tab"; `handoff` | core: "a tab the user has is open to the agent", "a yes outlives a handoff". browser: "the core does not hear of a handover", "handles live on after Continue" |
+| 33 | A page that hangs does not keep the tab from the user | `worker.ts` (`handoff`) | `handoff` | browser: "a page that hangs keeps the tab", "the page's own files stopped for the user too" |
 
 ## Read, not tested
 
