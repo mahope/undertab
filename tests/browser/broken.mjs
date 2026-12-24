@@ -157,6 +157,7 @@ const M = [
   ["a page is not read while a frame of it hangs", "hangs", [], "page-access.js", /only \|\| whole \?/, "true ?"],
   ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, now, document\)/, "void markSecrets(tab, now)"],
   ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, still, "new"\)/, "void Promise.resolve()"],
+  ["a step does not wait for what the click before it brings", "steps", [], "worker.js", /changes\.length && !work\.more \?/, "changes.length ?"],
   ["steps go on after one that fails", "steps", [], "worker.js", /throw new Failure\(e instanceof Failure \? code : "failed", `step /, 'void new Failure(e instanceof Failure ? code : "failed", `step '],
   ["a step that is done not written down", "steps", [], "worker.js", /void over\(\);/, ""],
   ["a step carried out without being judged", "steps", [], "worker.js", /const value = await carryOut\(step\);/, "const value = await inPage({ tab, judge: () => undefined, begin: step.begin, signal: step.signal }, { ...step.fields, do: action, value: step.fields.text }, whereOf(step));", "a question"],

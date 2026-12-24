@@ -122,7 +122,8 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
   // What came is written on the page a moment later.
   } else {
     const over = net.over(FETCHING_MS)
-    if (await (changes.length ? Promise.race([over, quiet(tab, work.signal, SHOWN_MS, FETCHING_MS)]) : over) && !work.more) await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
+    // A step that follows may need what is still on its way, so that is not cut short by a page that says `Loading`.
+    if (await (changes.length && !work.more ? Promise.race([over, quiet(tab, work.signal, SHOWN_MS, FETCHING_MS)]) : over) && !work.more) await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
     // Nothing had changed yet when it was still on its way.
     if (!changes.length && net.heard()) changes.push(...await look().catch(() => []))
   }

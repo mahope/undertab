@@ -11,6 +11,7 @@ const site = await serve({
   "/login": () => `<title>login</title><form method=post><input name=user autocomplete=username><input type=password name=pw autocomplete=current-password><button>Log in</button></form>`,
   "/slow": () => `<title>slow</title><h1>Slow</h1><p id=o></p><button id=both onclick="o.textContent='Working on it';fetch('/late?ms=5000').then(()=>o.textContent='Came late')">Show both</button>
 <button id=none onclick="fetch('/late?ms=1200').then(()=>o.textContent='Came')">Show later</button> <button id=soon onclick="o.textContent='Wait';fetch('/late?ms=250').then(()=>o.textContent='Came soon')">Show soon</button>`,
+  "/brings": () => `<title>brings</title><button id=go onclick="o.textContent='Loading';fetch('/late?ms=1200').then(()=>o.innerHTML='<label>Name <input id=late></label>')">Go on</button><p id=o></p>`,
   "/late": (u) => later(+u.searchParams.get("ms"), "x"),
   "/form": (u) => `<title>form</title><h1>Order</h1><label>Name <input id=n></label> <label>Town <input id=m></label> <label>Password <input id=p type=password></label>
 <label>How <select id=how><option>By post<option>Pick up</select></label> <label><input id=ok type=checkbox>Gift</label>
@@ -107,6 +108,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   ms = await timed("both")
   same("one that has shown something and is at rest is not, and the answer says that more may come", [r.now?.includes("Working on it"), r.loading, ms < 1500], [true, true, true])
   same("nor does a step wait for it", [(r = await steps(tab, [click("both")])).loading, r.changes?.includes("content")], [true, true])
+
+  tab = (await open("/brings")).tab
+  r = await steps(tab, [click("go"), fill("late", "Eve")])
+  same("the next step finds what a click brings after the page has said Loading", [said(r), r.done, r.now?.includes('"Eve"')], ["ok", 2, true])
 
   // What only the user can do is told of a step as of a call.
   tab = (await open("/login")).tab
