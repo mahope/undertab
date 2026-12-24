@@ -142,7 +142,7 @@ const M = [
   ["code goes on after its time", "script", [], "worker.js", /if \(signal\.aborted && r\.coded\.some\([^\n]*\n?[^;]*;/, ""],
   ["a loop is left running", "script", [], "code.js", /if \(stuck\)/, "if (false)", "nothing"],
   ["code goes on after the right for it", "script", [], "worker.js", /changed\(\) \{ changed\(\); void endRefusedCode\(\); \}/, "changed() { changed(); }"],
-  ["code goes on when the right runs out", "script", ["ends"], "worker.js", /ending = setTimeout\([^\n]*/, ""],
+  ["code goes on when the right runs out", "script", ["ends"], "worker.js", /const next = Math\.min\(\.\.\.ends\);/, "return;"],
   ["the browser not told when the right runs out", "script", ["ends"], "worker.js", /void chrome\.alarms\.create\(ENDS[^\n]*/, ""],
   ["code in a frame judged by its page alone", "script", ["ends"], "worker.js", /new Set\(\[page, \.\.\.touches\]\)/, "new Set([page])"],
   ["code forgotten when the extension starts again", "script", ["ends"], "rules.js", /\(alive \|\| rules\.notes\.get\(c\.tab\)\.document === c\.document\)/, "alive"],
