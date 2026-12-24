@@ -196,16 +196,6 @@ Each test was seen to fail first, in both browsers. One of them clicked a decoy 
 
 One of them was not noticed at first: without the guard on the press, a later rule stopped the click anyway, and the test left it to luck to see the difference. Both rules now have a test that does not depend on timing.
 
-## Proposed changes to the spec
-
-1. **New tabs:** replace "put it back at once, or refuse" with: hold Ctrl, and put back what still comes in front.
-2. **Debugger clicks:** off in every browser until the user turns them on for a site. The spec has them on, and lets the user turn them off.
-3. **Rich text:** supported by paste. Replaces everything, without formatting.
-4. **Click:** refused when the element is covered. The agent deals with what covers it, as a user would. Also refused when it could get to more than one link or submit button.
-5. **Errors guess at what only the user can do.** `needs` goes by password fields, fields for codes, and frames of well-known checks for robots. A page of its own making may be missed.
-6. **What the page shows after Continue is read.** A site that writes a password or a code in its address or its text shows it to the agent, as it does to everybody.
-7. **Permissions:** `webNavigation` and `storage` are new. Without the first a tab opened with `noopener` cannot be traced to the agent. The second keeps the user's settings.
-
 ## Limits
 
 - In the nesting test the page removes `target=_blank` before it clicks, or each click would open a tab. Three layers take the ways to put a label or a form around them in turn, not all for each.
