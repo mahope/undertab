@@ -1,6 +1,6 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
-import { attached, UNKNOWN } from "./debugging.js"
+import { attached, drawn, Silent, UNDRAWN, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
 
@@ -30,8 +30,19 @@ export function named(frames: Judged[], frame: string): Judged {
 
 export const which = ({ ref, selector = "", position }: Where) => ({ ...(ref ? { ref } : { selector }), ...(position && { position }) })
 
+/** How long an element may take to come in a page that is still being written. */
+const EARLY_MS = 2000
+
 /** The one frame to act in: the page itself if it has the element, otherwise the only frame that does. */
 export async function locate(target: Target, where: Where): Promise<Judged> {
+  for (const from = Date.now(); ; await pause(50)) {
+    const hit = await lookFor(target, where, Date.now() - from < EARLY_MS)
+    if (hit) return hit
+  }
+}
+
+/** Undefined when it is worth another look, which it never is without `again`. */
+async function lookFor(target: Target, where: Where, again: boolean): Promise<Judged | undefined> {
   const frames = await survey(target), open = frames.filter((f) => !f.why)
   // A reference begins with the name of its document, so there is nothing to search.
   if (where.ref) {
@@ -41,12 +52,20 @@ export async function locate(target: Target, where: Where): Promise<Judged> {
     return home
   }
   const search = where.frame === undefined ? open : [named(frames, where.frame)]
-  const found = await Promise.all(search.map((f) => askPage(target, f, { do: "find", selector: where.selector ?? "" }).catch(() => ({ code: "failed", problem: "no answer" }) as Page.Answer)))
+  const found = await Promise.all(search.map((f): Promise<Page.Answer & { lost?: true }> => askPage(target, f, { do: "find", selector: where.selector ?? "" }).catch((e: Failure) => ({ code: e.code, problem: e.message, lost: true }))))
   target.signal.throwIfAborted()
   if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
   const hits = search.filter((_, i) => !found[i]!.problem)
   // The same answer whether or not the refused frame has the element, so nobody can probe it.
-  if (!hits.length) throw (where.frame === undefined && refusal(frames)) || new Failure("not_found", "element not found")
+  if (!hits.length) {
+    const why = where.frame === undefined && refusal(frames)
+    if (why) throw why
+    // Its document was replaced under us, or is not all there yet.
+    if (again && found.some((a) => a.code === "page_gone" || a.early)) return undefined
+    // Nobody has looked in the page itself, so nobody knows that it is not there.
+    const own = found[search.findIndex((f) => f.path === "" || where.frame !== undefined)]
+    throw own?.lost ? new Failure(own.code!, own.problem!) : new Failure("not_found", "element not found")
+  }
   const top = hits.find((f) => f.path === "")
   if (!top && hits.length > 1) throw new Failure("frame_ambiguous", `the selector matches in ${hits.length} frames: ${hits.map((f) => f.nonce).join(", ")}`)
   return top ?? hits[0]!
@@ -181,10 +200,9 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   await mayPress(target) // The tab may have moved to another site while we looked.
   target.begin()
   const came = await attached(tab, async (send) => {
-    // A tab opened in the background has drawn nothing, so a click there hits nothing. Focus
-    // emulation lets it draw, and the screenshot returns only once a whole frame exists.
-    await send("Emulation.setFocusEmulationEnabled", { enabled: true })
-    await send("Page.captureScreenshot", { format: "jpeg", quality: 1 })
+    // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
+    // once a whole frame exists.
+    await drawn(send, { format: "jpeg", quality: 1 }).catch((e: unknown) => { throw e instanceof Silent ? new Failure("failed", UNDRAWN) : e })
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.
     let at = await pointOf(target, frame, where)

@@ -126,6 +126,7 @@ const M = [
   ["a frame's place in the picture taken for the page's", "picture", [], "picture.js", /for \(const path = frame\.path \?[^\n]*/, "for (const path = []; path.length;) {"],
   ["fields in closed parts of a page forgotten", "picture", [], "page-click.js", /Page\.every\("input,textarea,select/, 'Page.all(document, "input,textarea,select'],
   ["a picture with a refused frame on it", "picture", [], "tabs.js", /const why = refusal\(frames\) \?\?/, "const why ="],
+  ["a window that is not drawn gets no picture", "away", [], "debugging.js", /await send\("Page\.startScreencast"[^\n]*/, ""],
   ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
   ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],
   ["any of several file fields taken", "upload", [], "page-files.js", /near\.length === 1/, "near.length"],

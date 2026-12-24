@@ -308,7 +308,9 @@ namespace Page {
     if ([...all(document, "iframe[src]")].some((f) => ROBOT.test((f as HTMLIFrameElement).src) && shown(f, 40)) || [...all(document, ".g-recaptcha,.h-captcha,.cf-turnstile")].some((f) => shown(f, 40))) return "robot"
     const fields = [...all(document, "input")].filter((f): f is HTMLInputElement => f instanceof HTMLInputElement && shown(f) && !matches(f, ":disabled"))
     if (fields.some((f) => attr(f, "autocomplete") === "one-time-code" || digitBox(f) || CODE_NAME.test([attr(f, "name"), attr(f, "id"), spoken(f), labelled(f)].join(" ").replace(/[_-]+/g, " ")))) return "code"
-    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password") ? "login" : undefined
+    // Beside many other fields it is a form to fill in, and not what stands in the way.
+    const beside = (f: HTMLInputElement) => fields.filter((x) => x.form === f.form && !/^(checkbox|radio|submit|button|image|reset)$/.test(x.type)).length
+    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password" && beside(f) <= 4) ? "login" : undefined
   }
 
   // ---- References
