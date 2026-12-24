@@ -28,9 +28,6 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/form") })
   await ask("fill", { do: "fill", tab, selector: "#f", text: SECRET.fill })
-  const { now: plain, ...rest } = answers.fill
-  same("what fill tells of a plain field", [plain.includes(`= "${SECRET.fill}"`), JSON.stringify(rest).includes(SECRET.fill)], [true, false])
-  answers.fill = rest
   await ask("fill of a password", { do: "fill", tab, selector: "#p", text: SECRET.hidden })
   await ask("fill that fails", { do: "fill", tab, selector: "#none", text: SECRET.fill })
   await ask("fill with a field too many", { do: "fill", tab, selector: "#f", text: SECRET.fill, extra: SECRET.fill })
@@ -81,7 +78,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     for(const {name} of await indexedDB.databases()){const db=await new Promise((ok,no)=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result);r.onerror=no});for(const store of db.objectStoreNames){const s=db.transaction(store).objectStore(store),all=await Promise.all([s.getAll(),s.getAllKeys()].map(r=>new Promise(ok=>{r.onsuccess=()=>ok(r.result)})));out["IndexedDB "+name+"."+store]=JSON.stringify(all)}db.close()}return out`)
   const history = await us.tell("history", { limit: 10_000 }), settings = await us.page("settings.html")
   await settings.until("document.body.innerText.length>200")
-  const places = { answers: JSON.stringify([answers, a.notes]), history: JSON.stringify(history), "the settings page": await settings.run("return document.documentElement.outerHTML"), console: JSON.stringify(said()), ...kept }
+  const plain = `textbox = "${SECRET.fill}"`, told = Object.values(answers).flatMap((v) => [v.now, v.outline]).filter((t) => t?.includes(plain)).length
+  same("the text in a plain field is told as the value of that field", told > 0, true)
+  const places = { answers: JSON.stringify([answers, a.notes]).replaceAll(JSON.stringify(plain).slice(1, -1), ""), history: JSON.stringify(history), "the settings page": await settings.run("return document.documentElement.outerHTML"), console: JSON.stringify(said()), ...kept }
   same("the search looks where things are", [places.history.includes('"fill"'), places.answers.includes("a.txt"), kept["chrome.storage.local"].length > 100, Object.keys(kept).filter((k) => k.startsWith("IndexedDB")).length >= 2, ["heard /bench.js", "heard /panel.html"].every((w) => places.console.includes(w))], [true, true, true, true, true])
   same("the history has the lengths", [["fill", SECRET.fill.length], ["script", `/* ${SECRET.script} */ 1`.length], ["handoff", `Please log in, ${SECRET.handoff}`.length]].map(([action, n]) => history.some((e) => e.action === action && e.length === n)), [true, true, true])
   // The agent's text comes back in what it is told of a plain field, and the user is shown its message. Nothing else may have any.

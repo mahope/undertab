@@ -384,6 +384,7 @@ async function steps(work: Work): Promise<unknown> {
     try {
       const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[] }
       void over()
+      work.note.site = step.note.site ?? ""
       progress.done++
       progress.unsure = false
       if (value.changed === false) unchanged.push(progress.done)

@@ -68,7 +68,7 @@ pub fn tools() -> Vec<Tool> {
         tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none.")
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
-            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. All handles are dead, so read the page, and hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
+            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
         tool("read", true, false, true, [
             tab()
             field("ref", .Text { least: 1, most: 200 }, false, "Only this element: its handle from an earlier `read`")

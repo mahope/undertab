@@ -151,6 +151,11 @@ const M = [
   ["a page is not read while a frame of it hangs", "hangs", [], "page-access.js", /only \|\| whole \?/, "true ?"],
   ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, now, document\)/, "void markSecrets(tab, now)"],
   ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, still, "new"\)/, "void Promise.resolve()"],
+  ["steps go on after one that fails", "steps", [], "worker.js", /throw new Failure\(e instanceof Failure \? code : "failed", `step /, 'void new Failure(e instanceof Failure ? code : "failed", `step '],
+  ["a step that is done not written down", "steps", [], "worker.js", /void over\(\);/, ""],
+  ["a step carried out without being judged", "steps", [], "worker.js", /const value = await carryOut\(step\);/, "const value = await inPage({ tab, judge: () => undefined, begin: step.begin, signal: step.signal }, { ...step.fields, do: action, value: step.fields.text }, whereOf(step));", "a question"],
+  ["an answer tells the whole page each time", "steps", [], "worker.js", /looks\.get\(tab\), FIRST/, "undefined, FIRST"],
+  ["a page is held back by a script that waits in it", "open", [], "page-access.js", /port\.onDisconnect\.addListener\(\(\) => \{ ends\.abort\(\); seen\.disconnect\(\); \}\);/, "return new Promise(() => {});"],
   ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
 const PARTS = 20

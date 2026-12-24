@@ -87,6 +87,9 @@ test("fields nobody knows are refused, outside the signature and in it", async (
     { do: "screenshot", tab: 1, format: "gif" }, { do: "upload", ...at, files: [{ name: "a", mime: "text/plain" }] },
     ...[{ name: "../a" }, { name: "c:\\a" }, { name: "" }, { mime: "b" }, { data: "a" }, { data: "a b=" }].map((wrong) => ({ do: "upload", ...at, files: [{ name: "a", mime: "text/plain", data: "", ...wrong }] })),
     { do: "download", tab: 1 }, { do: "download", ...at, url: "https://shop.example/a" }, { do: "cancel" },
+    ...[[], {}, "x", [{}], [{ do: "list" }], [{ do: "open", url: "https://shop.example/" }], [{ do: "steps", steps: [{ do: "click", ref: "e1" }] }], [{ do: "handoff", message: "x" }], [{ do: "upload", ref: "e1", files: [] }], [{ do: "wait", for: "user" }],
+      [{ do: "click" }], [{ do: "click", ref: "e1", tab: 2 }], [{ do: "click", ref: "e1", timeoutMs: 2000 }], [{ do: "click", ref: "e1", approved: true }], [{ do: "click", ref: "e1" }, { do: "fill", ref: "e1" }], [{ do: "constructor" }], Array(51).fill({ do: "click", ref: "e1" })].map((steps) => ({ do: "steps", tab: 1, steps })),
+    { do: "steps", steps: [{ do: "click", ref: "e1" }] }, { do: "read", tab: 1, find: "" }, { do: "read", tab: 1, find: "x".repeat(201) }, { do: "read", tab: 1, full: "yes" },
   ]
   for (const [i, body] of bad.entries()) assert.equal(code(await send(typeof body === "string" ? body : { id: `b${i}`, ...body })), "bad_request", JSON.stringify(body))
   assert.deepEqual(s.done, [])
@@ -94,6 +97,7 @@ test("fields nobody knows are refused, outside the signature and in it", async (
     { do: "list" }, { do: "list", timeoutMs: 1000 }, { do: "close", tab: 1 }, { do: "handoff", tab: 1, message: "x" }, { do: "read", tab: 1 }, { do: "read", tab: 1, frame: "f1" }, { do: "wait", tab: 1, for: "load" }, { do: "wait", tab: 1, for: { text: "b", frame: "f1" } },
     { do: "screenshot", tab: 1, format: "png" }, { do: "fill", ...at, text: "" }, { do: "select", ...at, options: ["a", ""] }, { do: "check", ...at, checked: false }, { do: "click", tab: 1, selector: "#a", frame: "f1", position: { x: 1, y: 2.5 } }, { do: "submit", ...at },
     { do: "upload", ...at, files: [{ name: "a", mime: "text/plain", data: "YQ==" }] }, { do: "download", ...at }, { do: "download", tab: 1, selector: "#a" }, { do: "download", tab: 1, url: "https://shop.example/a" }, { do: "script", tab: 1, code: "1" },
+    { do: "read", tab: 1, find: "a", full: true }, { do: "steps", tab: 1, steps: [{ do: "fill", ref: "e1", text: "" }, { do: "wait", for: "load" }, { do: "check", selector: "#a", frame: "f1", checked: true }] }, { do: "steps", tab: 1, steps: Array(50).fill({ do: "click", ref: "e1" }) },
   ]
   for (const [i, body] of good.entries()) assert.equal((await send({ id: `g${i}`, ...body })).ok, true, JSON.stringify(body))
   assert.equal(code(await send({ id: "g0", do: "list" })), "bad_request", "an id is used once")
@@ -107,6 +111,12 @@ test("a call that takes too long is given up, and says whether it had begun", as
   await new Promise((r) => setTimeout(r, 1200))
   const by = Object.fromEntries(s.answers.map((m) => [m.id, m.error]))
   assert.deepEqual([by.begun.code, by.begun.sent, by.not.code, by.not.sent], ["timeout", true, "timeout", false])
+})
+
+test("steps that end before the last say how far they got", async () => {
+  const s = start(async (work) => { work.progress = { done: 1, of: 3, unsure: true }; work.begin(); throw new Failure("not_found", "step 2 of 3, click: element not found") }), session = await s.hello()
+  const { error } = await s.send(exact(a.secret, { session, body: { id: "1", do: "steps", tab: 1, steps: Array(3).fill({ do: "click", ref: "e1" }) } }))
+  assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, { done: 1, of: 3, unsure: true }])
 })
 
 test("an agent can cancel its own calls from another connection, and nobody else's", async () => {
