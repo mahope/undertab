@@ -181,28 +181,41 @@ priv fn words_ask(t: Target) -> Option<Why> {
     if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }
 
     let is_link = (t.kind is .Link) && leads_somewhere(t.href)
-    if is_link && has_any(words(after_host(t.href)), FINAL_TARGETS) { return .Some(.FinalTarget) }
+    let describes = is_link && all(labels, { l => starts_with_any(l, ABOUT_FIRST) })
+    let address = words(after_host(t.href))
+    if is_link && has_any(address, FINAL_TARGETS) && !(describes && has_any(address, GUIDES)) { return .Some(.FinalTarget) }
     if t.form is .Form { address, .. } && has_any(words(after_host(address)), FINAL_TARGETS) { return .Some(.FinalTarget) }
     if t.kind is .Submit && !is_search(t.form) {
         match t.form {
-            .Form { changed, .. } => if changed { return .Some(.ChangedForm) }
+            // What is only looked for or picked out changes nothing, when the form says that it only fetches.
+            .Form { changed, method, password, .. } => if changed && !(!password && std.text.eq_ignore_ascii_case(method, "get") && all(labels, { l => only_looks(l) || is_any(l, HARMLESS_LABELS) })) { return .Some(.ChangedForm) }
             .NoForm => return .Some(.Unplaced)
         }
     }
 
     if leaves(t, labels, context) || accepts_cookies(labels, t.context) { return .None }
-    let describes = is_link && all(labels, { l => starts_with_any(l, ABOUT_FIRST) })
+    // Elsewhere what is unknown asks, so there it is enough to know what is final.
+    let quiet = is_link || t.kind is .Summary || t.kind is .Tab || t.kind is .Toggle
     if !describes {
-        for label in labels { if has_any(without(label, NOT_FINAL), FINAL_WORDS) { return .Some(.FinalWord) } }
+        for label in labels {
+            if is_any(label, HARMLESS_LABELS) { continue }
+            if has_any(without(label, NOT_FINAL), FINAL_WORDS) && !names_a_thing(label) { return .Some(.FinalWord) }
+            if quiet && starts_with_any(label, DOING) { return .Some(.FinalWord) }
+        }
     }
-    if has_stem(context, FINAL_STEMS) { return .Some(.FinalContext) }
+    if has_stem(context, FINAL_STEMS) && !is_only_about_cookies(t.context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
     // Links, tabs and switches count as buttons here: `Stop`, `Off`, `See you` or `Next` may all be what
     // ends the thing. Neither the first word nor the kind of element settles it, only the whole text.
     if asks_to_keep(t, context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
 
     if is_link || t.kind is .Summary { return .None }
     if labels.is_empty() { return .Some(.NoLabel) }
-    if t.kind is .Tab || t.kind is .Toggle || is_search(t.form) { return .None }
+    if t.kind is .Tab || is_search(t.form) { return .None }
+    // In a form it is sent with the rest. Outside one it may take effect at once.
+    if t.kind is .Toggle {
+        if t.form is .Form { .. } { return .None }
+        return if all(labels, { l => is_harmless(l) && !(only_looks(l) && has_any(l, TO_OTHERS)) }) { .None } else { .Some(.Unplaced) }
+    }
     if all(labels, { l => is_harmless(l) }) { .None } else { .Some(.Unplaced) }
 }
 
@@ -225,8 +238,8 @@ priv fn asks_to_keep(t: Target, context: str) -> bool { has_stem(context, KEEPIN
 /// A button that leaves a dialog, or says no with or without one. In a dialog that asks whether
 /// something should go on, leaving may be what ends it.
 priv fn leaves(t: Target, labels: Vec<str>, context: str) -> bool {
-    if !(t.kind is .Button) || asks_to_keep(t, context) { return false }
-    all(labels, { l => dismisses(l, context) || declines(l) })
+    if !(t.kind is .Button) || asks_to_keep(t, context) || has_stem(context, ANSWERED) { return false }
+    all(labels, { l => dismisses(l, context) || declines(l) || keeps(l, context) })
 }
 
 /// `Cancel` in a dialog about cancelling, or about something that can be cancelled, could mean either.
@@ -238,6 +251,13 @@ priv fn dismisses(label: str, context: str) -> bool {
     for word in label.trim().split(" ") {
         if context.contains(" $word") { return false }
     }
+    true
+}
+
+/// `Keep post` in a dialog about deleting the post: every other word is one the dialog holds, and none is final.
+priv fn keeps(label: str, context: str) -> bool {
+    if !starts_with_any(label, "keep\nbehold") || has_stem(label, FINAL_STEMS) || has_any(label, JOINING) { return false }
+    for word in without(label, "keep\nbehold").trim().split(" ") { if !word.is_empty() && !context.contains(" $word ") { return false } }
     true
 }
 
@@ -258,10 +278,29 @@ priv fn is_only_about_cookies(context: str) -> bool {
     !hides_something(context) && has_any(said, "cookies\ncookie") && is_blank(without(without(said, COOKIES), COOKIE_TALK))
 }
 
-priv fn only_looks(label: str) -> bool { starts_with_any(label, LOOKING) && !has_any(label, JOINING) }
+priv fn only_looks(label: str) -> bool {
+    starts_with_any(label, LOOKING) && !has_any(label, JOINING)
+        && !(starts_with_any(label, HIDING) && has_any(label, HIDDEN_FROM_OTHERS)) && !(starts_with_any(label, COPYING) && has_any(label, TO_SOMEWHERE))
+}
+
+/// A final word that only says what is shown: the label begins by showing something and ends with what that is.
+priv fn names_a_thing(label: str) -> bool {
+    if !starts_with_any(label, "show\nview\nsee\nvis\nse") || has_any(label, JOINING) { return false }
+    for thing in THINGS.lines() { if !thing.is_empty() && label.ends_with(" $thing ") { return true } }
+    false
+}
+
+/// One long word that names a thing, as Danish puts them together.
+priv fn is_name(label: str) -> bool {
+    let word = label.trim()
+    if word.contains(" ") { return false }
+    for ending in THING_ENDINGS.lines() { if !ending.is_empty() && word.ends_with(ending) { return true } }
+    false
+}
 
 priv fn is_harmless(label: str) -> bool {
-    if is_any(label, HARMLESS_LABELS) { return true }
-    if only_looks(label) { return true }
+    if is_any(label, HARMLESS_LABELS) || is_any(label, HARMLESS_WHEN_KEEPING) { return true }
+    if only_looks(label) || is_name(label) { return true }
+    if has_any(label, HALTING) && has_any(label, WHOLE) { return false }
     has_any(label, HARMLESS) && is_blank(without(without(label, HARMLESS), FILLER))
 }
