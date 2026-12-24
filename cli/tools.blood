@@ -271,8 +271,8 @@ pub fn Tool.request(t: Tool, arguments: std.json.Value) -> Result<Request, str> 
     .Ok(r)
 }
 
-/// What a model should do about a refusal. `code` is the protocol's, or one of our own.
-priv fn advice(code: str) -> str {
+/// What an agent should do about a refusal. `code` is the protocol's, or one of our own.
+pub fn advice(code: str) -> str {
     match code {
         "denied" => "The user said no. Do not make the call again without a new reason from the user, and do not get the same done another way."
         "blocked_site" | "outside_sites" => "This is off limits to you. Do not try another address, link or tab to get there. Tell the user if you cannot go on without it."
@@ -289,11 +289,12 @@ priv fn advice(code: str) -> str {
         "use_download" => "Use `download` for this link."
         "real_click_off" => "Use `handoff` to let the user click. Only the user can turn these clicks on for the site."
         "not_found" | "frame_gone" | "frame_ambiguous" | "page_gone" | "not_kept" => "Read the page again before you go on. It may have changed."
-        "not_supported" => "The element cannot take it, or the extension cannot do it yet. Making the same call again will not help."
+        "not_supported" => "The element cannot take it as things are, or the extension cannot do it yet. What the extension says tells what it needs. The same call again will not help."
         "timeout" => "It was not done in time. Look at the page before you try again, perhaps with a higher timeoutMs."
         "unreachable" => "Nobody answers in the user's browser. Ask the user to start it. `$NAME doctor` tells the user what is missing."
         "unsupported_version" => "The extension and this program do not fit together. Tell the user to update them."
-        "bad_request" => "Correct the fields and make the call again."
+        "failed" => "Look at the page to see how it is now, and then try once more. If that fails too, tell the user."
+        "bad_request" | "invalid_json" => "Correct the fields and make the call again."
         "request_too_large" => "A call can be at most 1 MiB, files included. Send less."
         "session_expired" | "cancelled" => "You can make the call again if it is still wanted."
         "too_many_calls" => "Wait for some of your other calls to end."

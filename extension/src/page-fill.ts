@@ -50,8 +50,24 @@ namespace Page {
   const SAME = "the field did not keep the value"
   /** Why a user could not change it either, or null. */
   const locked = (el: Element): Problem | null =>
-    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? no("not_supported", "the field is disabled")
+    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? no("not_supported", "the field is disabled. Something else on the page may have to be chosen or filled in first")
       : (takesText(el) && el.readOnly) || attr(el, "aria-readonly") === "true" ? no("not_supported", "the field is read only") : null
+  /** What a field of its type takes. The browser empties it if it gets anything else. */
+  const LIKE: Record<string, string> = { date: "2026-12-24", time: "09:30", "datetime-local": "2026-12-24T09:30", month: "2026-12", week: "2026-W52", color: "#10262b", number: "12.5" }
+  /** What the field will hold when it gets `value`, tried on one that nobody sees so that nothing is lost, or why it cannot take it. */
+  function taken(el: HTMLInputElement | HTMLTextAreaElement, value: string): string | Problem {
+    if (el instanceof HTMLTextAreaElement) return value.replace(/\r\n?/g, "\n")
+    if (el.type !== "range" && (!value || !(el.type in LIKE))) return value
+    const like = Document.prototype.createElement.call(document, "input") as HTMLInputElement
+    like.type = el.type
+    if (el.type === "range") {
+      for (const name of ["min", "max", "step"]) like[name as "min"] = attr(el, name) ?? ""
+      like.value = value
+      return value.trim() && Number(like.value) === Number(value) ? like.value : no("not_supported", `the slider takes a number from ${like.min || 0} to ${like.max || 100}${like.step === "any" ? "" : ` in steps of ${like.step || 1}`}`)
+    }
+    like.value = value
+    return like.value && (el.type !== "color" || like.value === value.toLowerCase()) ? like.value : no("not_supported", `the field takes a ${el.type} written like ${LIKE[el.type]}`)
+  }
   const tellChange = (el: Element, data: string | null) => {
     el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data, inputType: "insertText" }))
     el.dispatchEvent(new Event("change", { bubbles: true }))
@@ -62,8 +78,13 @@ namespace Page {
     if (rich) return (await cleared(() => locked(rich), go)) ?? fillRich(rich, value, go)
     if (el instanceof HTMLSelectElement) return select(el, value, go)
     // On anything else `value` is just a new property: it reads back fine and the page never sees it.
-    if (!takesText(el)) return no("not_supported", "the element does not take text")
-    const why = await cleared(() => locked(el) ?? (el.maxLength >= 0 && value.length > el.maxLength ? no("not_supported", `the field takes at most ${el.maxLength} characters`) : null), go)
+    if (!takesText(el) && !(el instanceof HTMLInputElement && el.type === "range")) return no("not_supported", isOn(el) !== null ? "the element takes no text; use check" : "the element does not take text")
+    let want = value
+    const why = await cleared(() => {
+      const it = taken(el, value)
+      if (typeof it === "string") want = it
+      return locked(el) ?? (el.maxLength >= 0 && value.length > el.maxLength ? no("not_supported", `the field takes at most ${el.maxLength} characters, and this is ${value.length}`) : typeof it === "string" ? null : it)
+    }, go)
     if (why) return why
     focus(el)
     // From the isolated world this reaches the browser's own setter, so a framework that keeps an eye
@@ -72,11 +93,12 @@ namespace Page {
     touch(el)
     tellChange(el, value)
     await settle()
-    // A text area turns every line ending into one line feed.
-    if (el.value === value.replace(/\r\n?/g, "\n")) return null
+    if (el.value === want) return null
     return no("not_kept", secret(el) || !el.value ? SAME : `${SAME}; it now holds "${clean(el.value, 100).replaceAll('"', "'")}"`)
   }
 
+  /** So many are named when the one that was asked for is not there. */
+  const OPTIONS = 20
   export async function select(el: Element, value: string, go: Go): Promise<Problem | null> {
     if (!(el instanceof HTMLSelectElement)) return no("not_supported", "the element is not a select; click it and then the option")
     const options = [...el.options]
@@ -85,7 +107,7 @@ namespace Page {
       // By what the outline shows first: frameworks put their own codes in `value`.
       const hits = options.filter((o) => clean(o.label) === clean(value))
       pick = hits.length === 1 ? hits[0] : (options.find((o) => o.value === value) ?? hits[0])
-      if (!pick || pick.index < 0) return locked(el) ?? no("not_supported", "the select has no such option")
+      if (!pick || pick.index < 0) return locked(el) ?? no("not_supported", `the select has no such option. It has: ${options.slice(0, OPTIONS).map((o) => `"${clean(o.label, 40)}"`).join(", ")}${options.length > OPTIONS ? ` and ${options.length - OPTIONS} more, which a full read of it shows` : ""}`)
       return locked(el) ?? (pick.disabled || (pick.parentElement instanceof HTMLOptGroupElement && pick.parentElement.disabled) ? no("not_supported", "the option is disabled") : null)
     }, go)
     if (why || !pick) return why

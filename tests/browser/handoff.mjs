@@ -18,7 +18,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const { tab: robot } = await ask({ do: "open", url: `${site.url}/robot` }), { tab: plain } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
   same("and one on a check for robots, but none on another page", [(await ask({ do: "click", tab: robot, selector: "#go" })).needs, (await ask({ do: "click", tab: plain, selector: "#go" })).needs], ["robot", undefined])
   const { tab: many } = await ask({ do: "open", url: `${site.url}/fields` })
-  same("a password among many fields is one to fill in, and not a login", (await ask({ do: "click", tab: many, selector: "#nothing" })).message, "element not found")
+  same("a password among many fields is one to fill in, and not a login", (await ask({ do: "click", tab: many, selector: "#nothing" })).message, "nothing on the page fits the selector now. Read the page, and use the handle it gives")
   for (const t of [robot, plain, many]) await ask({ do: "close", tab: t })
   const { ref } = { ref: (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Log in"/)[1] }
 

@@ -49,7 +49,7 @@ namespace Page {
   }
 
   const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
-  const hidden = (by: string) => no("not_supported", `the element is covered by ${by}`)
+  const hidden = (by: string) => no("not_supported", `the element is covered by ${by}. Use or close that first`)
   /** When what lies on top is a part of the element that leads somewhere else, such as a link in its own drawing. */
   function ownLink(el: Element, on: Element | null): Problem | null {
     if (!on || !(within(on, el) || within(on, pressed(el)))) return null
@@ -78,10 +78,10 @@ namespace Page {
         if (on && good(on)) return { x, y, on }
         if (unseen(on)) dark = true
         linked ??= ownLink(el, on)
-        covered ||= on ? call(kind(pressed(on)) ? pressed(on) : on) : "nothing: it is outside the window"
+        if (on) covered ||= call(kind(pressed(on)) ? pressed(on) : on)
       }
     }
-    return dark ? UNSEEN : linked ?? hidden(covered || "nothing: it has no size")
+    return dark ? UNSEEN : linked ?? (covered ? hidden(covered) : no("not_supported", "the element is not shown. It may lie in something that has to be opened first"))
   }
 
   /**
@@ -123,7 +123,7 @@ namespace Page {
     const b = box(el), style = getComputedStyle(el), sx = b.width / el.offsetWidth, sy = b.height / el.offsetHeight
     const x = b.x + (el.clientLeft + parseFloat(style.paddingLeft) + from.x) * sx, y = b.y + (el.clientTop + parseFloat(style.paddingTop) + from.y) * sy
     const on = at(x, y)
-    return on === el ? { point: { x, y } } : hidden(on ? call(on) : "nothing: it is outside the window")
+    return on === el ? { point: { x, y } } : on ? hidden(call(on)) : no("not_supported", "the element is outside the window")
   }
 
   export interface Box { x: number; y: number; width: number; height: number }
@@ -187,10 +187,11 @@ namespace Page {
   export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
     const target = pressed(el), { controls } = reach(el)
     if (token && token !== hit.token) return CHANGED
-    if (matches(target, ":disabled")) return no("not_supported", "the element is disabled")
+    if (matches(target, ":disabled")) return no("not_supported", "the element is disabled. Something else on the page may have to be chosen or filled in first")
     if (hit.download) return no("use_download", "a download link is not clicked; use download")
     if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
     if ([target, ...controls].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")
+    if (target instanceof HTMLInputElement && target.type === "range") return no("not_supported", "a click moves no slider here; use fill with a number")
     return target instanceof HTMLSelectElement ? no("not_supported", "a click opens no list here; use select") : null
   }
 

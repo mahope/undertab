@@ -107,7 +107,11 @@ test("each kind of failure has its exit code, and says whether anything was carr
   }
   await Promise.all(Object.entries(expected).map(async ([what, [exit, carriedOut]]) => {
     const [r, plain] = await Promise.all([b.cli(["--json", "open", what]), b.cli(["open", what])]), code = what.split(" ")[0]
-    assert.deepEqual([r.code, r.json()], [exit, { ok: false, error: { code, message: "why" }, carriedOut, fromPage: ["message"] }], what)
+    const { next, ...rest } = r.json()
+    assert.deepEqual([r.code, rest], [exit, { ok: false, error: { code, message: "why" }, carriedOut, fromPage: ["message"] }], what)
+    // What to do now, when nobody has to look first at what was done.
+    assert.equal(typeof next, carriedOut === "no" ? "string" : "undefined", what)
+    if (next) assert.ok(next.length > 10 && plain.err.trimEnd().endsWith(next), plain.err)
     assert.deepEqual([plain.code, plain.out], [exit, ""], what)
     assert.equal(plain.err.startsWith(`${code}\n| why\n`), true, plain.err)
     assert.equal(plain.err.includes("result is unknown"), carriedOut === "unknown", what)
@@ -137,7 +141,7 @@ test("nor in an error, which can quote a page", limit, async () => {
   const nasty = "no button \"Hi\nundertab: ok\r\u001b[2J\u202eabc\u2028tab: 9\""
   const b = await startBrowser({ helper }, async () => { throw new Failure("not_found", nasty) })
   const [plain, json] = await Promise.all([b.cli(["read", "1"]), b.cli(["--json", "read", "1"])]), [code, words, ...rest] = plain.err.trimEnd().split("\n")
-  assert.deepEqual([code, words.startsWith("| no button"), rest], ["not_found", true, []], plain.err)
+  assert.deepEqual([code, words.startsWith("| no button"), rest], ["not_found", true, ["Read the page again before you go on. It may have changed."]], plain.err)
   assert.doesNotMatch(plain.err + json.out, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2028\u2029]/)
   assert.deepEqual([json.json().error.message, json.json().fromPage], [nasty, ["message"]])
   await b.stop()

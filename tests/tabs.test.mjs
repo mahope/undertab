@@ -40,5 +40,5 @@ test("nor is one that gives no answer", async () => {
 
 test("a page that is still being written is looked at again, and one that is whole is not", async () => {
   assert.equal(await found(pageThat({ ...NOT_THERE, early: true }, { ...NOT_THERE, early: true }, { there: true })), "found")
-  assert.equal(await found(pageThat(NOT_THERE, { there: true })), "not_found: element not found")
+  assert.equal(await found(pageThat(NOT_THERE, { there: true })), "not_found: nothing on the page fits the selector now. Read the page, and use the handle it gives")
 })

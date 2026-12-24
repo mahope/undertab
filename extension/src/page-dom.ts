@@ -366,7 +366,7 @@ namespace Page {
       for (const el of all(root, "*")) { const inside = shadow(el), inner = inside && search(inside); if (inner) return inner }
       return null
     }
-    try { return search(document) ?? no("not_found", "element not found") } catch { return no("malformed", "the selector cannot be read") }
+    try { return search(document) ?? no("not_found", "nothing on the page fits the selector now. Read the page, and use the handle it gives") } catch { return no("malformed", "the selector cannot be read") }
   }
 
   // ---- What the policy core is told before a click

@@ -40,7 +40,7 @@ Exit codes:
 If something is missing, `undertab doctor` says what.
 """)
 pub struct Options {
-    @cli.Command(help: "Print one line of JSON: {\"ok\":true,\"value\":…,\"fromPage\":[…]} or {\"ok\":false,\"error\":{…},\"carriedOut\":\"no\"|\"unknown\"}")
+    @cli.Command(help: "Print one line of JSON: {\"ok\":true,\"value\":…,\"fromPage\":[…]} or {\"ok\":false,\"error\":{…},\"carriedOut\":\"no\"|\"unknown\",\"next\":\"what to do now\"}")
     json: bool
     @cli.Command(env: "UNDERTAB_AGENT", value_name: "NAME", help: "Your name")
     agent: Option<str>

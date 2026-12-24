@@ -147,7 +147,8 @@ pub fn as_json(answer: Answer) -> str {
             "{\"ok\":true,\"value\":${to_json(v)},\"fromPage\":[${std.text.join(words, ",")}]}"
         }
         .Refused { code, message, steps, .. } => {
-            let error = json_error(code, message, may_be_done(answer), true)
+            let plain = json_error(code, message, may_be_done(answer), true)
+            let error = if may_be_done(answer) { plain } else { "${plain[0..plain.len() - 1]},\"next\":${to_json(.Str(advice(code)))}}" }
             if steps is .Some(s) { "${error[0..error.len() - 1]},\"steps\":{\"done\":${s.done},\"of\":${s.of},\"unsure\":${s.unsure}}}" } else { error }
         }
         .Unreachable(why) => json_error("unreachable", why, false, false)
@@ -207,7 +208,7 @@ pub fn failure_text(answer: Answer) -> str {
         .Unreachable(why) => "$why\nNothing was done."
         .Lost(why) => "$why$unknown"
         .Refused { code, message, steps, .. } => {
-            let how = if steps is .Some(s) && s.done > 0 { "\n${how_far(s)}" } else if may_be_done(answer) { unknown.clone() } else { "" }
+            let how = if steps is .Some(s) && s.done > 0 { "\n${how_far(s)}" } else if may_be_done(answer) { unknown.clone() } else { "\n${advice(code)}" }
             "${clean_line(code)}${if message.is_empty() { "" } else { "\n| ${clean_line(message)}" }}$how"
         }
     }
