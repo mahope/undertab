@@ -11,6 +11,7 @@ A layer that lets AI agents work in background tabs of the browser you already u
 - [docs/research/measurements.md](docs/research/measurements.md): what we measured
 - [docs/research/phase-0.md](docs/research/phase-0.md): what the spike showed, and what it changes
 - [docs/research/phase-1-pages.md](docs/research/phase-1-pages.md): how agents read, fill and click, and what it costs the user
+- [docs/research/speed.md](docs/research/speed.md): what whole tasks cost in calls, time and text to read, and where another tool does better
 - [docs/research/phase-1-actions.md](docs/research/phase-1-actions.md): pictures, files and code, and where they fall short
 - [docs/research/threats.md](docs/research/threats.md): every rule against a threat, its test, and the break that the test catches
 - [docs/install.md](docs/install.md): how to try it on an empty profile, and how to remove it again

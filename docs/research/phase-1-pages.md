@@ -10,11 +10,11 @@ Measured 2026-12-23 in Vivaldi 8.3.4191.64 and Chrome for Testing 159.0.8154.112
 | Can a click set off a link or a submit button that was not reported? | **Not in the 510,275 clicks a page made itself**, in each browser, **nor in 2,576 with the browser's own input**, in Chrome only ([limits](#limits)) |
 | Can a click in the page put another tab in front? | **No**, in none of ten cases |
 | Can a debugger click? | **Yes, for a moment.** In Chrome only if the page opens the tab later. In Vivaldi often, and it takes the user's focus every time |
-| What does `read` cost? | About 0.1 s for 20,000 characters, and up to 0.7 s the first time on a page with 57,000 elements |
+| What does `read` cost? | About 0.1 s for 20,000 characters, and up to 0.7 s the first time on a page with 57,000 elements. What whole tasks cost is in [speed.md](speed.md) |
 
 ## Reading
 
-`read` gives short lines of text. Everything one can act on has a reference:
+`read` gives short lines of text. Everything one can act on has a reference. This is the full form:
 
 ```
 # Orders today
@@ -23,6 +23,12 @@ Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
 17 | Bo | [k3m9xa-9] button "Delete"
 [k3m9xa-10] button "Read more" (also "Pay now")
 ```
+
+**The short form** is what an agent gets unless it asks for more. A line of text is cut after 500 characters and says how many are left out. Where a link leads is told only if the link has no name, or if another with the same name leads elsewhere. No element and no reference is left out: on copies of 43 public pages not one was lost, and the short form had 73 % of the characters. `full: true`, or asking for one element, gives everything.
+
+**`find`** looks through the whole text, also what the short form cuts, whatever its case. It gives each line with the text in it, whole, under the heading it stands under. For one row of 300 that is some hundred characters and not 20,000. It costs the page as much as a whole `read`.
+
+**`open` and the actions that change a page** answer with the short form too: `open` with the start of the page, the others with what is new since the agent last heard of it. [The protocol](../protocol.md) says how.
 
 **References.** The first part names the document and is random, so a reference from an earlier page cannot match. Before each use the element is compared with what it was when it was read: its labels, type, target, and the text of its row or card. The whole text of the row counts, however long it is. If one of them differs, the answer is "the page has changed since this reference was read; read it again". The row matters because lists reuse their elements as they scroll: the same "Delete" button belongs to another invoice a moment later. The price is that a row holding a running clock needs a new `read` before each click.
 
@@ -46,7 +52,7 @@ These are not: text in the background's own colour, text behind another element,
 | 57,000 elements, first part | 19,973 | 727 / 107 ms | 346 / 100 ms |
 | 57,000 elements, all of it | 596,624 | 2.7 / 2.7 s | 3.6 / 3.6 s |
 
-Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button. The review's changes made `read` 10 to 20 % slower than in the table, measured side by side in Chrome: 55 against 47 ms for the first part of 300 rows, and 2.0 against 1.8 s for all of the large page.
+The table is for the full form, which was the only one then. Times are from the client and back. The machine was busy (load 24 to 33 on six cores), so they are high rather than low. An early version took over 8 s on the large page, because `element.labels` searches the whole document for every button. The review's changes made `read` 10 to 20 % slower than in the table, measured side by side in Chrome: 55 against 47 ms for the first part of 300 rows, and 2.0 against 1.8 s for all of the large page.
 
 ## Filling
 
