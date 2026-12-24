@@ -1,10 +1,10 @@
 // An agent's own code: where it may run, what it reaches, and that stop, the time limit and refused frames hold
-// for it too. node script.mjs <vivaldi|chrome>
+// for it too. node script.mjs <vivaldi|chrome> [run|ends]
 import { report, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
-const [kind] = process.argv.slice(2), beats = []
+const [kind, part = "run"] = process.argv.slice(2), beats = []
 const site = await serve({
   // The page's rules allow no code from text, and no script but this one.
   "/page": (u) => ({ headers: { "content-security-policy": "script-src 'nonce-x'" }, body: `<!doctype html><title>page</title><h1 id=h>Heading</h1><input id=i value=typed>
@@ -16,11 +16,49 @@ const site = await serve({
 })
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), b = await lab.agent(), us = await ours(lab), { agents } = await us.tell("status")
-  const agent = (() => { const { tabs, ...x } = agents.find((x) => x.id === a.id); return x })(), may = (...sites) => us.tell("setAgent", { agent: { ...agent, script: sites.map((site) => ({ site, until: "Forever" })) } })
+  const agent = (() => { const { tabs, ...x } = agents.find((x) => x.id === a.id); return x })(), may = (...sites) => us.tell("setAgent", { agent: { ...agent, script: sites.map((site) => (typeof site === "string" ? { site, until: "Forever" } : site)) } })
   const { cases, check, user } = await suite(lab, a), same = (name, got, want) => { cases[name] = { pass: JSON.stringify(got) === JSON.stringify(want), got, want } }
   const open = async (path = "/page", host = "shop.test") => (await a.must({ do: "open", url: site.at(host, path) })).tab
   let tab = await open()
   const run = async (code, more = {}) => { const r = await a.ask({ do: "script", tab, code, ...more }); return r.error ? `${r.error}: ${r.message}` : r.returned }
+
+  // A beat every 50 ms says that code still runs.
+  const beat = (id) => `fetch("${site.at("shop.test", "/beat")}?id=${id}",{mode:"no-cors"})`, quiet = async (id) => { await sleep(600); const n = beats.filter((x) => x === id).length; await sleep(1200); return [n > 0, beats.filter((x) => x === id).length - n] }
+  const planted = async (name, id, end, how = {}) => {
+    if (how.may) await may(...how.may)
+    tab = await open()
+    await a.must({ do: "script", tab, code: `setInterval(()=>${beat(id)},50);1`, ...(how.host && { frame: (await a.must({ do: "read", tab })).frames.find((f) => f.url === site.at(how.host, "/inner")).frame }) })
+    await until(() => beats.includes(id), "", 4000).catch(() => {})
+    await end()
+    const [came, more] = await quiet(id)
+    cases[name] = { pass: came && more === 0, came, more }
+  }
+
+  if (part === "ends") {
+    // The agent never calls again, so nothing but the clock can end it.
+    const soon = (site, ms) => ({ site, until: { Time: { ms: Date.now() + ms } } })
+    await planted("the right runs out by itself", "e1", async () => {
+      await us.tell("setAgent", { agent: { ...agent, script: [soon("shop.test", 2500)] } })
+      const n = beats.length
+      await sleep(1000)
+      cases["until then the code goes on"] = { pass: beats.length > n, more: beats.length - n }
+      cases["the browser will wake us for it"] = await us.inHidden("const a=await chrome.alarms.get('code');return {pass:!!a&&Math.abs(a.scheduledTime-Date.now())<60000}")
+      await sleep(2500)
+    }, { may: ["shop.test"] })
+    await planted("the agent's access runs out by itself", "e2", async () => {
+      await us.tell("setAgent", { agent: { ...agent, script: [{ site: "shop.test", until: "Forever" }], until: { Time: { ms: Date.now() + 1500 } } } })
+      await sleep(2500)
+    }, { may: ["shop.test"] })
+    await planted("the right for a frame is taken away, and that for its page is not", "e3", () => may("shop.test"), { may: ["shop.test", "pay.test"], host: "pay.test" })
+    // The extension starts again, and the page stays.
+    await planted("the extension has started again before the right is taken away", "e4", async () => {
+      await us.inHidden("setTimeout(()=>chrome.runtime.reload(),100)")
+      await sleep(1500); await us.again()
+      await until(async () => (await us.tell("status").catch(() => ({}))).connected, "the host again")
+      await may()
+    }, { may: ["shop.test"] })
+    return { browser: lab.version, user: await user(), cases }
+  }
 
   same("without the right", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")
   await may("files.test")
@@ -50,8 +88,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await may("shop.test", "pay.test", "blocked.test")
   same("a refused frame stays refused with the right for it", [(await a.ask({ do: "open", url: site.at("blocked.test", "/inner") })).error, (await a.must({ do: "read", tab })).frames.filter((f) => f.refused).length], ["blocked_site", 1])
 
-  // The time limit and stop, for code that waits and for code that never lets go. A beat every 50 ms says that it still runs.
-  const beat = (id) => `fetch("${site.at("shop.test", "/beat")}?id=${id}",{mode:"no-cors"})`, quiet = async (id) => { await sleep(600); const n = beats.filter((x) => x === id).length; await sleep(1200); return [n > 0, beats.filter((x) => x === id).length - n] }
+  // The time limit and stop, for code that waits and for code that never lets go.
   const timed = async (name, id, code, end) => {
     tab = await open()
     const from = performance.now(), r = await end(a.ask({ do: "script", tab, code: `${beat(id)};${code}`, timeoutMs: name.includes("time") ? 1200 : 30_000 })), ms = Math.round(performance.now() - from)
@@ -69,14 +106,6 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await timed("the right is taken away: code that waits", "s3", waits("s3"), async (p) => { await sleep(700); await may(); return p })
   await may("shop.test")
   // Code that has answered, and goes on.
-  const planted = async (name, id, end) => {
-    tab = await open()
-    await a.must({ do: "script", tab, code: `setInterval(()=>${beat(id)},50);1` })
-    await until(() => beats.includes(id), "", 4000).catch(() => {})
-    await end()
-    const [came, more] = await quiet(id)
-    cases[name] = { pass: came && more === 0, came, more }
-  }
   await planted("stop ends what code has left behind", "p1", async () => { await us.tell("stop"); await sleep(300); await us.tell("resume") })
   // The code on the tab is ended at the same time, and that must not be given as the reason.
   tab = await open()

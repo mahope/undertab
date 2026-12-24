@@ -131,6 +131,17 @@ const out = await withLab(kind, options, async (lab) => {
     const later = await a.ask({ do: "read", tab })
     same("a page that goes to a file by itself", [later.error, /url http:\/\/shop\.test:\d+\/report\?n=later$/.test(later.message), there(), await browserHas()], ["use_download", true, [], []])
     same("such a tab can be closed", (await a.ask({ do: "close", tab })).error, undefined)
+    // The user has the same site open. The browser does not say which of the tabs a file is from.
+    const made = async (code, from) => { await us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${from}},world:"MAIN",func:()=>{${code}}})`); await sleep(1500); return [there(), await browserHas()] }
+    const fresh = async () => (await a.must({ do: "open", url: site.at("shop.test", "/page") })).tab
+    const theirs = await us.inHidden(`return (await chrome.tabs.create({url:${JSON.stringify(site.at("shop.test", "/page2"))},active:false})).id`)
+    await sleep(800)
+    const beside = await fresh(), pressed = await a.ask({ do: "click", tab: beside, selector: "#plain" })
+    await sleep(800)
+    same("press a button that makes a file, with the user on the same site", [pressed.error ?? "ok", there(), await browserHas()], ["not_supported", [], []])
+    await us.inHidden(`await chrome.tabs.remove(${theirs})`)
+    // Before any click nothing is in the page's way. Vivaldi shows its box then.
+    if (kind === "chrome") same("a page that makes a file by itself", await made("document.querySelector('#plain').click()", await fresh()), [[], []])
     // The user's own tabs are none of this, also when that puts a box over them.
     const told = await user()
     await us.inHidden(`await chrome.tabs.create({url:${JSON.stringify(site.at("shop.test", "/report?n=user"))},active:false})`)
@@ -145,8 +156,11 @@ const out = await withLab(kind, options, async (lab) => {
     same("a browser that asks where to save each file", [first.error, there(), await us.tell("asksWhere")], ["not_supported", [], true])
     const from = performance.now(), second = await a.ask({ do: "download", tab, url: site.at("shop.test", "/report?n=second") })
     same("it is not tried again", [second.error, second.sent, performance.now() - from < 1000, site.hits.filter((h) => h === "shop.test/report").length], ["not_supported", false, true, 1])
-    await us.tell("tryDownloads")
-    same("until the user says so", await us.tell("asksWhere"), false)
+    const settings = await us.page("settings.html"), part_ = "document.querySelector('#asks-where')"
+    await settings.until(`!${part_}.hidden&&${part_}.getClientRects().length`, "the settings to tell of it")
+    same("the settings tell of it", (await settings.run(`return ${part_}.innerText`)).split("\n")[0], "Agents cannot download")
+    same("the button there", await settings.press("Let agents download again", "#asks-where"), true)
+    same("takes it back", [await until(async () => !(await us.tell("asksWhere")), "downloads to be on"), await settings.until(`${part_}.hidden`)], [true, true])
     return { browser: lab.version, note: "the first try takes the user's focus, and is the only one that does", cases }
   }
   return { browser: lab.version, user: await user(), cases }

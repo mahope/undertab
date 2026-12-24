@@ -28,7 +28,8 @@ A page of the extension starts the download, so that `declarativeNetRequest` can
 
 - **A redirect to a closed site.** Chrome always stops it before anything is sent. Vivaldi 8.3 often sends the request, with cookies, within about 2 ms of the redirect. The answer is not used and no file is kept. Extensions cannot see that request, so we cannot stop it.
 - **Links that lead to a file.** `click` and `open` used to download them without asking, and in Vivaldi a box took the user's focus. They now answer `use_download`, and nothing is fetched.
-- **Files that a page makes by itself** are stopped. In Vivaldi a page that knows how we do it can still get its box shown for a moment.
+- **Files that a page makes when it is clicked** are stopped inside the page, before they reach the browser, in both browsers.
+- **Files that a page makes in another way**, before the agent has clicked anything or because it knows how we do it, are stopped by the browser's list of downloads. Two gaps are left there. Vivaldi can show its box for a moment. And the browser does not say which tab a file is from, so if the user has the same site open, the file is taken for the user's own and is kept in their download folder. It is never opened.
 - **Files the browser warns about.** Chrome holds the file back in its list, where only the user can keep it. Vivaldi asks in a box, so there we refuse by the file's ending. On Linux only `.crx` gave a warning. The longer list for other systems is our own guess at what is warned about there, and has not been measured.
 - **"Ask where to save each file."** Extensions cannot read that setting. The first download shows it: the box opens once and takes the focus. After that every download is refused until the user presses a button in the settings.
 
@@ -48,7 +49,7 @@ An agent sends the contents in the call. No action takes a path. On the command 
 | That of our page scripts | The code could take their handles and speak to the worker in their name |
 | **One of its own** | Neither sees the other. The code reaches the document, but not the page's variables |
 
-**Ending it.** An extension may not use `Runtime.terminateExecution`: the browser answers that it is "not allowed for untrusted clients". `Page.crash` ends a loop, and Chrome takes it only from a debugger that was there before the loop. So the debugger stays on for as long as the call lasts. When the time runs out, the user presses stop or the right is taken away, the page is emptied.
+**Ending it.** An extension may not use `Runtime.terminateExecution`: the browser answers that it is "not allowed for untrusted clients". `Page.crash` ends a loop, and Chrome takes it only from a debugger that was there before the loop. So the debugger stays on for as long as the call lasts. When the time runs out, the user presses stop, or the right is taken away or runs out, the page is emptied. A timer and an alarm watch for the right that runs out, so it happens also when the agent never calls again. The alarm is for a worker that sleeps, and the browser may give it half a minute late.
 
 - **One gap.** Code that has answered, and starts an endless loop later, cannot be ended in Chrome. Its tab is closed, but the process may go on using a core until the browser ends it. Vivaldi ends it.
 - **A tab where code has run is not given to the user** with `handoff`. The code could still be there and see what they type.

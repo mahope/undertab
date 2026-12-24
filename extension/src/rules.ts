@@ -18,8 +18,8 @@ export interface Note {
   /** The user has it now. `message` is the agent's words. */
   withUser?: { message: string; since: number; site: string }
 }
-/** A tab where an agent's own code has run. What the code has left there lives as long as the document. */
-export interface Coded { tab: number; agent: string; document: string }
+/** A tab where an agent's own code has run, and the sites it ran on. What the code has left there lives as long as the document. */
+export interface Coded { tab: number; agent: string; document: string; touches: string[] }
 /** Tabs the user has kept, so that the agent can be told so. */
 interface Kept { tab: number; agent: string }
 
@@ -65,7 +65,9 @@ export class Rules {
       rules.notes.set(note.tab, note)
       turns.set(note.tab, note.turns)
     }
-    if (alive) { rules.kept = kept; rules.codedIn = coded }
+    if (alive) rules.kept = kept
+    // The code lives on in the page, also when only the extension has started again.
+    rules.codedIn = coded.filter((c) => rules.notes.has(c.tab) && (alive || rules.notes.get(c.tab)!.document === c.document))
     await rules.save()
     await chrome.storage.session.set({ alive: true })
     return rules
@@ -114,9 +116,12 @@ export class Rules {
     await this.save()
   }
   /** An agent's code is about to run in the page that the tab shows. */
-  async runsCode(tab: number, agent: string): Promise<void> {
+  async runsCode(tab: number, agent: string, touches: string[]): Promise<void> {
+    const document = (await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 }))?.documentId ?? ""
+    // Code from an earlier call may still be there, in another frame.
+    const before = this.codedIn.find((c) => c.tab === tab && c.document === document)?.touches ?? []
     this.uncoded(tab)
-    this.codedIn.push({ tab, agent, document: (await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 }))?.documentId ?? "" })
+    this.codedIn.push({ tab, agent, document, touches: [...new Set([...before, ...touches])] })
     await this.save()
   }
   /** Tabs that still show a page where code has run. */

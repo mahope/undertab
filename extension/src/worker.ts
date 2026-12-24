@@ -283,7 +283,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     if (!frame) throw new Failure("page_gone", "the page went away")
     if (frame.why) throw refused(frame.why)
     await noted(work)
-    try { return await runCode(target, frame, fields.code as string, () => r.runsCode(target.tab, agent)) } finally {
+    try { return await runCode(target, frame, fields.code as string, async () => { await r.runsCode(target.tab, agent, frame.touches); endsLater(r) }) } finally {
       // The call has ended before the code did.
       if (signal.aborted && r.coded.some((c) => c.tab === target.tab)) await endCode(target.tab)
     }
@@ -293,17 +293,33 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
 /** Ends code in every page where the agent may not run any now. It goes on by itself, and no call would be refused. */
 async function endRefusedCode(): Promise<void> {
   const r = await rules
-  await Promise.all(r.coded.map(async ({ tab, agent }) => {
+  endsLater(r)
+  await Promise.all(r.coded.map(async ({ tab, agent, touches }) => {
     const page = (await chrome.tabs.get(tab).catch(() => undefined))?.url
-    const why = page && refusal(r.core, deed(agent, "Script", tab, [page]))
+    const why = page && refusal(r.core, deed(agent, "Script", tab, [...new Set([page, ...touches])]))
     if (!why) return
-    calls.endWhere((c) => c.agent === agent && c.tab === tab, why, why === "script_off" ? "the user has changed what the agent may do" : refused(why).message)
+    calls.endWhere((c) => c.agent === agent && c.tab === tab, why, why === "script_off" ? "the right to run code here has been taken away or has run out" : refused(why).message)
     await endCode(tab)
   }))
 }
 
+const ENDS = "code"
+let ending: ReturnType<typeof setTimeout> | undefined
+/** Looks again when the next right of an agent with code in a page runs out. Nobody else would: the agent may never call again. */
+function endsLater(r: Rules): void {
+  const now = Date.now(), owners = new Set(r.coded.map((c) => c.agent))
+  const ends = r.core.state.agents.filter((a) => owners.has(a.id)).flatMap((a) => [a.until, ...a.script.map((s) => s.until)]).flatMap((u) => (u === "Forever" ? [] : [u.Time.ms])).filter((ms) => ms > now)
+  clearTimeout(ending)
+  if (!ends.length) return void chrome.alarms.clear(ENDS)
+  const next = Math.min(...ends)
+  // The alarm may come half a minute late, and the timer only while the worker is awake.
+  ending = setTimeout(() => void endRefusedCode(), Math.min(next - now, 2 ** 31 - 1))
+  void chrome.alarms.create(ENDS, { when: next })
+}
+chrome.alarms.onAlarm.addListener(({ name }) => { if (name === ENDS) void endRefusedCode() })
+void rules.then(endRefusedCode, () => {})
+
 async function carryOut(work: Work): Promise<unknown> {
-  void endRefusedCode() // The right may have run out by itself.
   const handler = handlers[work.action]
   if (!handler) throw new Failure("not_supported", `this build cannot do ${work.action} yet`)
   doings.began(work)

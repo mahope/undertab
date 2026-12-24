@@ -95,14 +95,14 @@ export function ledToFile(tab: number): Failure | undefined {
   return url === undefined ? undefined : new Failure("use_download", `this address was not opened, because it is a file or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
 }
 
-/** Vivaldi puts a box over the user's tab where Chrome only makes a note. It adds a field of its own to a window. */
+/** Vivaldi puts a box over the user's tab where Chrome only makes a note, and the browser does not say its name. It adds a field of its own to a window. */
 const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some((w) => "vivExtData" in w)
 
 /**
- * A page can also make a file itself, and Vivaldi asks the user about that before anybody can stop it. The page
- * does it by clicking a link that is on no page, so only its own world sees that. There the click is counted and
- * goes nowhere, until the user has the tab. A page that knows can get around it. The file is then stopped as above,
- * and the user has had the box for a moment.
+ * A page can also make a file itself. Vivaldi asks the user about that before anybody can stop it, and Chrome does
+ * not say which tab it is from, so with the same site open in a tab of the user's it would be kept. The page does it
+ * by clicking a link that is on no page, so only its own world sees that. There the click is counted and goes
+ * nowhere, until the user has the tab. A page that knows can get around it. Then what is above is all there is.
  */
 const keepIn = (what: "keep" | "let go" | "count"): number => {
   const key = Symbol.for("undertab.files"), all = globalThis as unknown as Record<symbol, { on: boolean; count: number } | undefined>
@@ -123,12 +123,11 @@ const inPageOf = async (tab: number, what: "keep" | "let go" | "count"): Promise
 }
 /** Before a click in the tab. The answer says afterwards whether the page has made a file. */
 export async function keepFilesIn(tab: number): Promise<() => Promise<boolean>> {
-  if (!(await boxes())) return async () => false
   const before = await inPageOf(tab, "keep")
   return async () => (await inPageOf(tab, "count")) > before
 }
 /** When the user gets the tab. */
-export const letFilesGo = async (tab: number): Promise<void> => { if (await boxes()) await inPageOf(tab, "let go") }
+export const letFilesGo = async (tab: number): Promise<void> => { await inPageOf(tab, "let go") }
 
 // ---- One download
 

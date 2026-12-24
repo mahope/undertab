@@ -33,7 +33,8 @@ browser() {
   want chain && { one "$kind-chain-seen" chain "$kind" seen mcp || failed=1; one "$kind-chain-held-out" chain "$kind" held-out cli || failed=1; }
   want download && for m in get refuse led asks; do one "$kind-download-$m" download "$kind" "$m" || failed=1; done
   want attack && { one "$kind-attack-host" attack-host "$kind" || failed=1; one "$kind-attack-agents" attack-agents "$kind" || failed=1; for m in words reach; do one "$kind-attack-page-$m" attack-page "$kind" "$m" || failed=1; done; }
-  for n in frames outline fill press hostile open calls price ask handoff alone windows moments speed picture upload script through secrets; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
+  want script && for m in run ends; do one "$kind-script-$m" script "$kind" "$m" || failed=1; done
+  for n in frames outline fill press hostile open calls price ask handoff alone windows moments speed picture upload through secrets; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed
 }
 browser chrome & a=$!

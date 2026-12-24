@@ -149,6 +149,11 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     // The picture shows a key that was never one.
     await settings.run("document.querySelector('.key').textContent='example-key-example-key-example-key-example'")
     await look(settings, "settings-new-key", 1000)
+    // Downloads are off, because the browser asks where to save each file.
+    await settings.run("[...document.querySelectorAll('#secret button')].at(-1).click()")
+    await us.inHidden("await chrome.storage.local.set({asksWhere:true})")
+    await settings.until("document.querySelector('#asks-where button')")
+    await look(settings, "settings-no-downloads", 1000)
     await danish(settings, "document.querySelectorAll('#agent-list li').length===4&&document.querySelector('#groups li')")
     await settings.run("for(const d of document.querySelectorAll('details'))d.open=true")
     await look(settings, "settings-da", 1000, false)

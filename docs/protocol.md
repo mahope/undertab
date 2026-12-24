@@ -155,8 +155,8 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 - A final action asks the user first or is carried out and noted as final, whichever the user has chosen for the agent. The agent is not told which.
 - `screenshot` is of what the tab shows, taken while it stays in the background. Fields for passwords, cards and codes are painted black. It is refused if any frame in the tab is off limits, also one that comes while the picture is taken. It answers `not_supported` if a frame belongs to the browser or another extension, or if such a field is in a frame whose place is unknown, and `failed` if the page does not hold still or the browser does not draw it.
 - `upload` takes the contents of the files in the call. No action takes a path on the user's disk. The element may be the field or what stands in front of it, if only one field can be meant. Many pages empty the field at once, and then it says `emptied`. The 1 MiB limit covers the whole call; larger files need a later version.
-- `download` answers when the file is whole, with the name it got and its size, never where it is. No file is opened. `click` and `open` never download: what leads to a file answers `use_download`. It answers `not_supported` if the browser asks the user where to save each file, if it warns about the kind of file, or if the element is not one link. The user alone can keep a file that the browser warns about.
-- `script` runs in a world of its own beside the page. It reaches the document, not the page's variables. `await` works at the top. A dialog is dismissed. When the time is up, the user presses stop, or the right is taken away, the code is ended and the tab shows an empty page. A tab where code has run cannot be handed to the user: `handoff` answers `not_supported`.
+- `download` answers when the file is whole, with the name it got and its size, never where it is. No file is opened. `click` and `open` never download: what leads to a file answers `use_download`, and a file that the page makes itself when it is clicked answers `not_supported`. [One way around that](research/phase-1-actions.md#files-to-the-disk) is left to a page that wants to. It answers `not_supported` if the browser asks the user where to save each file, if it warns about the kind of file, or if the element is not one link. The user alone can keep a file that the browser warns about.
+- `script` runs in a world of its own beside the page. It reaches the document, not the page's variables. `await` works at the top. A dialog is dismissed. When the time is up, the user presses stop, or the right is taken away or runs out, the code is ended, also what an earlier call has left behind, and the tab shows an empty page. A tab where code has run cannot be handed to the user: `handoff` answers `not_supported`.
 
 ## Results
 
@@ -300,7 +300,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
 | `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
-| `coded` | Tabs where an agent has run code, and which agent |
+| `coded` | Tabs where an agent has run code, which agent, and the addresses it ran on |
 | `asksWhere` | `true` when the browser has turned out to ask where to save each file. Then nothing is downloaded |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
