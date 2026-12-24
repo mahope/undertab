@@ -94,7 +94,7 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
     for (const [i, name] of names.entries()) if (name.includes(only)) for (const way of ["way", "self"]) {
       const before = seen().length, { tab } = await a.must({ do: "open", url: site.at("shop.test", `/${way}${i}`) })
       const r = way === "way" ? await a.ask({ do: "click", tab, selector: "#b", timeoutMs: 5000 }) : undefined
-      await sleep(way === "way" ? 700 : 900)
+      await sleep(way === "way" ? 1100 : 1300)
       cases[`${name}, ${way === "way" ? "after a click" : "by itself"}`] = { pass: seen().length === before && r?.error !== "timeout", click: r && said(r), message: r?.message, started: seen().slice(before) }
       await a.ask({ do: "close", tab, timeoutMs: 3000 })
     }
