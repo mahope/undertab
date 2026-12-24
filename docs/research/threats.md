@@ -59,6 +59,11 @@ Two promises stand below the table in the spec, and the last rows are what they 
 | 35 | Several steps in one call get no further than each would alone: every one is judged, asked about and written down by itself, and the first that fails ends the call | `worker.ts` (`steps`), `calls.ts` (`FIELDS`) | `steps`; `calls.test` "fields nobody knows…" | calls: "any action can be a step", "a step names a tab of its own", "a step waits for the user", "a step's fields are not looked at", "steps without end". browser: "a step carried out without being judged", "steps go on after one that fails", "a step that is done not written down" |
 | 36 | What an answer tells of the page after a call is judged like a `read` of it | `worker.ts` (`around`) | `steps` "nothing is told of a refused page that a click leads to"; `secrets` | browser: "blocked frames read", "secrets shown" |
 
+| 38 | Nothing that a page does makes the browser show something over what the user is doing, or start another program: its print window, `tel:`, `mailto:` and an app's own addresses | `page-click.ts` (`unfit`), `files.ts` (`keepIn`) | `dialogs click`, `dialogs itself` | browser: "links to other programs clicked", "the page may print", "the page may go to other programs", "only clicks are guarded against the browser's own dialogs" and two more |
+| 39 | A selector tells nothing of what a hidden field holds | `page-dom.ts` (`tellsSecret`), `tabs.ts` | `guess` | browser: "selectors may ask what a secret field holds", "selectors taken as written", "a selector that would tell waited for" |
+| 40 | Password fields are noted while the user has the tab, also when the agent is paused or stopped | `worker.ts` (`markSecrets`), `policy.ts` (`closed`) | `paused` | browser: "a paused agent's password fields not marked" |
+| 41 | A call that has ended does nothing more in the tab | `worker.ts` (`open`, `outcome`), `calls.ts` (`took`) | `late` | browser: "a tab that is the user's by now closed with the call", "the page opened again after stop" |
+
 ## Read, not tested
 
 - **No action gives cookies.** There is none in the list of actions, and the extension does not ask for the `cookies` permission.
@@ -87,6 +92,8 @@ With a real browser, the real host and the real program. Each has its own script
 
 What they could still do:
 
+- **A page that prints or calls a program in its very first line** can be quicker than the guard of row 38, which comes as the browser tells of a new document. So can one that takes `print` from a frame it has just made. A page that knows of the guard can get around it, since it stands in the page's own world. Chrome shows none of it for a background tab, apart from starting the mail program. Vivaldi puts it in front of the user.
+- **A selector can still ask about other attributes** than `value`. A page that copies a password into one of those tells it to anybody who reads the page's code.
 - **A false host can lie to an agent.** Answers are not signed. It can also end a call by saying that the agent has left. It cannot make one.
 - **After a real click a page can open a tab at an address of ours.** The user must have allowed real clicks for the site first. The tab shows only the browser's notice that the page is blocked.
 - **What an agent writes to the user in `handoff` stays on the disk for a while.** It is gone from what the extension keeps when the user presses Continue. The browser clears its own log of changes later.

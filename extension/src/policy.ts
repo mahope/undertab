@@ -124,7 +124,14 @@ export class Policy {
     return answer.done
   }
 
-  private run<T>(entry: "policy_call" | "policy_change", input: object): T | undefined {
+  /** Whether every agent is refused one of these addresses, by the closed sites alone and not by what any agent may do now. */
+  closed(touches: string[]): boolean {
+    const anyone: Agent = { id: "a", level: "ReadWrite", finals: "AskFirst", scope: "Everywhere", script: [], until: "Forever" }
+    const deed: Deed = { agent: anyone.id, action: "Open", tab: 0, document: "", touches, target: null, page: "", detail: "" }
+    return this.run<{ decision: Decision }>("policy_call", { deed, now: 0, ask: null }, { ...emptyState(this.current.blocked), agents: [anyone] })?.decision !== "Allow"
+  }
+
+  private run<T>(entry: "policy_call" | "policy_change", input: object, state = this.current): T | undefined {
     const held: [number, number][] = []
     const hold = (bytes: Uint8Array | number): [number, number] => {
       const size = typeof bytes === "number" ? bytes : bytes.length
@@ -135,7 +142,7 @@ export class Policy {
       return [at, size]
     }
     try {
-      const args = [...hold(encoder.encode(JSON.stringify(this.current))), ...hold(encoder.encode(JSON.stringify(input)))] as const
+      const args = [...hold(encoder.encode(JSON.stringify(state))), ...hold(encoder.encode(JSON.stringify(input)))] as const
       for (;;) {
         const [out, room] = hold(this.room)
         const size = this.core[entry](...args, out, room) >>> 0

@@ -163,6 +163,18 @@ const M = [
   ["a step carried out without being judged", "steps", [], "worker.js", /const value = await carryOut\(step\);/, "const value = await inPage({ tab, judge: () => undefined, begin: step.begin, signal: step.signal }, { ...step.fields, do: action, value: step.fields.text }, whereOf(step));", "a question"],
   ["an answer tells the whole page each time", "steps", [], "worker.js", /looks\.get\(tab\), FIRST/, "undefined, FIRST"],
   ["a page is held back by a script that waits in it", "open", [], "page-access.js", /port\.onDisconnect\.addListener\(\(\) => \{ ends\.abort\(\); seen\.disconnect\(\); \}\);/, "return new Promise(() => {});"],
+  ["a paused agent's password fields not marked", "paused", ["pause"], "worker.js", /!core\.closed\(f\.touches\)/, "!core.state.paused.length && !core.closed(f.touches)"],
+  ["selectors may ask what a secret field holds", "guess", [], "page-dom.js", /tellsSecret\(ask\.selector \?\? ""\) \? TELLS : /, ""],
+  ["selectors taken as written", "guess", [], "page-dom.js", /const text = String\(rule\.selectorText\)/, "const text = selector"],
+  ["a selector that would tell waited for", "guess", [], "tabs.js", /a\.code === "malformed" \|\| a\.code === "not_supported"/, 'a.code === "malformed"'],
+  ["links to other programs clicked", "dialogs", ["click"], "page-click.js", /if \(\/\^\(\?!\(https\?\|javascript[^\n]*/, "if (false)"],
+  ["the page may print", "dialogs", ["click"], "files.js", /window\.print = function \(\) \{ if \(state\.on\)\s*state\.count\+\+;/, "window.print = function () { if (state.on) ;"],
+  ["the page may go to other programs", "dialogs", ["click"], "files.js", /event\.preventDefault\(\);\n\s*state\.count\+\+;/, ""],
+  ["the page may open other programs in a new tab", "dialogs", ["click"], "files.js", /address !== undefined && leaves\(/, "false && leaves("],
+  ["only clicks are guarded against the browser's own dialogs", "dialogs", ["itself"], "worker.js", /keepNew\(tab(Id, documentId)?\)/g, "0"],
+  ["the user's tab guarded too", "dialogs", ["click"], "files.js", /!state\.on \|\| !leaves/, "!leaves"],
+  ["a tab that is the user's by now closed with the call", "late", [], "worker.js", /if \(r\.holds\(agent, tab\)\)/, "if (true)", "the handover"],
+  ["the page opened again after stop", "late", [], "worker.js", /work\.signal\.throwIfAborted\(\);\n(?=\s*const file = ledToFile)/, ""],
   ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
 const PARTS = 20

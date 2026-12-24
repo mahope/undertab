@@ -185,7 +185,7 @@ An element that only looks different now is in `now` alone. After a restart of t
 5. If the fields of one step are wrong, the call is a `bad_request`, and none is begun.
 6. `waiting` comes once for each step that waits for the user.
 
-A click with the next step right after it is not waited for beyond its first change. If the next needs something that comes later, put a `wait` between them.
+A click with the next step right after it is waited for until the page has what the click made it fetch, at most two seconds. If the next needs something that comes later, put a `wait` between them.
 
 ## Results
 

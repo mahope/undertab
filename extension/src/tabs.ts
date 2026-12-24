@@ -76,8 +76,9 @@ async function lookFor(target: Target, where: Where, again: boolean): Promise<Ju
   const hits = search.filter((_, i) => !found[i]!.problem)
   // The same answer whether or not the refused frame has the element, so nobody can probe it.
   if (!hits.length) {
-    const why = where.frame === undefined && refusal(frames)
+    const why = where.frame === undefined && refusal(frames), tells = found.find((a) => a.code === "not_supported")
     if (why) throw why
+    if (tells) throw new Failure("not_supported", tells.problem!)
     // Its document was replaced under us, or is not all there yet.
     if (again && found.some((a) => a.code === "page_gone" || a.early)) return undefined
     // Nobody has looked in the page itself, so nobody knows that it is not there.
@@ -121,7 +122,8 @@ export async function appears(target: Target, what: { selector?: string; text?: 
       const search = what.frame === undefined ? frames.filter((f) => !f.why) : frames.length ? [named(frames, what.frame)] : []
       const found = await Promise.all(search.map((f) => askPage(target, f, ask).catch(() => ({}) as Page.Answer)))
       if (found.some((a) => a.there)) return
-      if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
+      const never = found.find((a) => a.code === "malformed" || a.code === "not_supported")
+      if (never) throw new Failure(never.code!, never.problem!)
       if (!frames.length) await chrome.tabs.get(target.tab).catch(() => { throw new Failure("page_gone", "the tab was closed") })
       if (Date.now() - asked >= NEEDS_MS) { needs(await onlyUser(target, frames)); asked = Date.now() }
       // A large page takes a while to look through, and must have time for itself too.

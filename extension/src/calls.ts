@@ -39,6 +39,8 @@ export interface Work {
   signal: AbortSignal
   /** Say so right before doing anything that can be noticed. Throws if the call has ended. */
   begin(): void
+  /** The call has made this tab, and ends with it as if it had named it. */
+  took(tab: number): void
   /**
    * Waits for the user, and tells the client why. The call's own time stands still meanwhile. Without
    * `expiresInMs` there is no end to it.
@@ -220,7 +222,7 @@ export class Calls {
     const running: Running = { agent, id, tab: fields.tab, end: (code, message) => { fail(code, message, code === "timeout" ? work.needs : undefined); stop.abort(new Failure(code, message)) } }
     const { promise: released, resolve: release } = Promise.withResolvers<void>()
     const work: Work = {
-      agent, action, fields, id, note: {}, signal: stop.signal, release,
+      agent, action, fields, id, note: {}, signal: stop.signal, release, took: (tab) => { running.tab = tab },
       begin: () => { stop.signal.throwIfAborted(); sent = true },
       wait: async (reason, answer, expiresInMs) => {
         answer.catch(() => {}) // It may come when nobody listens any more.

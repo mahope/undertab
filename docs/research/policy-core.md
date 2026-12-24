@@ -124,6 +124,9 @@ What still asks without need: labels the lists do not know (`Board view`, `Hør 
 - A bare `Cancel` in a dialog counts as leaving it, unless the dialog mentions something on a list of what can be cancelled, such as a subscription or an order. What the list does not know slips through. So does `No` as the answer to a question that is not in a dialog the page script can see.
 - The collections were made up, though to look like real sites. They were written by a language model, and so were the rules, so they may share blind spots.
 - Buttons are safe by default. Links are not: a final link with bland text *and* a bland address does not ask.
+- **A review of the whole then found some forty labels that cost or publish something and did not ask** (24 December 2026). Digits and signs only separated words, so `1 month $9.99` was `month` and `Edit & save` was only an edit. Now a price on a button asks, unless it is put in a basket. `&`, `+`, `,` and `/` join a second action on as `and` does. A switch outside a form has a short list of its own, because `Read receipts` or `Show phone number` takes effect at once and does not say who sees it. Topping up asks everywhere. Links to check out, launch, rotate a key or sign out everywhere ask too.
+- The price of that is 12 more of the 464 harmless buttons in the collections that ask, 71 in all. Most are switches that only filter a list, such as `Vis kun varer på udsalg`. No final one gets through, as before.
+- A link that shows a price does not ask, or every list of products would. Neither does a tab.
 - One in five is still many questions. People who are asked too often stop reading.
 - `open` can load an address that does something by being loaded, such as an unsubscribe link. It does not ask.
 - A page that lies about its own buttons is not caught.

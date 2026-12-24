@@ -357,6 +357,20 @@ namespace Page {
   }
   export const STALE = no("not_found", "the page has changed since this reference was read; read it again")
 
+  /**
+   * Whether what a selector finds could tell what a secret field holds: `[value^="a"]` one letter at a time. Read as the
+   * browser has understood it, so that no other way to write the same slips by. Throws if it is no selector.
+   */
+  function tellsSecret(selector: string): boolean {
+    const sheet = new CSSStyleSheet()
+    sheet.insertRule(`${selector}{}`)
+    const rule = sheet.cssRules[0]
+    if (sheet.cssRules.length !== 1 || !rule || !("selectorText" in rule)) throw new Error("no selector")
+    const text = String(rule.selectorText)
+    return (/\[([^\]"'=]*\|)?value\s*[~|^$*]?=/i.test(text) && [...every("input,textarea")].some(secret)) || (/:checked/i.test(text) && [...every("select")].some(secret))
+  }
+  const TELLS = no("not_supported", "this page has a field whose content is hidden from you, so a selector here may not ask what a field holds or which choice is made. Name the element in another way, or read the page and use the handle it gives")
+
   export function find(ask: { ref?: string; selector?: string }): Element | Problem {
     if (ask.ref) {
       const known = state.refs.get(ask.ref), el = known?.el.deref()
@@ -368,7 +382,7 @@ namespace Page {
       for (const el of all(root, "*")) { const inside = shadow(el), inner = inside && search(inside); if (inner) return inner }
       return null
     }
-    try { return search(document) ?? no("not_found", "nothing on the page fits the selector now. Read the page, and use the handle it gives") } catch { return no("malformed", "the selector cannot be read") }
+    try { return tellsSecret(ask.selector ?? "") ? TELLS : search(document) ?? no("not_found", "nothing on the page fits the selector now. Read the page, and use the handle it gives") } catch { return no("malformed", "the selector cannot be read") }
   }
 
   // ---- What the policy core is told before a click

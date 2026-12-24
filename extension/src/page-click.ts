@@ -190,6 +190,7 @@ namespace Page {
     const target = pressed(el), { controls } = reach(el)
     if (token && token !== hit.token) return CHANGED
     if (matches(target, ":disabled")) return no("not_supported", "the element is disabled. Something else on the page may have to be chosen or filled in first")
+    if (/^(?!(https?|javascript|blob|data|about|file):)[a-z][a-z0-9+.-]*:/i.test(hit.target ?? "")) return no("not_supported", `this starts another program, such as the one for mail or calls, in front of the user: ${clean(hit.target, 200)}. Use handoff if the user is to do it`)
     if (hit.download) return no("use_download", "a download link is not clicked; use download")
     if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
     if ([target, ...controls].some((x) => x instanceof HTMLInputElement && x.type === "file")) return no("not_supported", "a click opens no file chooser here; use upload")

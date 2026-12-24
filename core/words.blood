@@ -212,6 +212,11 @@ charge
 change plan
 switch plan
 change my plan
+top up
+topup
+tank op
+fyld op
+back this
 skift abonnement
 skift plan
 """
@@ -249,6 +254,17 @@ revert
 rollback
 roll back
 undo
+checkout
+sign out everywhere
+log out everywhere
+sign out of all
+log out of all
+log ud overalt
+log ud alle steder
+launch
+rotate
+regenerate
+overdrag
 reopen
 reactivate
 mute
@@ -692,6 +708,15 @@ kommentar
 kommentaren
 vare
 varen
+story
+photo
+video
+conversation
+chat
+billede
+billedet
+samtale
+samtalen
 """
 const COPYING: str = """
 copy
@@ -717,43 +742,111 @@ kopier link
 kopier adresse
 """
 
-/// In a switch that shows something, words that say it is shown to others.
-const TO_OTHERS: str = """
-me
-my
-mine
-others
-everyone
-public
-publicly
-online
-profile
-status
-mig
-min
-mit
-andre
-offentligt
-offentlig
-profil
-profilen
-synlig
-for alle
-for all
+/// Last words that say something is done for everybody.
+const TO_ALL: str = """
 to all
+for all
 to everyone
-readers
-customers
-visitors
-guests
-team
-friends
-læsere
-kunder
-besøgende
-gæster
-teamet
-venner
+for everyone
+to everybody
+for everybody
+til alle
+for alle
+"""
+
+/// Whole labels that may have a price beside them.
+const INTO_BASKET: str = """
+add to cart
+add to basket
+add to bag
+tilføj til kurv
+tilføj til kurven
+tilføj til indkøbskurv
+tilføj til indkøbskurven
+læg i kurv
+læg i kurven
+læg i indkøbskurven
+"""
+
+/// Together with a number, a price.
+const CURRENCIES: str = """
+kr
+kroner
+dkk
+sek
+nok
+eur
+euro
+euros
+usd
+dollar
+dollars
+gbp
+chf
+"""
+
+/// Besides `SHOWN`, the words of a switch that changes only how things look or sound here. A switch takes effect at once,
+/// and `Read receipts` or `Show phone number` does not say who it is for, so everything else asks.
+const SWITCHED: str = """
+high contrast
+reduce motion
+reduced motion
+remember me
+invisible characters
+husk mig
+show
+hide
+dense
+compact
+contrast
+animations
+captions
+subtitles
+loop
+shuffle
+repeat
+mute
+unmute
+sound
+play
+pause
+select
+password
+passwords
+code
+balance
+price
+prices
+translation
+original
+minimap
+whitespace
+larger
+smaller
+size
+vis
+skjul
+kompakt
+kontrast
+animationer
+undertekster
+gentag
+bland
+lyd
+vælg
+marker
+afspil
+adgangskode
+adgangskoden
+kodeord
+kodeordet
+kode
+saldo
+pris
+priser
+større
+mindre
+størrelse
 """
 
 /// Joins a second action on, so the first word no longer speaks for the button.
@@ -993,7 +1086,6 @@ slå lyden fra
 slå lyden til
 slå lyd fra
 slå lyd til
-print
 new message
 new email
 new mail
@@ -1013,7 +1105,6 @@ show subtitles
 subtitles on
 subtitles off
 captions
-udskriv
 ny besked
 ny mail
 ny e mail

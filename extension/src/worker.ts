@@ -3,7 +3,7 @@ import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Reque
 import { Calls, Failure, type Fields, type Note, type Outcome, type Work } from "./calls.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
-import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
+import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, keepNew, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
@@ -127,6 +127,8 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
     // Nothing had changed yet when it was still on its way.
     if (!changes.length && net.heard()) changes.push(...await look().catch(() => []))
   }
+  // The tab may be the user's by now, or everything stopped.
+  work.signal.throwIfAborted()
   const file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
   if (made) throw made
   if (file) {
@@ -202,11 +204,12 @@ async function awaitUser(work: Work): Promise<{ back: boolean }> {
 }
 /**
  * Lets the page scripts into every frame that is not refused, so that they know a password field from before it is
- * shown as text. `only`: into this document, or those that are "new" to them.
+ * shown as text. `only`: into this document, or those that are "new" to them. Also when the agent is paused, stopped or
+ * out of time: it can go on later, and this tells nobody anything.
  */
-async function markSecrets(tab: number, agent: string, only?: string): Promise<void> {
+async function markSecrets(tab: number, only?: string): Promise<void> {
   const { core } = await rules
-  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
+  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !core.closed(f.touches)).map(async (f) => {
     await prepare(tab, f)
     await chrome.scripting.executeScript({ target: { tabId: tab, documentIds: [f.document] }, injectImmediately: true, func: () => Page.markSecrets() })
   }).map((p) => p.catch(() => {})))
@@ -218,16 +221,15 @@ async function markSecrets(tab: number, agent: string, only?: string): Promise<v
 }
 /** The browser does not tell of every frame that a page fills itself, such as one with `javascript:` as its address. They are looked for once it has been quiet for a while. */
 const loading = new Map<number, ReturnType<typeof setTimeout>>(), QUIET_MS = 300
-function markWhatLoads(tab: number, document: string): void {
-  const agent = () => (ready?.isWithUser(tab) ? ready.ownerOf(tab) : undefined), now = agent()
-  if (now === undefined) return
+async function markWhatLoads(tab: number, document: string): Promise<void> {
+  const r = await rules
+  if (!r.isWithUser(tab)) return
   // Only the one that has loaded. All of them each time held up a page with 40 frames for seconds, in front of the user.
-  void markSecrets(tab, now, document).catch(() => {})
+  void markSecrets(tab, document).catch(() => {})
   clearTimeout(loading.get(tab))
   loading.set(tab, setTimeout(() => {
     loading.delete(tab)
-    const still = agent()
-    if (still !== undefined) void markSecrets(tab, still, "new").catch(() => {})
+    if (r.isWithUser(tab)) void markSecrets(tab, "new").catch(() => {})
   }, QUIET_MS))
 }
 
@@ -252,7 +254,9 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     try {
       begin()
       tab = (await chrome.tabs.create({ url: href, active: false })).id!
+      work.took(tab)
       await r.opened(tab, agent)
+      keepNew(tab)
     } finally { await end() }
     try {
       const loading = await loaded(tab, signal), file = ledToFile(tab, (url) => refusal(r.core, deed(agent, "Read", tab, [url])))
@@ -261,7 +265,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
       // The page may have led somewhere else, and nothing from a refused one goes out.
       must(deed(agent, "Read", tab, [url ?? ""]))
       return { tab, url, title, loading }
-    } catch (e) { await chrome.tabs.remove(tab).catch(() => {}); throw e }
+    // Another call may have given it to the user meanwhile, and then it is theirs.
+    } catch (e) { if (r.holds(agent, tab)) await chrome.tabs.remove(tab).catch(() => {}); throw e }
   },
   async list({ agent }) {
     const { core } = await rules, why = refusal(core, deed(agent, "List", 0, []))
@@ -284,7 +289,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   async handoff(work) {
     const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
-    await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
+    await Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
@@ -492,6 +497,7 @@ async function handled(what: "continue" | "keep", tab: number, since: number): P
   if (!(await (what === "continue" ? r.handBack(tab, since) : r.keep(tab, since)))) return false
   // Every handle from before is dead.
   looks.delete(tab)
+  if (what === "continue") keepNew(tab)
   gaveBack(tab, what === "continue")
   userDid(what, { agent, tab, site })
   changed()
@@ -549,6 +555,7 @@ chrome.tabs.onRemoved.addListener(async (tab) => {
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId }) => {
   const r = await rules
   if (r.ownerOf(tabId) === undefined) return
+  if (!r.isWithUser(tabId)) keepNew(tabId, documentId)
   if (frameId === 0 && documentId) await r.moved(tabId, documentId)
   // A question about a page that is gone has no answer.
   for (const { deed: d } of questions?.list() ?? []) {
@@ -556,12 +563,12 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId
       questions!.end((other) => other.document === d.document, "approval_void", "the page went on to another address before the user answered")
   }
 })
-chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId, documentId }) => markWhatLoads(tabId, documentId))
+chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId, documentId }) => void markWhatLoads(tabId, documentId))
 answerPages()
 watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
 void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
-guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!))
+guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => { void ready!.opened(tab, ready!.ownerOf(opener)!); keepNew(tab) })
 connection.open()

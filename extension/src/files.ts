@@ -77,7 +77,8 @@ const naming = new Set<(item: chrome.downloads.DownloadItem) => string | undefin
 /** When a page last made a file by itself, which was stopped. */
 const made = new Map<number, number>()
 export const madeFile = (tab: number, since: number, kept: boolean): Failure | undefined =>
-  (kept || (made.get(tab) ?? 0) >= since ? new Failure("not_supported", "the page made a file of its own, which was stopped: the browser could ask the user where to put it. Use handoff to let the user fetch it") : undefined)
+  ((made.get(tab) ?? 0) >= since ? new Failure("not_supported", "the page made a file of its own, which was stopped: the browser could ask the user where to put it. Use handoff to let the user fetch it")
+    : kept ? new Failure("not_supported", "the page made a file of its own, or wanted to print or to start another program, which was stopped: the browser would show that in front of the user. Use handoff to let the user do it") : undefined)
 /** The agents' tabs that a file can be from. None if it can be from one of the user's, which is left alone. */
 async function whose({ url, referrer }: { url: string; referrer: string }, agents: Set<number>): Promise<number[]> {
   const site = (address: string) => { const inner = address.replace(/^blob:/, ""); return URL.canParse(inner) ? new URL(inner).origin : "" }
@@ -102,10 +103,14 @@ export function ledToFile(tab: number, judge: (url: string) => string | undefine
 const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some((w) => "vivExtData" in w)
 
 /**
+ * What a page does by itself that the browser would show in front of the user, wherever the page is: a file it makes,
+ * its print window, and a program for `tel:`, `mailto:` and the like. Vivaldi shows the last two over the user's own tab.
+ *
  * A page can also make a file itself. Vivaldi asks the user about that before anybody can stop it, and Chrome does
  * not say which tab it is from, so with the same site open in a tab of the user's it would be kept. The page does it
  * by clicking a link that is on no page, so only its own world sees that. There the click is counted and goes
  * nowhere, until the user has the tab. A page that knows can get around it. Then what is above is all there is.
+ * The browser tells of a new document as it is put in the tab, so a page that prints in its first line can be quicker.
  */
 const keepIn = (what: "keep" | "let go" | "count"): number => {
   const key = Symbol.for("undertab.files"), all = globalThis as unknown as Record<symbol, { on: boolean; count: number } | undefined>
@@ -114,6 +119,24 @@ const keepIn = (what: "keep" | "let go" | "count"): number => {
     const stops = (on: unknown) => state.on && on instanceof HTMLAnchorElement && (on.hasAttribute("download") || /^(blob|data):/.test(on.href)) && !!++state.count
     HTMLElement.prototype.click = function (this: HTMLElement) { if (!stops(this)) click.call(this) }
     EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) { return event?.type === "click" && stops(this) ? false : dispatchEvent.call(this, event) }
+    const { print, open } = window, command = Document.prototype.execCommand
+    /** An address that the browser gives to another program. */
+    const leaves = (address: string) => /^(?!(https?|wss?|javascript|blob|data|about|file|filesystem|chrome|chrome-extension|vivaldi):)[a-z][a-z0-9+.-]*:/i.test(address)
+    window.print = function () { if (state.on) state.count++; else print.call(window) }
+    Document.prototype.execCommand = function (this: Document, name: string, ...more: [boolean?, string?]) {
+      if (state.on && String(name).toLowerCase() === "print") { state.count++; return false }
+      return command.call(this, name, ...more)
+    }
+    window.open = function (address?: string | URL, ...more: [string?, string?]) {
+      if (state.on && address !== undefined && leaves(String(address).trim())) { state.count++; return null }
+      return open.call(window, address, ...more)
+    }
+    const { navigation } = window as unknown as { navigation?: EventTarget }
+    navigation?.addEventListener("navigate", (event) => {
+      if (!state.on || !leaves((event as Event & { destination: { url: string } }).destination.url)) return
+      event.preventDefault()
+      state.count++
+    }, true)
     Object.defineProperty(all, key, { value: state })
   }
   const state = all[key]
@@ -138,6 +161,8 @@ export async function keepFilesIn(tab: number, document?: string): Promise<() =>
     return [...now || []].some(([at, count]) => count > (before?.get(at) ?? 0))
   }
 }
+/** In a document that an agent's tab has just got, or in all it has, before the page can do much. */
+export const keepNew = (tab: number, document?: string): void => { void inPageOf(tab, "keep", document) }
 /** When the user gets the tab. */
 export const letFilesGo = async (tab: number): Promise<void> => { await inPageOf(tab, "let go") }
 

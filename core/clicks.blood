@@ -94,6 +94,40 @@ priv fn is_symbol(c: u32) -> bool {
     (c >= 0x2000 && c <= 0x2bff) || (c >= 0x3000 && c <= 0x303f) || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0x1f000 && c <= 0x1ffff)
 }
 
+/// A currency sign.
+priv fn is_money(c: u32) -> bool { c == '$' || (c >= 0xa2 && c <= 0xa5) || (c >= 0x20a0 && c <= 0x20cf) }
+
+/// Whether `text` names a price: a currency sign, or a number together with a currency or the Danish `99,-`.
+priv fn has_price(text: str) -> bool {
+    let number = false
+    for c in text.chars() {
+        if is_money(c) { return true }
+        if c >= '0' && c <= '9' { number = true }
+    }
+    number && (has_any(words(text), CURRENCIES) || text.contains(",-"))
+}
+
+/// Whether what a sign joins on (`Edit & save`, `Rediger / gem`) is harmless as well. The words alone no longer show the sign.
+/// `slash`: whether `/` does so too, and does not only part one name of the element from the next.
+priv fn joins_harmless(text: str, slash: bool) -> bool {
+    if is_any(words(text), HARMLESS_LABELS) { return true }
+    let parts: Vec<str> = []
+    let part = ""
+    for c in text.chars() {
+        if c == '&' || c == '+' || c == ',' || c == ';' || c == '|' || (slash && c == '/') {
+            parts.push(part.clone())
+            part = ""
+        } else { part.push_scalar(c) }
+    }
+    if parts.is_empty() { return true }
+    parts.push(part.clone())
+    for one in parts {
+        let p = words(one)
+        if !is_blank(p) && !is_harmless(p) && !is_blank(without(without(p, HARMLESS), FILLER)) { return false }
+    }
+    true
+}
+
 /// Characters nobody sees, which can split a word the rules look for.
 priv fn hides_something(text: str) -> bool {
     for c in text.chars() {
@@ -216,8 +250,11 @@ priv fn words_ask(t: Target) -> Option<Why> {
     // In a form it is sent with the rest. Outside one it may take effect at once.
     if t.kind is .Toggle {
         if t.form is .Form { .. } { return .None }
-        return if all(labels, { l => is_harmless(l) && !(only_looks(l) && has_any(l, TO_OTHERS)) }) { .None } else { .Some(.Unplaced) }
+        return if all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || (is_blank(without(without(l, SWITCHED), SHOWN)) && !is_to_all(l)) }) { .None } else { .Some(.Unplaced) }
     }
+    // `Add to basket 249 kr.` buys nothing yet.
+    if (has_price(t.text) || has_price(t.name)) && !all(labels, { l => is_into_basket(l) }) { return .Some(.Unplaced) }
+    if !joins_harmless(t.text, true) || !joins_harmless(t.name, is_blank(words(t.text))) { return .Some(.Unplaced) }
     if all(labels, { l => is_harmless(l) }) { .None } else { .Some(.Unplaced) }
 }
 
@@ -281,7 +318,7 @@ priv fn accepts_cookies(labels: Vec<str>, context: str) -> bool {
 
 /// Known by what it may say. What it may not say has no end.
 priv fn is_only_about_cookies(context: str) -> bool {
-    for c in context.chars() { if c == '$' || (c >= 0xa2 && c <= 0xa5) || (c >= 0x20a0 && c <= 0x20cf) { return false } }
+    for c in context.chars() { if is_money(c) { return false } }
     let said = words(context)
     !hides_something(context) && has_any(said, "cookies\ncookie") && is_blank(without(without(said, COOKIES), COOKIE_TALK))
 }
@@ -314,8 +351,18 @@ priv fn is_name(label: str) -> bool {
     false
 }
 
+/// `Open to all`: whatever the first word is, it is done for everybody.
+priv fn is_to_all(label: str) -> bool {
+    for line in TO_ALL.lines() { if !line.is_empty() && label.ends_with(" $line ") { return true } }
+    false
+}
+
+priv fn is_into_basket(label: str) -> bool { is_any(without(label, CURRENCIES), INTO_BASKET) }
+
 priv fn is_harmless(label: str) -> bool {
+    if is_into_basket(label) { return true }
     if is_any(label, HARMLESS_LABELS) || is_any(label, HARMLESS_WHEN_KEEPING) { return true }
+    if is_to_all(label) { return false }
     if only_looks(label) || is_name(label) { return true }
     if (has_any(label, HALTING) && has_any(label, WHOLE)) || starts_with_any(label, FIRST_IS_DEED) { return false }
     if (has_any(label, CHANGING) || starts_with_any(label, "list")) && !is_blank(without(without(label, CHANGING), SHOWN)) { return false }
