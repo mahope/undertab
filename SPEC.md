@@ -1,6 +1,6 @@
 # Undertab: the agent layer (step 1)
 
-Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Phase 2 and later need a new yes. Phase 0 is done: the design holds, see [phase-0.md](docs/research/phase-0.md). Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
+Status: **approved for phases 0 and 1 on 2026-12-23, on test profiles only.** Phase 2 was approved the same evening, on a separate empty profile. Phase 3 and later need a new yes. Phase 0 is done: the design holds, see [phase-0.md](docs/research/phase-0.md). Evidence: [upstream-browse.md](docs/research/upstream-browse.md), [measurements.md](docs/research/measurements.md), [own-browser-options.md](docs/research/own-browser-options.md).
 
 ## Purpose
 
@@ -54,6 +54,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 - **Click:** inside the page first, as pointer and mouse events with coordinates. This was enough for 18 to 19 of 28 test elements. The rest, such as pages that check for a real click, need a debugger click. That takes keyboard focus from the user's page in Vivaldi, shows Chrome's debugging bar, and needs focus emulation and a drawn frame to hit anything. So debugger clicks are off in every browser until the user turns them on for a site. Without that, `click` says so and points to `handoff`. A click is refused when the element is covered, or when it could get to more than one link or submit button.
 - **New tabs:** links that open a tab are opened behind the user's. A debugger click that opens a tab takes the user's visible tab in both browsers. Holding Ctrl during the press keeps the new tab behind in most cases, and the extension puts the user's tab back in the rest.
 - **Frames:** every frame is judged by its own address, and an action runs in one frame. If several match, the agent must name one. Debugger input is refused in a tab that holds a blocked frame.
+- **Pages that never finish loading:** `open` and `wait` answer when the page can be read, and say `loading: true` if it goes on loading.
 - **Honest answers:** `click` reports that it was sent and whether the page changed, never that it worked. Page scripts must not wait on timers, because background tabs run them once a second.
 - **Screenshot:** debugger, attached only for the call.
 - **Raw key presses:** refused unless the agent's tab is alone in its own window. Editors drawn on a canvas need this.
@@ -80,9 +81,32 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 
 The first-run page asks which one new agents get, and says what each means. Until the user has chosen, agents ask. The block list, the narrowing per agent, stop and the record are the same in both.
 
-**When an agent cannot get further (decided 2026-12-23):** it calls `handoff`. The extension shows a badge and a notification, and never takes focus. While the user has the tab, the agent cannot read or act in it, so a password or code typed there is not seen by the agent. Continue exists only in the extension's own windows and its notification, never in the page. After it, the tab belongs to the same agent again, all handles are dead, and the agent must read the page anew. The wait has no time limit of its own. If the connection ends meanwhile, the agent finds the tab with `list` and waits again. The user can also keep the tab.
+**When an agent cannot get further (decided 2026-12-23):** it calls `handoff`. The extension shows a badge and a notification, and never takes focus. While the user has the tab, the agent cannot read or act in it, so a password or code typed there is not seen by the agent. Continue exists only in the extension's own windows and its notification, never in the page. After it, the tab belongs to the same agent again, all handles are dead, and the agent must read the page anew. What the page itself shows after Continue is read like any other page: a site that writes the code in its address or its text shows it to the agent. The wait has no time limit of its own. If the connection ends meanwhile, the agent finds the tab with `list` and waits again. The user can also keep the tab. A page's answer says when it seems to need the user, going by password fields, code fields and known checks for robots. That is a guess, and a check a site made itself can be missed.
 
 For an agent that asks first, the weight is on two things: the block list, and recognising final actions. For one that works on its own, only the block list, the narrowing and stop limit it. The rule for clicks is strict. A click asks when it submits a form with changed content, when its label or target is on the list of final words, or when the button has no readable label. Search forms and plain links do not ask. Anything the classifier cannot place counts as final.
+
+### The user's windows
+
+They open from the extension's icon, in English and Danish, and follow the browser's language until the user picks one.
+
+- **The small window** shows what waits for the user first, then what each agent does now and for how long, and the stop button.
+- **History** is a page of its own, with search and filters. It has one line for each task: one agent's work without a pause of ten minutes.
+- **Settings** has each agent's rights, and tells whether a site is open and why.
+- **The first page** asks what new agents may do, shows which sites start closed, and adds the first agent.
+
+A window that comes up under the pointer must not decide anything by accident. So Allow, Continue, Keep the tab, and letting stopped agents go on cannot be pressed for the first second. Stop always can. The name of a site is never cut short.
+
+### Rights the extension asks the browser for
+
+| Right | Why |
+|---|---|
+| All sites, `scripting` | Reading and filling pages. The policy core decides which |
+| `webNavigation` | The address of every frame, and which agent a new tab came from |
+| `storage` | The rules, stop, and which tabs belong to agents, so they last through a restart |
+| `alarms` | Trying the host again when the connection was lost |
+| `notifications` | Telling the user that something waits, without taking focus |
+| `nativeMessaging` | The connection to the host |
+| `debugger` | Pictures, and clicks on the sites where the user has turned them on |
 
 ## Threat model
 
