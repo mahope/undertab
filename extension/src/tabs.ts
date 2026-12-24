@@ -82,7 +82,7 @@ async function lookFor(target: Target, where: Where, again: boolean): Promise<Ju
     if (again && found.some((a) => a.code === "page_gone" || a.early)) return undefined
     // Nobody has looked in the page itself, so nobody knows that it is not there.
     const own = found[search.findIndex((f) => f.path === "" || where.frame !== undefined)]
-    throw own?.lost ? new Failure(own.code!, own.problem!) : new Failure("not_found", "element not found")
+    throw own?.lost ? new Failure(own.code!, own.problem!) : new Failure("not_found", "nothing on the page fits the selector now. Read the page, and use the handle it gives")
   }
   const top = hits.find((f) => f.path === "")
   if (!top && hits.length > 1) throw new Failure("frame_ambiguous", `the selector matches in ${hits.length} frames: ${hits.map((f) => f.nonce).join(", ")}`)
@@ -213,7 +213,7 @@ export async function loaded(tab: number, signal: AbortSignal): Promise<boolean>
  * What a page asks the network for from now on, as long as nobody calls `end`. Only of this tab, and only while a click
  * in it is followed. `over`: waits, but no longer than `ms`, until nothing is on its way any more, and says whether anything was.
  */
-export function traffic(tab: number): { over: (ms: number) => Promise<boolean>; led: () => boolean; end: () => void } {
+export function traffic(tab: number): { over: (ms: number) => Promise<boolean>; led: () => boolean; busy: () => boolean; heard: () => boolean; end: () => void } {
   const out = new Set<string>(), waiting = new Set<() => void>(), filter = { urls: ["<all_urls>"], tabId: tab, types: ["xmlhttprequest", "main_frame"] as chrome.webRequest.ResourceType[] }
   let leads = "", heard = false
   const began = ({ requestId, type }: { requestId: string; type: string }): undefined => { heard = true; out.add(requestId); if (type === "main_frame") leads = requestId }
@@ -230,6 +230,8 @@ export function traffic(tab: number): { over: (ms: number) => Promise<boolean>; 
       return true
     },
     led: () => leads !== "",
+    busy: () => out.size > 0,
+    heard: () => heard,
     end() {
       chrome.webRequest.onBeforeRequest.removeListener(began)
       chrome.webRequest.onCompleted.removeListener(done)

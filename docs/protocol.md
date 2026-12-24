@@ -138,18 +138,19 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose | `selected` | write |
 | `check` | element, `checked` | `checked` | write or final |
-| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `opened`: new tabs | write or final |
-| `submit` | element: the form or anything in it | `sent`, `changed` | final |
+| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `loading`, `opened`: new tabs | write or final |
+| `submit` | element: the form or anything in it | `sent`, `changed`, `changes`, `loading` | final |
 | `upload` | element, `files`: `[{name, mime, data}]`, `data` in base64, `name` without a path | `files`: `[{name, size}]` that the field holds, and `emptied: true` if it holds none | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
-| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `opened`: new tabs | that of each step |
+| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `opened`: new tabs | that of each step |
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
 - `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`.
 - `click` is refused if it could get to more than one link or submit button, and the error names them. It says what could happen, not what would: the browser may stop before some of them.
 - `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
+- What the page fetches because of a click is waited for, so that the answer can tell of it: for up to two seconds when nothing has changed yet, and when something has, until the page has not changed for 0.4 seconds. `loading` is `true` if something was still on its way. Then `wait` for it, or `read` again. A page that says `Loading` and stands still is answered with that word on it, which is the price of not waiting two seconds on pages that send something with every click and never hear back.
 - `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
 - `wait` ends with `timeout` if what it waits for does not come.
 - `open` and `wait` for `"load"` answer when the page is done, or when it can be read, has some text on it and has not changed for 0.4 seconds, and at the latest two seconds after it could be read. `loading` is then `true`. Some pages are never done in the background.

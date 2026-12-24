@@ -129,9 +129,12 @@ const inPageOf = async (tab: number, what: "keep" | "let go" | "count", only?: s
 const HEARD_MS = 1000
 /** Before a click in the tab, in `document`. The answer says afterwards whether the page has made a file, as far as it answers. */
 export async function keepFilesIn(tab: number, document?: string): Promise<() => Promise<boolean>> {
-  const before = await within(HEARD_MS, inPageOf(tab, "keep"))
+  const all = inPageOf(tab, "keep"), own = document ? inPageOf(tab, "keep", document) : undefined
+  await within(HEARD_MS, all)
   return async () => {
     const now = await within(HEARD_MS, inPageOf(tab, "count")) ?? (document && await within(HEARD_MS, inPageOf(tab, "count", document))) ?? new Map<string, number>()
+    // A frame that was too busy to answer before the click has done so by now, if it answers at all.
+    const before = await within(HEARD_MS, all) ?? (own && await within(HEARD_MS, own))
     return [...now || []].some(([at, count]) => count > (before?.get(at) ?? 0))
   }
 }

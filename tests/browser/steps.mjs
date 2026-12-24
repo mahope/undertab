@@ -6,7 +6,12 @@ import { serve } from "./own-site.mjs"
 
 const [kind] = process.argv.slice(2)
 const rows = Array.from({ length: 400 }, (_, i) => `<tr><td>Order ${1000 + i}<td>${i} kr.<td><button onclick="this.closest('tr').cells[1].textContent='paid'">Show ${i}</button></tr>`).join("")
+const later = (ms, text) => new Promise((ok) => setTimeout(ok, ms, { body: text }))
 const site = await serve({
+  "/login": () => `<title>login</title><form method=post><input name=user autocomplete=username><input type=password name=pw autocomplete=current-password><button>Log in</button></form>`,
+  "/slow": () => `<title>slow</title><h1>Slow</h1><p id=o></p><button id=both onclick="o.textContent='Working on it';fetch('/late?ms=5000').then(()=>o.textContent='Came late')">Show both</button>
+<button id=none onclick="fetch('/late?ms=1200').then(()=>o.textContent='Came')">Show later</button> <button id=soon onclick="o.textContent='Wait';fetch('/late?ms=250').then(()=>o.textContent='Came soon')">Show soon</button>`,
+  "/late": (u) => later(+u.searchParams.get("ms"), "x"),
   "/form": (u) => `<title>form</title><h1>Order</h1><label>Name <input id=n></label> <label>Town <input id=m></label> <label>Password <input id=p type=password></label>
 <label>How <select id=how><option>By post<option>Pick up</select></label> <label><input id=ok type=checkbox>Gift</label>
 <button id=more onclick="o.textContent='Opened';this.remove()">Show more</button> <button id=del onclick="o.textContent='Order deleted';count.textContent=+count.textContent+1">Delete order</button>
@@ -87,6 +92,24 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await sleep(1200)
   const after = await a.ask({ do: "read", tab })
   same("nothing is told of a refused page that a click leads to", [JSON.stringify(r).includes("4711"), JSON.stringify(r).includes("bank"), said(after)], [false, false, "blocked_site"])
+
+  // Something is still on its way after a click.
+  tab = (await open("/slow")).tab
+  const timed = async (id) => { const from = Date.now(); r = await a.ask({ do: "click", tab, selector: `#${id}` }); return Date.now() - from }
+  let ms = await timed("soon")
+  same("what the page fetches at once is in the answer", [r.now?.includes("Came soon"), r.loading], [true, undefined])
+  ms = await timed("none")
+  same("a page that shows nothing yet is waited for", [r.now?.includes("Came"), r.loading, ms >= 1200], [true, undefined, true])
+  ms = await timed("both")
+  same("one that has shown something and is at rest is not, and the answer says that more may come", [r.now?.includes("Working on it"), r.loading, ms < 1500], [true, true, true])
+  same("nor does a step wait for it", [(r = await steps(tab, [click("both")])).loading, r.changes?.includes("content")], [true, true])
+
+  // What only the user can do is told of a step as of a call.
+  tab = (await open("/login")).tab
+  r = await steps(tab, [{ do: "wait", for: { selector: "#inbox" } }], { timeoutMs: 1500 })
+  same("a step that waits behind a login says so when the time runs out", [said(r), r.needs, /handoff/.test(r.message)], ["timeout", "login", true])
+  r = await steps(tab, [{ do: "wait", for: { selector: "form" } }, { do: "wait", for: "load" }, click("none")])
+  same("and so does one that finds nothing there", [said(r), r.needs], ["not_found", "login"])
 
   // A long page.
   opened = await open("/rows"); tab = opened.tab

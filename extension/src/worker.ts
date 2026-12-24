@@ -7,7 +7,7 @@ import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
-import { answerPages, framesOf, onlyUser, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
+import { answerPages, askPage, framesOf, onlyUser, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
 import { picture } from "./picture.js"
 import type { Action, Deed } from "./policy.js"
@@ -95,20 +95,24 @@ const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefine
 
 /** After a click: how long what the page fetches because of it is waited for, and a page that it leads to. */
 const FETCHING_MS = 2000, LEADING_MS = 10_000
+/** A page that has shown something and then not changed for this long is not waited for, though something is still on its way. */
+const SHOWN_MS = 400
 /** A page is done with something when it has not changed for this long, and one that never rests is not waited for longer than the other. */
 const REST_MS = 20, RESTLESS_MS = 600
 
 /** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean> } | undefined> {
+export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
   const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
   const allowed = await decide(work, target, r, questions!, lookAt(work, target, whole), () => noted(work))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
   const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
-  try { return { answer: await carry({ ...allowed, seen: { ...allowed.seen, ...(token !== undefined && { token }) } }, whole), at, kept } } finally { if (end) setTimeout(() => void end().catch(() => {}), 1000) }
+  /** What has changed since the click, asked once more. */
+  const look = async () => (await askPage(target, allowed.seen.frame!, { do: "seen" }, FETCHING_MS)).changed ?? []
+  try { return { answer: await carry({ ...allowed, seen: { ...allowed.seen, ...(token !== undefined && { token }) } }, whole), at, kept, look } } finally { if (end) setTimeout(() => void end().catch(() => {}), 1000) }
 }
 /** What a click or a form that was sent came to. If it led to a file, the page is opened again. */
-async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click, net: ReturnType<typeof traffic>): Promise<{ sent: true; changed: boolean; changes: string[] }> {
+async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click, net: ReturnType<typeof traffic>, look: () => Promise<string[]>): Promise<{ sent: true; changed: boolean; changes: string[]; loading?: true }> {
   const { core } = await rules, tab = work.fields.tab as number, changes = click.changed
   // The next call is about the page that this one leads to, however slow its server is.
   if (net.led() || changes.includes("left")) {
@@ -116,7 +120,12 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
     work.signal.throwIfAborted()
     if (there !== undefined && !changes.includes("left") && (await addressOf(work)) !== page && !changes.includes("address")) changes.push("left")
   // What came is written on the page a moment later.
-  } else if (await net.over(FETCHING_MS) && !work.more) await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
+  } else {
+    const over = net.over(FETCHING_MS)
+    if (await (changes.length ? Promise.race([over, quiet(tab, work.signal, SHOWN_MS, FETCHING_MS)]) : over) && !work.more) await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
+    // Nothing had changed yet when it was still on its way.
+    if (!changes.length && net.heard()) changes.push(...await look().catch(() => []))
+  }
   const file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
   if (made) throw made
   if (file) {
@@ -124,14 +133,14 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
     await loaded(tab, work.signal)
     throw file
   }
-  return { sent: true, changed: changes.length > 0, changes }
+  return { sent: true, changed: changes.length > 0, changes, ...(net.busy() && { loading: true as const }) }
 }
 const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
   const tab = work.fields.tab as number, page = await addressOf(work), net = traffic(tab)
   try {
-    const { answer, at, kept } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
-    return { ...(await outcome(work, page, at, await kept(), answer.click!, net)), opened: await openedFrom(tab, at) }
+    const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
+    return { ...(await outcome(work, page, at, await kept(), answer.click!, net, look)), opened: await openedFrom(tab, at) }
   } finally { net.end() }
 }
 
@@ -336,8 +345,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   async submit(work) {
     const page = await addressOf(work), net = traffic(work.fields.tab as number)
     try {
-      const { answer, at, kept } = (await act(work, { action: "Submit", what: "submit" }))!
-      return await outcome(work, page, at, await kept(), answer.click!, net)
+      const { answer, at, kept, look } = (await act(work, { action: "Submit", what: "submit" }))!
+      return await outcome(work, page, at, await kept(), answer.click!, net, look)
     } finally { net.end() }
   },
   screenshot: async (work) => picture(await allow(work, "Screenshot"), work.fields.format as "png" | "jpeg"),
@@ -374,22 +383,28 @@ async function steps(work: Work): Promise<unknown> {
   work.progress = progress
   /** Clicks after which nothing was seen to change, and tabs that opened. */
   const unchanged: number[] = [], opened: number[] = []
-  let changes: string[] | undefined
+  let changes: string[] | undefined, loading = false
   for (const { do: action, ...fields } of all) {
     work.signal.throwIfAborted()
+    // What only the user can do was seen while the step before waited, and that is over.
+    work.needs = undefined
     const from = Date.now()
     let sent = false
     const step: Work = { ...work, action, more: progress.done + 1 < progress.of, fields: { ...fields, tab }, note: {}, release: () => {}, begin: () => { work.begin(); sent = progress.unsure = true } }
+    // The time limit is that of the whole call, and it says what is needed when a step runs into it.
+    Object.defineProperty(step, "needs", { get: () => work.needs, set: (needs: Work["needs"]) => { work.needs = needs } })
     const over = (outcome: Partial<Outcome> = {}) => finished(step, { ok: true as boolean, sent, ms: Date.now() - from, ...outcome }).catch((e) => console.error("the history cannot be written:", e))
     try {
-      const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[] }
+      const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[]; loading?: boolean }
       void over()
       work.note.site = step.note.site ?? ""
       progress.done++
       progress.unsure = false
       if (value.changed === false) unchanged.push(progress.done)
       // Something else was done after the click, so what came of it is not all there is to tell.
-      changes = progress.done === progress.of && value.changes?.length ? value.changes : undefined
+      const last = progress.done === progress.of
+      changes = last && value.changes?.length ? value.changes : undefined
+      loading = last && !!value.loading
       opened.push(...value.opened ?? [])
     } catch (e) {
       const { code = "failed", message = String(e), needs } = e as Partial<Failure>
@@ -397,7 +412,7 @@ async function steps(work: Work): Promise<unknown> {
       throw new Failure(e instanceof Failure ? code : "failed", `step ${progress.done + 1} of ${progress.of}, ${action}: ${message}`, needs ?? step.needs)
     }
   }
-  return { done: progress.done, ...(changes && { changes }), ...(unchanged.length && { unchanged }), ...(opened.length && { opened }) }
+  return { done: progress.done, ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(opened.length && { opened }) }
 }
 
 async function carryOut(work: Work): Promise<unknown> {
