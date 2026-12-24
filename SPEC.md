@@ -76,7 +76,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 
 **Final actions (decided 2026-12-23):** the user chooses per agent, in the extension only.
 
-- **On its own:** final actions are carried out without asking, and recorded as final.
+- **Never ask:** the agent works on its own. Final actions are carried out without asking, and recorded as final. The user hears from it only when it cannot go on without them.
 - **Ask first:** every final action waits for the user.
 
 The first-run page asks which one new agents get, and says what each means. Until the user has chosen, agents ask. The block list, the narrowing per agent, stop and the record are the same in both.

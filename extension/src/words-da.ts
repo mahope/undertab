@@ -67,7 +67,7 @@ export const da: Words = {
     gone: "Fanen er allerede givet tilbage, beholdt eller lukket.",
   },
   finals: {
-    OnItsOwn: { title: "På egen hånd", text: "Køber, sender, sletter og offentliggør uden at spørge. Historikken markerer det som endeligt." },
+    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Du hører kun fra den, når den ikke kan komme videre uden dig." },
     AskFirst: { title: "Spørg først", text: "Venter på dit ja, før den køber, sender, sletter eller offentliggør noget." },
   },
   settings: {
@@ -131,7 +131,7 @@ export const da: Words = {
     steps: ["Dit valg", "Websteder", "Første agent"], step: (n, of) => `Trin ${n} af ${of}`,
     title: "Må agenter gøre ting færdige uden dig?", lead: "Agenter bruger denne browser med dine logins, i deres egne faner under dine. Køb, afsendelse, sletning og offentliggørelse kan ikke fortrydes.",
     finals: {
-      OnItsOwn: "Den gør hele opgaven færdig uden at vente på dig. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du ser det først bagefter.",
+      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du ser det først bagefter.",
       AskFirst: "Den venter hver gang, til du har sagt ja, så en fejl kan stoppes, før den sker. Men arbejdet står stille, til du svarer, og den spørger ikke om det, der ser harmløst ud.",
     },
     finalsNone: "Hvis du ikke vælger, spørger agenter først. Du kan ændre det for hver agent senere.",

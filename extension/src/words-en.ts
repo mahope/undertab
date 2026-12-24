@@ -72,7 +72,7 @@ export const en = {
     gone: "The tab has already been given back, kept or closed.",
   },
   finals: {
-    OnItsOwn: { title: "On its own", text: "Buys, sends, deletes and publishes without asking. History marks it as final." },
+    OnItsOwn: { title: "Never ask", text: "Does the whole task itself, also when it buys, sends, deletes or publishes. You only hear from it when it cannot go on without you." },
     AskFirst: { title: "Ask first", text: "Waits for your yes before it buys, sends, deletes or publishes." },
   } as Record<Finals, { title: string; text: string }>,
   settings: {
@@ -138,7 +138,7 @@ export const en = {
     steps: ["Your choice", "Sites", "First agent"], step: (n: number, of: number) => `Step ${n} of ${of}`,
     title: "May agents finish things without you?", lead: "Agents use this browser with your logins, in tabs of their own under yours. Buying, sending, deleting and publishing cannot be undone.",
     finals: {
-      OnItsOwn: "It finishes the whole task without waiting for you. But if a page fools it, it can buy, send or delete on every site that is open to it, and you see it afterwards.",
+      OnItsOwn: "It finishes the whole task and gives you a tab only when it cannot go on without you, such as at a login. But if a page fools it, it can buy, send or delete on every site that is open to it, and you see it afterwards.",
       AskFirst: "It waits each time until you have said yes, so a mistake can be stopped before it happens. But the work stands still until you answer, and what looks harmless is not asked about.",
     } as Record<Finals, string>,
     finalsNone: "If you do not choose, agents ask first. You can change it for each agent later.",
