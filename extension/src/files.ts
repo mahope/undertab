@@ -144,15 +144,17 @@ const keepIn = (what: "keep" | "click" | "let go" | "count"): number => {
     // A frame that the page fills itself can print before the browser has told of it. It keeps its window as it is filled.
     const inner = (frame: Window | null | undefined) => { try { if (frame) guard(frame as Guarded) } catch { /* Another site's, which the browser tells of. */ } }
     const frames = () => { for (let i = 0; i < w.length; i++) inner(w[i]) }, FRAME = "iframe, frame, object, embed"
+    // The browser's own `matches`: a form can have a field of that name, and an element can be made by another frame, whose `Element` is not ours.
+    const { matches, querySelector } = w.Element.prototype, isFrame = (n: unknown) => (n as Node | null)?.nodeType === 1 && matches.call(n as Element, FRAME)
     /** Whether a change brings a frame. A page that changes often must not pay for the frames it has. */
-    const brings = ({ addedNodes }: MutationRecord) => { for (const n of addedNodes) if (n instanceof w.Element && (n.matches(FRAME) || (n.firstElementChild && n.querySelector(FRAME)))) return true; return false }
+    const brings = ({ addedNodes }: MutationRecord) => { for (const n of addedNodes) if (n.nodeType === 1 && (isFrame(n) || ((n as Element).firstElementChild && querySelector.call(n as Element, FRAME)))) return true; return false }
     for (const name of ["contentWindow", "contentDocument"] as const) {
       const was = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, name)!, window = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, "contentWindow")!.get!
       Object.defineProperty(w.HTMLIFrameElement.prototype, name, { ...was, get(this: HTMLIFrameElement) { inner(window.call(this)); return was.get!.call(this) } })
     }
     // Not in the user's tab. It begins again if an agent gets the tab back.
     let watching = false
-    const observer = new w.MutationObserver((changes) => { if (!all.on) end(); else if (w.length && changes.some(brings)) frames() }), loaded = ({ target }: Event) => { if (target instanceof w.Element && target.matches(FRAME)) frames() }
+    const observer = new w.MutationObserver((changes) => { if (!all.on) end(); else if (w.length && changes.some(brings)) frames() }), loaded = ({ target }: Event) => { if (isFrame(target)) frames() }
     const end = () => { watching = false; observer.disconnect(); document.removeEventListener("load", loaded, true) }
     state.watch = () => {
       if (watching || !all.on) return

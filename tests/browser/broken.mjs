@@ -175,6 +175,8 @@ const M = [
   ["a redirect may go to another program", "dialogs", ["vivaldi", "frames", "a redirect of"], "files.js", /\{ id: 4, action[^\n]*\n/, "\n"],
   ["a redirect to an app with an address in it may go", "dialogs", ["vivaldi", "frames", "an app with an address"], "files.js", /\{ id: 5, action[^\n]*\n/, "\n"],
   ["a header for frames", "dialogs", ["vivaldi", "ordinary"], "files.js", /\{ id: 5, action[^\n]*\n/, '{ id: 5, action: { type: "modifyHeaders", responseHeaders: [{ header: "content-security-policy", operation: "append", value: "frame-src http: https: data: blob: about:" }] }, condition: { ...where, resourceTypes } },\n'],
+  ["frames made by another frame not seen", "dialogs", ["vivaldi", "frames", "made by another"], "files.js", /n\?\.nodeType === 1 && matches|n\.nodeType === 1 && \(isFrame/g, (all) => all.replace("n.nodeType === 1", "n instanceof w.Element")],
+  ["a field called matches hides a frame", "dialogs", ["vivaldi", "frames", "called matches"], "files.js", /matches\.call\(n, FRAME\)/, "n.matches(FRAME)"],
   ["every change goes through all the frames", "dialogs", ["ordinary"], "files.js", /changes\.some\(brings\)/, "true"],
   ["paths with an address in them taken for another program", "dialogs", ["chrome", "ordinary"], "files.js", /, "\*\\\\\?\*:\*"\)/, ', "none")'],
   ["what the page did before counted as a new frame's", "dialogs", ["click"], "files.js", /const state = \{ all, count: 0, watch/, "const state = own[key] ?? { all, count: 0, watch"],
