@@ -14,7 +14,7 @@ apart from yours, and how you remove every trace again.
 made from, and `FILES.txt` has the SHA-256 of every file.
 
 It works in Chrome 128 or newer and in Vivaldi. Chrome and Vivaldi show a bar that says the extension is debugging
-the browser while an agent takes a picture, runs code or makes a real click. That bar cannot be turned off.
+the browser while an agent takes a picture or makes a real click. That bar cannot be turned off.
 
 ## Windows
 

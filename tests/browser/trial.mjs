@@ -9,7 +9,7 @@ import { HOST } from "../host.mjs"
 import { share, sleep, startLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 
-const TESTS = ["through", "fill", "upload", "script", "picture", "download get", "download refuse", "download led", "press", "frames", "hostile", "open", "outline", "attack-agents", "attack-page words", "attack-page reach"]
+const TESTS = ["through", "fill", "upload", "picture", "download get", "download refuse", "download led", "press", "frames", "hostile", "open", "outline", "attack-agents", "attack-page words", "attack-page reach"]
 const [kind, ...only] = process.argv.slice(2), windows = process.platform === "win32", dir = process.env.LAB_DIR
 const home = path.join(dir, "home"), port = path.join(dir, "port"), results = path.join(dir, "results")
 const wanted = TESTS.filter((t) => !only.length || only.includes(t) || only.includes(t.split(" ")[0]))

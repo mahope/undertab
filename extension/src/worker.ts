@@ -1,7 +1,6 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
 import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
 import { Calls, Failure, type Note, type Outcome, type Work } from "./calls.js"
-import { endCode, runCode } from "./code.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
 import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
@@ -193,13 +192,10 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     return {}
   },
   async handoff(work) {
-    const { tab, begin } = await allow(work, "Handoff"), r = await rules, must = () => { const why = r.handOverRefused(work.agent); if (why) throw why }
-    must()
+    const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
     await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
-    // Code may have run meanwhile. From here to the handover nothing else runs.
-    must()
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
     void letFilesGo(tab).catch(() => {})
@@ -280,48 +276,11 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     })
   },
   async script(work) {
-    const { agent, fields, signal } = work, target = await allow(work, "Script"), r = await rules, frames = await survey(target)
-    const frame = fields.frame === undefined ? frames.find((f) => f.path === "") : named(frames, fields.frame as string)
-    if (!frame) throw new Failure("page_gone", "the page went away")
-    if (frame.why) throw refused(frame.why)
-    const why = r.codeRefused(agent, target.tab)
-    if (why) throw why
-    await noted(work)
-    try { return await runCode(target, frame, fields.code as string, async () => { await r.runsCode(target.tab, agent, frame.touches); endsLater(r) }) } finally {
-      // The call has ended before the code did.
-      if (signal.aborted && r.coded.some((c) => c.tab === target.tab)) await endCode(target.tab)
-    }
+    await allow(work, "Script")
+    // In reach of a page with such code in it could be one where the user types.
+    throw new Failure("not_supported", "this version cannot run code. Use the other tools, or handoff")
   },
 }
-
-/** Ends code in every page where the agent may not run any now. It goes on by itself, and no call would be refused. */
-async function endRefusedCode(): Promise<void> {
-  const r = await rules
-  endsLater(r)
-  await Promise.all(r.coded.map(async ({ tab, agent, touches }) => {
-    const page = (await chrome.tabs.get(tab).catch(() => undefined))?.url
-    const why = page && refusal(r.core, deed(agent, "Script", tab, [...new Set([page, ...touches])]))
-    if (!why) return
-    calls.endWhere((c) => c.agent === agent && c.tab === tab, why, why === "script_off" ? "the right to run code here has been taken away or has run out" : refused(why).message)
-    await endCode(tab)
-  }))
-}
-
-const ENDS = "code"
-let ending: ReturnType<typeof setTimeout> | undefined
-/** Looks again when the next right of an agent with code in a page runs out. Nobody else would: the agent may never call again. */
-function endsLater(r: Rules): void {
-  const now = Date.now(), owners = new Set(r.coded.map((c) => c.agent))
-  const ends = r.core.state.agents.filter((a) => owners.has(a.id)).flatMap((a) => [a.until, ...a.script.map((s) => s.until)]).flatMap((u) => (u === "Forever" ? [] : [u.Time.ms])).filter((ms) => ms > now)
-  clearTimeout(ending)
-  if (!ends.length) return void chrome.alarms.clear(ENDS)
-  const next = Math.min(...ends)
-  // The alarm may come half a minute late, and the timer only while the worker is awake.
-  ending = setTimeout(() => void endRefusedCode(), Math.min(next - now, 2 ** 31 - 1))
-  void chrome.alarms.create(ENDS, { when: next })
-}
-chrome.alarms.onAlarm.addListener(({ name }) => { if (name === ENDS) void endRefusedCode() })
-void rules.then(endRefusedCode, () => {})
 
 async function carryOut(work: Work): Promise<unknown> {
   const handler = handlers[work.action]
@@ -377,7 +336,6 @@ export async function stop(): Promise<boolean> {
   const r = await rules, saved = r.stop()
   calls.endWhere(() => true, "stopped", "the user has stopped all agents")
   void detachAll()
-  void endRefusedCode()
   changed()
   userDid("stop")
   await saved
@@ -401,7 +359,7 @@ async function visit(tab: number): Promise<boolean> {
 const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
   status, stop,
-  changed() { changed(); void endRefusedCode() },
+  changed,
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
   answer({ ask, yes }) {
     const question = questions?.answer(ask, yes)
@@ -456,17 +414,5 @@ void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
-guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!, opener), (opener) => void toUser(opener))
-/** The user has opened a tab from this one, which they were looking at. Code there could see what they type in theirs. */
-async function toUser(opener: number): Promise<void> {
-  const r = await rules
-  await r.parted(opener)
-  if (!r.coded.some((c) => c.tab === opener)) return
-  calls.endWhere((c) => c.tab === opener && c.agent === r.ownerOf(opener), "with_user", "the user has opened a tab from this one, and your code could see what they do there")
-  await endCode(opener)
-}
-// The event may be what wakes us. Then nobody takes the new tab for the agent, so it is the user's.
-const comesFrom = (tab: number) => { if (!ready) void toUser(tab) }
-chrome.tabs.onCreated.addListener(({ openerTabId }) => { if (openerTabId !== undefined) comesFrom(openerTabId) })
-chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId }) => comesFrom(sourceTabId))
+guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!))
 connection.open()

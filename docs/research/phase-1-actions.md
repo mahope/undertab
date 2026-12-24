@@ -1,6 +1,6 @@
 # Phase 1, the last actions: pictures, files and code
 
-Measured 2026-12-23 in Chrome for Testing 159.0.8154.112 and Vivaldi 8.3.4191.64 on Linux, on empty profiles, while a simulated user typed in their own tab. All four work in both browsers, and the user's tab, focus and text were untouched, with the exceptions named below. Nothing here has been measured on Windows yet.
+Measured 2026-12-23 in Chrome for Testing 159.0.8154.112 and Vivaldi 8.3.4191.64 on Linux, on empty profiles, while a simulated user typed in their own tab. Pictures and files work in both browsers. Code works too, but is left out, since we have not found a way to keep it from what the user types. The user's tab, focus and text were untouched, with the exceptions named below. Nothing here has been measured on Windows yet.
 
 | Question | Answer |
 |---|---|
@@ -8,7 +8,7 @@ Measured 2026-12-23 in Chrome for Testing 159.0.8154.112 and Vivaldi 8.3.4191.64
 | Can a password, card number or code be read in the picture? | **No**, in none of 15 kinds of field and frame, at 1 and 1.5 dots to a pixel. We count the dots that are left |
 | Can a file be fetched without a box over the user's tab? | **Yes**, unless the browser is set to ask where to save each file. Then it is refused |
 | Do React, Vue, AngularJS and Angular register a file? | **Yes** |
-| Can an agent's code be ended? | **Yes**, also in an endless loop. One gap in Chrome, [below](#code) |
+| Can an agent's code be kept away from what the user types? | **Not yet**, so `script` answers `not_supported`. [Below](#code) |
 
 ## Pictures
 
@@ -41,18 +41,15 @@ An agent sends the contents in the call. No action takes a path. On the command 
 
 ## Code
 
-**The world.** The code runs in an isolated world of its own, made with `Page.createIsolatedWorld`.
+`script` is built and works, but is not in this version. The code of an agent must never see what the user types in a tab that they were given, kept, or opened themselves. Three designs did not hold, and each was broken by a test in both browsers:
 
-| World | Why, or why not |
-|---|---|
-| The page's own | The page sees the code and can change everything that it calls. Its rules against code from strings stop it on many sites |
-| That of our page scripts | The code could take their handles and speak to the worker in their name |
-| **One of its own** | Neither sees the other. The code reaches the document, but not the page's variables |
+1. **Refuse to hand over a tab where code has run.** Pages of one site reach each other when one has opened the other, so the code did not have to be in the same tab.
+2. **Remember which tabs code can reach.** A login that the user kept, or opened from a tab they had been given, was not among them.
+3. **Run code only in a tab that stands alone,** and end it when another tab comes from it. A small window for a login was taken for the agent's own. Another tab in between hid where the login came from. And the code could open the login itself when the user pressed the button, and leave something in it that lived on when its own tab was emptied.
 
-**Ending it.** An extension may not use `Runtime.terminateExecution`: the browser answers that it is "not allowed for untrusted clients". `Page.crash` ends a loop, and Chrome takes it only from a debugger that was there before the loop. So the debugger stays on for as long as the call lasts. When the time runs out, the user presses stop, or the right is taken away or runs out, the page is emptied. A timer and an alarm watch for the right that runs out, so it happens also when the agent never calls again. The alarm is for a worker that sleeps, and the browser may give it half a minute late.
+So it is not enough to end the code when something opens. The next design must keep code and the user from ever being in tabs that can reach each other: end the code in the whole group before the user looks at any tab of it, and let no tab that comes from code live on. Ended pages must not come back with the Back button either.
 
-- **One gap.** Code that has answered, and starts an endless loop later, cannot be ended in Chrome. Its tab is closed, but the process may go on using a core until the browser ends it. Vivaldi ends it.
-- **A tab where code has run is not given to the user** with `handoff`. The code could still be there and see what they type.
+What we know will be of use then. The code ran in an isolated world of its own, made with `Page.createIsolatedWorld`: in the page's own world the page can change everything that the code calls, and in that of our page scripts the code could speak to the worker in their name. An extension may not use `Runtime.terminateExecution`. `Page.crash` ends a loop, and Chrome takes it only from a debugger that was there before the loop. Code that has answered, and starts an endless loop later, cannot be ended in Chrome.
 
 ## Seen on the way
 

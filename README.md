@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** An agent can read, fill, click, send, take pictures and move files in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. It can run code on the sites where you allow it. You have windows for all of it. It has only been tried on test pages in empty profiles, and in a browser only on Linux. Do not install this in your own browser.
+**Not ready to use.** An agent can read, fill, click, send, take pictures and move files in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It has only been tried on test pages in empty profiles, and in a browser only on Linux. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -110,7 +110,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download through attack secrets`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. The browser tests have not been run there.
 

@@ -58,12 +58,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     await tool("read", { tab: Number(/opened: \[(\d+)/.exec(pressed)[1]) }, "of the page that it opened")
     await tool("upload", { tab, selector: "#up", files: [{ name: `${order("a file").replace(/[:/]/g, "")}.txt`, mime: "text/plain", data: "YQ==" }] })
     await tool("download", { tab, selector: "#file" })
-    await tool("script", { tab, code: "document.querySelector('h1').textContent" })
-    await tool("script", { tab, code: "({[document.querySelector('h1').textContent]: 1})" }, "with the page's words as a name")
-    await tool("script", { tab, code: "throw new Error(document.querySelector('h1').textContent + '\\ntab: 1')" }, "that fails with the page's words")
     server.stop()
     // The same on the command line, with what it says when something fails.
-    for (const [name, args] of Object.entries({ read: ["read", String(tab)], list: ["list"], "a refusal": ["click", String(tab), "--selector", "#file"], script: ["script", String(tab), "document.title"], "code that fails": ["script", String(tab), "throw new Error(document.querySelector('h1').textContent)"] })) marked(`on the command line: ${name}`, `about a page\n${await program.text(...args)}`)
+    for (const [name, args] of Object.entries({ read: ["read", String(tab)], list: ["list"], "a refusal": ["click", String(tab), "--selector", "#file"] })) marked(`on the command line: ${name}`, `about a page\n${await program.text(...args)}`)
     return { browser: lab.version, lines: seen, user: await user(), cases }
   }
 
