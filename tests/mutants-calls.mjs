@@ -52,9 +52,10 @@ const MUTANTS = [
   ["nobody says that a call had begun", "calls.js", "sent = true;", "", "a call that takes too long"],
 ]
 
-const run = (dir) => new Promise((done) => {
+/** Runs the test that must notice, and no other: many at once are too much for a busy machine, and those that count time then fail for nothing. */
+const run = (dir, test) => new Promise((done) => {
   let out = ""
-  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs", "tests/rules.test.mjs"], { cwd: dir, timeout: 30_000 })
+  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=^${test.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs", "tests/rules.test.mjs"], { cwd: dir, timeout: 60_000 })
   p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d))
   p.on("close", () => done([...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])))
 })
@@ -69,7 +70,7 @@ async function attempt([name, file, from, to, test]) {
     const target = path.join(dir, "extension/dist", file), source = fs.readFileSync(target, "utf8")
     if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
     fs.writeFileSync(target, source.replace(from, () => to))
-    const failed = await run(dir)
+    const failed = await run(dir, test)
     return failed.some((t) => t.startsWith(test)) ? `caught   ${name}: ${test}` : `PROBLEM  ${name}: ${failed.length ? `only ${failed.join("; ")}` : "survived"}`
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
