@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Undertab</title>
+<link rel="stylesheet" href="ui.css">
+<script type="module" src="history.js"></script>
+</head>
+<body class="page history">
+<nav></nav>
+<main>
+<div class="lead"><h1 data-word="history.title"></h1><button type="button" id="history-export" data-word="history.export"></button></div>
+<p id="fault" role="alert" hidden></p>
+<form id="filters" class="filters" role="search">
+<div class="field"><label for="search" data-word="history.search"></label><input id="search" type="search" autocomplete="off" spellcheck="false"></div>
+<div class="field"><label for="by-agent" data-word="history.agent"></label><select id="by-agent"></select></div>
+<div class="field"><label for="by-site" data-word="history.site"></label><select id="by-site"></select></div>
+<fieldset class="pills"><legend class="unseen" data-word="history.kinds"></legend></fieldset>
+</form>
+<p id="found" class="quiet" role="status"></p>
+<div id="days"></div>
+<div id="none" class="empty" hidden></div>
+<button type="button" id="older" data-word="history.older" hidden></button>
+<p class="quiet end" data-word="history.text"></p>
+</main>
+</body>
+</html>

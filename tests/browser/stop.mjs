@@ -45,7 +45,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     await lab.restart(); await us.again(); await connected(); a = await lab.agent(a.id)
     same("and when the browser does", [(await status()).stopped, said(await a.ask({ do: "open", url: site.url }))], [true, "stopped"])
     const panel = await us.page("panel.html#test")
-    await panel.until("document.querySelector('header button')")
+    await panel.until("document.querySelector('header button:not(:disabled)')")
     await panel.press("Let agents go on")
     await until(async () => !(await status()).stopped, "agents to be let go")
     const again = await open("/shop?quiet")

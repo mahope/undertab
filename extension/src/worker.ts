@@ -2,6 +2,7 @@
 import { carry, decide, refusal, refused, word, type Request } from "./acts.js"
 import { Calls, Failure, type Note, type Outcome, type Work } from "./calls.js"
 import { Connection } from "./connection.js"
+import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
 import { answerPages, framesOf, onlyUser, prepare, readPage, type Target } from "./page-access.js"
@@ -14,7 +15,9 @@ import { readSettings } from "./settings.js"
 import type { Asked, Status } from "./status.js"
 import { appears, detachAll, inPage, loaded, locate, named, survey, type Where } from "./tabs.js"
 import { hearWindows } from "./windows.js"
+import { loadWords } from "./words.js"
 
+const started = Date.now()
 export const rules = Rules.load()
 export const policy = rules.then(({ core }) => core)
 
@@ -29,6 +32,9 @@ const deed = (agent: string, action: Action, tab: number, touches: string[]): De
 
 // ---- History
 
+const doings = new Doings(changed)
+void entries(300).then((all) => doings.recall(all.reverse())).catch(() => {})
+
 /** Entries that were written before the call had its answer. */
 const begun = new WeakMap<Work, Promise<number>>()
 const sizes: Record<string, string> = { fill: "text", handoff: "message" }
@@ -36,7 +42,8 @@ const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
   const { site = "", label = "", decision, reason = "", ask = 0 } = work.note, { ok, code, sent = false, ms = 0 } = more
   const over = ok !== undefined, result = ok ? "ok" : over ? code! : "unknown"
   return entry({
-    agent: work.agent, action: work.action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
+    // When it began, whether this is written then or at the end.
+    time: Date.now() - ms, agent: work.agent, action: work.action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
     decision: decision ?? (over && !ok && !sent ? "refused" : "allowed"), reason: reason || (over && !ok ? code! : ""),
     length: sizes[work.action] ? String(work.fields[sizes[work.action]!]).length : 0,
   })
@@ -48,6 +55,7 @@ async function noted(work: Work): Promise<void> {
   await writing
 }
 async function finished(work: Work, outcome: Outcome): Promise<void> {
+  doings.over(work, outcome.ok ? "ok" : outcome.code!)
   const n = await begun.get(work)?.catch(() => undefined)
   await keep({ ...asEntry(work, outcome), ...(n !== undefined && { n }) })
 }
@@ -223,7 +231,12 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
 async function carryOut(work: Work): Promise<unknown> {
   const handler = handlers[work.action]
   if (!handler) throw new Failure("not_supported", `this build cannot do ${work.action} yet`)
-  try { return await handler(work) } catch (e) {
+  doings.began(work)
+  try {
+    const value = await handler(work)
+    doings.went(work, value)
+    return value
+  } catch (e) {
     // What is not there may be behind a login, a code or a check for robots. An old handle only has to be read again.
     if (!(e instanceof Failure) || e.needs || e.code !== "not_found" || work.fields.ref !== undefined || work.fields.tab === undefined || work.signal.aborted) throw e
     const target = await allow(work, "Read").catch(() => undefined)
@@ -250,15 +263,18 @@ function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, 
 async function status(): Promise<Status> {
   const r = await rules, { stopped, agents, tabs } = r.core.state, { newAgents } = await readSettings()
   return {
-    stopped, connected: connection.on, problem: connection.problem, newAgents,
-    agents: agents.map((a) => ({ ...a, tabs: tabs.filter((t) => t.agent === a.id).length })).sort((a, b) => a.id.localeCompare(b.id)),
+    started, stopped, connected: connection.on, problem: connection.problem, newAgents,
+    agents: agents.map((a) => {
+      const own = tabs.filter((t) => t.agent === a.id), doing = doings.of(a.id)
+      return { ...a, tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
+    }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
   }
 }
 /** Tells the user what waits now: the mark, the notifications and the windows that are open. */
 function changed(): void {
-  void status().then((now) => { notices.show(now); void chrome.runtime.sendMessage({ type: "changed" }).catch(() => {}) }, () => {})
+  void Promise.all([status(), loadWords()]).then(([now]) => { notices.show(now); void chrome.runtime.sendMessage({ type: "changed" }).catch(() => {}) }, () => {})
 }
 
 /** Refuses new calls, ends those under way, and lets go of every tab. */

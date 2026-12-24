@@ -3,10 +3,10 @@
  * beside web pages have the extension's id too, but not its address.
  */
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
-import type { Agent } from "./policy.js"
+import { blockedSites, type Agent } from "./policy.js"
 import type { Rules } from "./rules.js"
 import { readSettings, saveSettings } from "./settings.js"
-import type { Message, Messages } from "./status.js"
+import type { Message, Messages, Sites } from "./status.js"
 
 export const fromOurPage = (sender: { id?: string; url?: string }): boolean => sender.id === chrome.runtime.id && !!sender.url?.startsWith(chrome.runtime.getURL(""))
 
@@ -16,6 +16,19 @@ export function siteIn(text: string): string {
   if (!typed || /\s/.test(typed) || !URL.canParse(address)) return ""
   const { protocol, hostname } = new URL(address)
   return /^https?:$/.test(protocol) ? hostname.replace(/\.$/, "") : ""
+}
+
+/**
+ * Whether the core lets agents in at a site, and what decides it: the closed site that covers it, or the user's own
+ * opening. A closed site closes everything under it, whatever has been opened there.
+ */
+export function siteState({ groups, opened, closed }: Sites, site: string): { closed: boolean; at: string; by: "user" | "group" | "none" } {
+  const shut = new Set(blockedSites({ groups: groups.filter((g) => g.closed).map(({ id, title, sites }) => ({ id, title, sites })) }, { opened, closed, openedGroups: [], closedGroups: [] }))
+  const parts = site.split("."), over = parts.map((_, i) => parts.slice(i).join("."))
+  const why = over.find((at) => shut.has(at))
+  if (why !== undefined) return { closed: true, at: why, by: closed.includes(why) ? "user" : "group" }
+  const mine = over.find((at) => opened.includes(at)), listed = over.find((at) => groups.some((g) => g.sites.includes(at)))
+  return { closed: false, at: mine ?? listed ?? "", by: mine !== undefined ? "user" : listed !== undefined ? "group" : "none" }
 }
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
@@ -73,6 +86,8 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
       const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices
       return r.choose({ ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] })
     },
+    language: async () => (await readSettings()).language,
+    async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
     async setRealClicks({ site, on }) {
       const host = siteIn(site), settings = await readSettings()
@@ -83,14 +98,14 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks", "language"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
     const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
     const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
     if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
-    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "language"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
     return true
   })
 }

@@ -4,6 +4,7 @@
  */
 export interface Entry {
   n?: number
+  /** When it began. */
   time: number
   /** Whose call it was, or whom the user's answer was for. Empty when it was for all. */
   agent: string
@@ -52,6 +53,8 @@ export async function keep(entry: Entry): Promise<number> {
   if (entry.n === undefined && n > MOST && n % 100 === 0) await use("readwrite", (all) => all.delete(IDBKeyRange.upperBound(n - MOST)))
   return n
 }
+/** The newest first, back to number `from`. */
+export const since = async (from: number): Promise<Entry[]> => (await use("readonly", (all) => all.getAll(IDBKeyRange.lowerBound(from))) as Entry[]).reverse()
 /** The newest first, from before number `before`. */
 export async function entries(limit: number, before = Infinity): Promise<Entry[]> {
   const numbers = (await use("readonly", (all) => all.getAllKeys()) as number[]).filter((n) => n < before).slice(-limit)

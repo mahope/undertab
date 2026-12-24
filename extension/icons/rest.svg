@@ -1,0 +1,2 @@
+<!-- Nothing happens: the edge of the tabs, and an empty tab under it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#10262b"/><path fill="#fff" d="M0 5h16v2H0z"/><path fill="#8fb0b4" d="M2 7h9v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1zM4 7v4h5V7z" fill-rule="evenodd"/></svg>
