@@ -39,11 +39,12 @@ export interface Deed {
 }
 export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
-  | "Stopped" | "UnknownAgent" | "AgentExpired" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
+  | "Stopped" | "UnknownAgent" | "AgentExpired" | "AgentPaused" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
   | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid"
 export type Decision = "Allow" | { AllowFinal: { why: Why } } | { Ask: { id: number; why: Why } } | { Deny: { why: Refusal } }
 export type Change =
   | "Stop" | "Resume"
+  | { PauseAgent: { id: string } } | { ResumeAgent: { id: string } }
   | { Approve: { ask: number } } | { Reject: { ask: number } }
   | { SetBlocked: { sites: string[] } }
   | { SetAgent: { agent: Agent } } | { SetFinals: { id: string; finals: Finals } } | { RemoveAgent: { id: string } }
@@ -51,6 +52,7 @@ export type Change =
   | { HandedOver: { tab: number } } | { HandedBack: { tab: number } }
 export interface State {
   stopped: boolean
+  paused: string[]
   blocked: string[]
   agents: Agent[]
   tabs: { tab: number; agent: string; with_user: boolean }[]
@@ -85,7 +87,7 @@ export function blockedSites(list: SiteList, user: SiteChoices): string[] {
 }
 
 export function emptyState(blocked: string[]): State {
-  return { stopped: false, blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
+  return { stopped: false, paused: [], blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
 }
 
 export class Policy {

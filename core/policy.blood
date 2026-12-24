@@ -124,6 +124,8 @@ pub struct Ask {
 @derive(Eq, Hash, Show, std.Json)
 pub struct State {
     pub stopped: bool
+    /// Agents the user has paused. Not a part of their rights, so that no change of those lifts it.
+    pub paused: Vec<str>
     pub blocked: Vec<str>
     pub agents: Vec<Agent>
     pub tabs: Vec<Tab>
@@ -136,6 +138,7 @@ pub enum Refusal {
     Stopped
     UnknownAgent
     AgentExpired
+    AgentPaused
     ForeignTab
     /// The agent has handed the tab to the user.
     WithUser
@@ -167,6 +170,9 @@ pub enum Decision {
 pub enum Change {
     Stop
     Resume
+    /// The same as `Stop` for one agent. Its rights, its end date and its tabs stay as they are.
+    PauseAgent { id: str }
+    ResumeAgent { id: str }
     Approve { ask: u64 }
     /// The user says no, or the call is cancelled.
     Reject { ask: u64 }
@@ -205,7 +211,7 @@ pub struct Changed {
 }
 
 pub fn State.new(move blocked: Vec<str>) -> State {
-    State { stopped: false, blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
+    State { stopped: false, paused: [], blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
 }
 
 priv fn is_over(until: Until, now: u64) -> bool {
@@ -229,6 +235,11 @@ priv fn keep_asks(mut s: State, keep: Ask -> bool from {}) {
 priv fn find_agent(s: State, id: str) -> Option<Agent> {
     for a in s.agents { if a.id == id { return .Some(a.clone()) } }
     .None
+}
+
+priv fn is_paused(s: State, id: str) -> bool {
+    for p in s.paused { if p == id { return true } }
+    false
 }
 
 priv fn owns(s: State, agent: str, tab: u64) -> bool {
@@ -326,6 +337,7 @@ priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
     if s.stopped { return .Some(.Stopped) }
     let agent = find_agent(s, d.agent) ?? return .Some(.UnknownAgent)
     if is_over(agent.until, now) { return .Some(.AgentExpired) }
+    if is_paused(s, d.agent) { return .Some(.AgentPaused) }
     if d.action is .List { return .None }
     if !(d.action is .Open) && !owns(s, d.agent, d.tab) { return .Some(.ForeignTab) }
     // What the user does there is not for the agent to see, and the page is not for it to close.
@@ -379,6 +391,12 @@ pub fn call(move s: State, c: Call) -> Answer {
     Answer { state: s, decision: .Ask { id, why } }
 }
 
+priv fn lift(mut s: State, id: str) {
+    let paused: Vec<str> = []
+    for p in s.paused { if p != id { paused.push(p.clone()) } }
+    s.paused = paused
+}
+
 priv fn readable(sites: Vec<str>) -> bool {
     for site in sites { if parse_site(site) is .None { return false } }
     true
@@ -394,6 +412,14 @@ pub fn change(move s: State, e: Event) -> Changed {
             s.asks = []
         }
         .Resume => { s.stopped = false }
+        .PauseAgent(id) => if find_agent(s, id) is .Some(_) {
+            if !is_paused(s, id) { s.paused.push(id.clone()) }
+            keep_asks(mut s, { a => a.deed.agent != id })
+        } else { done = false }
+        .ResumeAgent(id) => {
+            done = is_paused(s, id)
+            lift(mut s, id)
+        }
         .Approve(ask) => {
             done = false
             for a in mut s.asks {
@@ -424,6 +450,8 @@ pub fn change(move s: State, e: Event) -> Changed {
             let tabs: Vec<Tab> = []
             for t in s.tabs { if t.agent != id { tabs.push(t.clone()) } }
             s.tabs = tabs
+            // A new agent of that name begins afresh.
+            lift(mut s, id)
             keep_asks(mut s, { a => a.deed.agent != id })
         }
         .TabOpened { tab, agent } => {

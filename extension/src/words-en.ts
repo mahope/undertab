@@ -29,6 +29,8 @@ export const en = {
     button: "Stop all agents", hint: (key: string) => (key ? `Or press ${key}` : "You can give this a key in the browser’s settings for extension shortcuts"),
     stopped: "All agents are stopped", stoppedText: "They can do nothing until you let them go on. This also holds after a restart.", resume: "Let agents go on",
   },
+  /** One agent. */
+  pause: { button: "Pause", of: (agent: string) => `Pause ${agent}`, resume: "Resume", resumeOf: (agent: string) => `Resume ${agent}` },
   panel: {
     settings: "Settings", history: "History",
     waits: (n: number) => (n === 1 ? "1 thing waits for you" : `${n} things wait for you`),
@@ -47,7 +49,7 @@ export const en = {
   } as Record<string, string>,
   /** And when it does nothing that has a word of its own. */
   state: {
-    some: "Working on {site}", none: "Working", yours: "Waits while you have its tab", asks: "Waits for your answer", refused: "Was refused on {site}: {why}", idle: (when: string) => `Last active ${when}`, never: "Has not been here yet", stopped: "Stopped",
+    some: "Working on {site}", none: "Working", yours: "Waits while you have its tab", asks: "Waits for your answer", refused: "Was refused on {site}: {why}", idle: (when: string) => `Last active ${when}`, never: "Has not been here yet", stopped: "Stopped", paused: "Paused by you",
   },
   span: { now: "under 1 min", minutes: (n: number) => `${n} min`, hours: (h: number, m: number) => (m ? `${h} hr ${m} min` : `${h} hr`), days: (n: number) => many(n, "day", "days") },
   ask: {
@@ -124,10 +126,10 @@ export const en = {
       upload: "Tried to upload", download: "Tried to download", script: "Tried to run code",
     } as Record<string, string>,
     did: {
-      approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on",
+      approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on", pause: (agent: string) => `You paused ${agent}`, unpause: (agent: string) => `You let ${agent} go on`,
     } as Record<string, (agent: string) => string>,
     results: {
-      ok: "Done", denied: "You said no", ask_expired: "Nobody answered", approval_void: "Changed meanwhile, not done", blocked_site: "Closed site", outside_sites: "Outside its sites", read_only: "May only read", stopped: "Stopped", timeout: "Out of time", cancelled: "Cancelled",
+      ok: "Done", denied: "You said no", ask_expired: "Nobody answered", approval_void: "Changed meanwhile, not done", blocked_site: "Closed site", outside_sites: "Outside its sites", read_only: "May only read", stopped: "Stopped", agent_paused: "Paused", timeout: "Out of time", cancelled: "Cancelled",
       with_user: "You had the tab", foreign_tab: "Not its tab", not_found: "Not found on the page", not_supported: "Could not be done", not_web: "Not a web page", page_gone: "The page went away", agent_expired: "Access had ended", real_click_off: "Real clicks are off",
       too_many_asks: "Too many questions at once", script_off: "May not run code here", frame_gone: "The page went away", failed: "Something went wrong", malformed: "Not a real address", unknown_agent: "The agent was removed", not_signed_in: "The key was replaced", use_download: "Has to be a download",
     } as Record<string, string>,

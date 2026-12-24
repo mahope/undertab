@@ -69,11 +69,13 @@ test "a final word that names what is shown does not ask, and only there" {
         expect(asks == (text == "Vis opsigelse og betal"), text)
     }
     for text in ["Publish settings", "View deal, book now", "Show interest", "Update settings", "Save settings", "Order details then pay"] { expect(click_asks(plain(text)) is .Some(_), text) }
+    // Links do not ask by themselves, so here only the words tell.
+    for text in ["Publish settings", "View and pay order history", "View settings, publish"] { expect(click_asks(Target { kind: .Link, href: "https://shop.example/next", ..plain(text) }) == .Some(.FinalWord), text) }
 }
 
 test "what does something at once asks on links, tabs and folds too" {
     for kind in [Kind.Link, .Tab, .Summary, .Toggle] {
-        for text in ["Follow", "Følg", "Yes", "Ja", "Mark as sold", "Marker som solgt", "Aktivér kortet", "Turn off alerts", "Slå påmindelser fra", "Allow", "Reject", "Opt out"] {
+        for text in ["Follow", "Følg", "Yes", "Ja", "Mark as sold", "Marker som solgt", "Aktivér kortet", "Turn off alerts", "Slå påmindelser fra", "Allow", "Reject", "Opt out", "Rollback", "Undo"] {
             expect(click_asks(Target { kind, href: "https://shop.example/next", form: form_to("https://shop.example/a", false), ..plain(text) }) is .Some(_), "$kind $text")
         }
         for text in ["Reviews", "Show details", "Vis detaljer"] { expect(click_asks(Target { kind, href: "https://shop.example/next", ..plain(text) }) is .None, "$kind $text") }
@@ -82,6 +84,7 @@ test "what does something at once asks on links, tabs and folds too" {
     assert click_asks(link) is .None
     assert click_asks(Target { text: "Pay a fine", ..link.clone() }) is .Some(_)
     assert click_asks(Target { text: "Here", ..link.clone() }) == .Some(.FinalTarget)
+    assert click_asks(Target { text: "Here", href: "https://shop.example/index?title=Mill&action=rollback", ..link.clone() }) == .Some(.FinalTarget)
     assert click_asks(Target { href: "https://shop.example/fines/pay", ..link.clone() }) == .Some(.FinalTarget)
 }
 

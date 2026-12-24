@@ -12,8 +12,8 @@ export const UNDRAWN = "the browser does not draw this tab now. Its window may b
 export const UNKNOWN = "a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff"
 /** Tabs with a debugger from here. */
 const debugged = new Map<number, () => Promise<unknown>>()
-/** Takes the debugger away from every tab, whatever it is in the middle of. */
-export const detachAll = (): Promise<unknown> => Promise.all([...debugged.values()].map((leave) => leave()))
+/** Takes the debugger away from every tab, or those that `which` picks, whatever it is in the middle of. */
+export const detachAll = (which: (tab: number) => boolean = () => true): Promise<unknown> => Promise.all([...debugged].filter(([tab]) => which(tab)).map(([, leave]) => leave()))
 
 /** `signal`: when it ends, the debugger goes at once. Left out for a press, which must also be let go. A command gets `limitMs` to answer. */
 export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000 }: { signal?: AbortSignal; limitMs?: number } = {}): Promise<T> {

@@ -149,6 +149,32 @@ test "agents and tabs" {
     assert decide(back, deed(.Read)) == .Deny(.ForeignTab)
 }
 
+test "a paused agent can do nothing until the user lifts it, and the others go on" {
+    let asked = call(ready(), Call { deed: deed(.Submit), now: 0, ask: .None })
+    let s = told(told(asked.state, .Approve(1), 0), .PauseAgent("a"), 0)
+    for a in [Action.Open, Action.List, Action.Close, Action.Handoff, Action.Await, Action.Read, Action.Fill, Action.Submit] { expect(decide(s, deed(a)) == .Deny(.AgentPaused), "$a") }
+    assert s.asks.is_empty()
+    assert decide(s, Deed { agent: "b", tab: 2, ..deed(.Read) }) == .Allow
+    // Neither other rights nor the end of a stop is the end of a pause.
+    for e in [Change.SetAgent(agent("a")), Change.SetFinals { id: "a", finals: .OnItsOwn }, Change.Resume, Change.ResumeAgent("b"), Change.PauseAgent("a")] { expect(decide(told(s, e, 0), deed(.Read)) == .Deny(.AgentPaused), "$e") }
+    let lifted = change(s, Event { change: .ResumeAgent("a"), now: 0 })
+    assert lifted.done && decide(lifted.state, deed(.Read)) == .Allow
+    // The yes from before it is gone.
+    assert call(lifted.state, Call { deed: deed(.Submit), now: 0, ask: .Some(1) }).decision == .Deny(.ApprovalVoid)
+}
+
+test "a pause changes no rights and ends with the agent" {
+    let until = Until.Time(5000)
+    let limited = told(ready(), .SetAgent(Agent { until, ..agent("a") }), 0)
+    let paused = told(limited, .PauseAgent("a"), 0)
+    let back = told(paused, .ResumeAgent("a"), 0)
+    assert back == limited
+    assert call(paused.clone(), Call { deed: deed(.Read), now: 5000, ask: .None }).decision == .Deny(.AgentExpired)
+    let s = told(told(paused, .RemoveAgent("a"), 0), .SetAgent(agent("a")), 0)
+    assert decide(s, deed(.List)) == .Allow
+    for e in [Change.PauseAgent("nobody"), Change.ResumeAgent("a")] { assert !change(ready(), Event { change: e.clone(), now: 0 }).done }
+}
+
 test "stop refuses everything until the user lifts it, and ends open questions" {
     let asked = call(ready(), Call { deed: deed(.Submit), now: 0, ask: .None })
     let s = told(told(asked.state, .Approve(1), 0), .Stop, 0)

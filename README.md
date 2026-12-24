@@ -26,7 +26,7 @@ The agents work under your tabs, and the windows are drawn that way: the thick l
 | ![Two agents are working: shopping-helper reads shop.test and travel-planner fills in a form on rail.test](docs/screens/panel-working-light.png) | ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you, in dark colours](docs/screens/panel-handover-dark.png) |
 
 - **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and your first agent.
-- **The small window** under the icon has what waits for you first, then what each agent does now and for how long. Press an agent to see its tab. The button that stops all agents is always there (or Ctrl+Shift+Period). Nothing opens by itself: the icon changes, and there is a notification.
+- **The small window** under the icon has what waits for you first, then what each agent does now and for how long. Press an agent to see its tab. The button that stops all agents is always there (or Ctrl+Shift+Period), and each agent can be paused by itself. Nothing opens by itself: the icon changes, and there is a notification.
 - **History** has one line for each task, day by day. Final actions, refusals and what nobody knows the end of stand out, and the routine is folded. Search it, or take it out as a file.
 - **Settings** has agents with their keys and rights, a field that tells whether a site is open or closed and why, clicks with the browser's own input, and the language.
 

@@ -155,7 +155,7 @@ test("a code or a reason that is not one word is not repeated as ours", limit, a
 test("a refusal is a result with the protocol's code, and what is unknown is called unknown", limit, async () => {
   const b = await startBrowser({ helper }, async ({ fields, begin }) => { const [code, sent] = fields.url.split(" "); if (sent) begin(); throw new Failure(code, "why") })
   const s = startServer(b)
-  const codes = ["denied", "blocked_site", "outside_sites", "read_only", "script_off", "stopped", "agent_expired", "foreign_tab", "malformed", "too_many_asks", "ask_expired", "approval_void", "not_found", "not_supported", "timeout", "a_later_code"]
+  const codes = ["denied", "blocked_site", "outside_sites", "read_only", "script_off", "stopped", "agent_paused", "agent_expired", "foreign_tab", "malformed", "too_many_asks", "ask_expired", "approval_void", "not_found", "not_supported", "timeout", "a_later_code"]
   for (const code of codes) for (const sent of [false, true]) {
     const answer = await s.call("open", { url: sent ? `${code} sent` : code }), w = words(answer.result)
     assert.deepEqual([answer.error, answer.result.isError, w.code, w.page], [undefined, true, code, "| why"])

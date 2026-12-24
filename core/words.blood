@@ -246,6 +246,9 @@ pin
 unpin
 restore
 revert
+rollback
+roll back
+undo
 reopen
 reactivate
 mute
@@ -484,6 +487,12 @@ unsub
 verify
 mark
 restore
+revert
+rollback
+undo
+token
+csrf
+nonce
 aktiver
 deaktiver
 afvis

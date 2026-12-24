@@ -25,7 +25,7 @@ export const underWay = (e: Entry, started: number): boolean => e.result === "un
 /** It was carried out. In a handover the user has the tab from when it begins. */
 export const done = (e: Entry, started: number): boolean => e.result === "ok" || e.sent || (e.action === "handoff" && underWay(e, started))
 
-const NOT_REFUSED = new Set(["ok", "unknown", "denied", "ask_expired", "stopped", "timeout", "cancelled", "not_found", "not_supported", "page_gone", "frame_gone", "with_user", "failed", "approval_void"])
+const NOT_REFUSED = new Set(["ok", "unknown", "denied", "ask_expired", "stopped", "agent_paused", "timeout", "cancelled", "not_found", "not_supported", "page_gone", "frame_gone", "with_user", "failed", "approval_void"])
 export function kindOf(e: Entry, started: number): Kind | "" {
   if (e.by === "user") return ""
   if (e.result === "unknown" && !underWay(e, started)) return "unknown"

@@ -39,19 +39,23 @@ export class Rules {
   /** Goes up with everything the user changes. What was approved before that is void. */
   version = 0
   private stops = 0
+  /** The agents that are paused on disk, or about to be. */
+  private readonly halted = new Set<string>()
   private saving: Promise<unknown> = Promise.resolve()
 
   private constructor(readonly core: Policy, readonly list: SiteList, private picked: SiteChoices) {}
 
   static async load(): Promise<Rules> {
     const list = await fetch(chrome.runtime.getURL("blocked-sites.json")).then((r) => r.json() as Promise<SiteList>)
-    const { stopped, sites, tabs = [], kept = [] } = await chrome.storage.local.get(["stopped", "sites", "tabs", "kept"]) as { stopped?: unknown; sites?: unknown; tabs?: Note[]; kept?: Kept[] }
+    const { stopped, paused = [], sites, tabs = [], kept = [] } = await chrome.storage.local.get(["stopped", "paused", "sites", "tabs", "kept"]) as { stopped?: unknown; paused?: unknown; sites?: unknown; tabs?: Note[]; kept?: Kept[] }
     const choices = readChoices(sites), core = await Policy.load(blockedSites(list, choices)), rules = new Rules(core, list, choices), now = Date.now()
     // Numbers that were never used before, or a window from before a restart could answer a new question.
     core.askFrom(now)
     // Anything but a clear no is a stop.
     if (stopped !== undefined && stopped !== false) core.change("Stop", now)
     for (const { rights } of await knownAgents()) core.change({ SetAgent: { agent: { ...rights, finals: rights.finals === "OnItsOwn" ? "OnItsOwn" : "AskFirst" } } }, now)
+    if (!texts(paused)) throw new Error("who is paused cannot be read")
+    for (const id of paused) if (core.change({ PauseAgent: { id } }, now)) rules.halted.add(id)
     // Gone when the browser or the extension has started again. Then a number may be another tab.
     const { alive } = await chrome.storage.session.get("alive") as { alive?: boolean }
     for (const note of tabs) {
@@ -152,6 +156,21 @@ export class Rules {
     return this.change("Resume")
   }
 
+  private savePauses(): Promise<void> { return chrome.storage.local.set({ paused: [...this.halted] }) }
+  /** One agent, in the same way as `stop`. Its rights and tabs stay as they are. */
+  async pause(id: string): Promise<boolean> {
+    if (!this.change({ PauseAgent: { id } })) return false
+    this.halted.add(id)
+    await this.savePauses()
+    return true
+  }
+  /** On disk first, as `resume`. */
+  async unpause(id: string): Promise<boolean> {
+    if (!this.halted.delete(id)) return false
+    try { await this.savePauses() } catch (e) { this.halted.add(id); throw e }
+    return !this.halted.has(id) && this.change({ ResumeAgent: { id } })
+  }
+
   get choices(): SiteChoices { return this.picked }
   /** False if a site cannot be read. Then nothing has changed. */
   async choose(choices: SiteChoices): Promise<boolean> {
@@ -183,6 +202,7 @@ export class Rules {
   async removeAgent(id: string): Promise<number[]> {
     const tabs = [...this.notes.values()].filter((n) => n.agent === id).map((n) => n.tab)
     this.change({ RemoveAgent: { id } })
+    if (this.halted.delete(id)) await this.savePauses()
     for (const tab of tabs) { this.notes.delete(tab); turns.delete(tab) }
     await this.save()
     return tabs

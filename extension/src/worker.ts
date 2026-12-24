@@ -435,12 +435,12 @@ function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, 
   }
 }
 async function status(): Promise<Status> {
-  const r = await rules, { stopped, agents, tabs } = r.core.state, { newAgents } = await readSettings()
+  const r = await rules, { stopped, paused, agents, tabs } = r.core.state, { newAgents } = await readSettings()
   return {
     started, stopped, connected: connection.on, problem: connection.problem, newAgents,
     agents: agents.map((a) => {
       const own = tabs.filter((t) => t.agent === a.id), doing = doings.of(a.id)
-      return { ...a, tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
+      return { ...a, paused: paused.includes(a.id), tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
     }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
@@ -460,6 +460,16 @@ export async function stop(): Promise<boolean> {
   userDid("stop")
   await saved
   return true
+}
+/** The same for one agent. The others go on. */
+async function pause(id: string): Promise<boolean> {
+  const r = await rules, saved = r.pause(id)
+  if (!r.core.state.paused.includes(id)) return saved
+  calls.endWhere((c) => c.agent === id, "agent_paused", "the user has paused you")
+  void detachAll((tab) => r.ownerOf(tab) === id)
+  changed()
+  userDid("pause", { agent: id })
+  return saved
 }
 async function handled(what: "continue" | "keep", tab: number, since: number): Promise<boolean> {
   const r = await rules, note = r.notes.get(tab), agent = note?.agent ?? "", site = note?.withUser?.site ?? ""
@@ -483,6 +493,8 @@ hearWindows(rules, {
   status, stop,
   changed,
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
+  pauseAgent: ({ id }) => pause(id),
+  async resumeAgent({ id }) { const done = await (await rules).unpause(id); if (done) userDid("unpause", { agent: id }); return done },
   answer({ ask, yes }) {
     const question = questions?.answer(ask, yes)
     if (!question) return false

@@ -137,6 +137,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await empty.run("const s=document.querySelector('#search');s.value='nothing like it';s.dispatchEvent(new Event('input',{bubbles:true}))")
     await look(empty, "history-no-match", 1000, false)
 
+    await us.tell("pauseAgent", { id: "mail-sorter" })
     const settings = await us.page("settings.html"), ready = "document.querySelectorAll('#agent-list li').length===3&&document.querySelector('#groups li')"
     await settings.until(ready)
     await settings.run("const f=document.querySelector('#find-site');f.value='notes.test';f.dispatchEvent(new Event('input',{bubbles:true}))")
@@ -156,8 +157,9 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await settings.until("document.querySelector('#asks-where button')")
     await look(settings, "settings-no-downloads", 1000)
     await danish(settings, "document.querySelectorAll('#agent-list li').length===4&&document.querySelector('#groups li')")
+    await look(settings, "settings-da", 1000)
     await settings.run("for(const d of document.querySelectorAll('details'))d.open=true")
-    await look(settings, "settings-da", 1000, false)
+    await look(settings, "settings-da-opened", 1000, false)
     await empty.until("document.documentElement.lang==='da'&&document.querySelectorAll('.task').length>6")
     await look(empty, "history-da", 1000, false)
     return { kind, part, version: lab.version, load: load(), cases }
@@ -192,10 +194,18 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const planner = await lab.agent("travel-planner", secrets["travel-planner"]), shopper = await lab.agent("shopping-helper", secrets["shopping-helper"])
   const trip = (await planner.must({ do: "open", url: url("rail.test", "/gate") })).tab, shop = (await shopper.must({ do: "open", url: url("shop.test", "/shop?quiet") })).tab
   await planner.ask({ do: "fill", tab: trip, selector: "#name", text: "someone" }); await shopper.must({ do: "read", tab: shop })
-  await panel.until("document.querySelectorAll('.agents button').length===2&&document.querySelectorAll('.mark.work').length===2")
+  await panel.until("document.querySelectorAll('.agents [data-tab]').length===2&&document.querySelectorAll('.mark.work').length===2")
   await look(panel, "panel-working", 400)
   await danish(panel, "document.querySelectorAll('.mark.work').length===2"); await look(panel, "panel-working-da", 400); await english()
   await panel.until("document.documentElement.lang==='en'&&document.querySelector('.agents')")
+
+  // One is paused, and the other goes on. The way back opens a moment later.
+  const paused = "document.querySelector('[data-key=pause-travel-planner]:not(:disabled)')&&document.querySelectorAll('.mark.work').length===1"
+  await us.tell("pauseAgent", { id: "travel-planner" })
+  await panel.until(paused); await look(panel, "panel-paused", 400)
+  await danish(panel, paused); await look(panel, "panel-paused-da", 400); await english()
+  await us.tell("resumeAgent", { id: "travel-planner" })
+  await panel.until("document.documentElement.lang==='en'&&document.querySelector('.agents')&&!document.querySelector('.mark.stop')")
 
   const buy = shopper.ask({ do: "click", tab: shop, selector: "#buy" }), first = await question(us, "shopping-helper")
   const armed = "document.querySelector('.asks .yes:not(:disabled)')"

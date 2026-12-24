@@ -108,9 +108,10 @@ test("the icon hears when an agent begins and when it has been quiet", () => {
   mock.timers.reset()
 })
 
-test("who waits for the user or is stopped is not at work", () => {
+test("who waits for the user, is paused or stopped is not at work", () => {
   const agents = [["runs", { running: true, at: 0 }], ["lately", { running: false, at: 1e9 - LATELY_MS + 1 }], ["before", { running: false, at: 1e9 - LATELY_MS }], ["never", null], ["asks", { running: true, at: 1e9 }], ["hands", { running: true, at: 1e9 }]].map(([id, doing]) => ({ id, doing }))
   const status = { stopped: false, agents, questions: [{ agent: "asks" }], handovers: [{ agent: "hands" }] }, names = (s) => atWork(s, 1e9).map((a) => a.id)
   assert.deepEqual(names(status), ["runs", "lately"])
   assert.deepEqual(names({ ...status, stopped: true }), [])
+  assert.deepEqual(names({ ...status, agents: agents.map((a) => ({ ...a, paused: a.id === "runs" })) }), ["lately"])
 })

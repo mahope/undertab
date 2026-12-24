@@ -17,6 +17,7 @@ const REFUSED: Record<string, string> = {
   foreign_tab: "not one of your tabs",
   with_user: 'the user has this tab; wait for it with {"for": "user"}',
   stopped: "the user has stopped all agents",
+  agent_paused: "the user has paused you. Nothing works until they let you go on, so tell them where you got to and wait for their word",
   malformed: "the address cannot be read",
 }
 export const refused = (why: string): Failure => new Failure(why, REFUSED[why] ?? "refused by the rules")

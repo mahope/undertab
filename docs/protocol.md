@@ -208,6 +208,7 @@ Clients act on `code`:
 | `not_signed_in` | Unknown agent, wrong signature or repeated `seq`. One code for all three. Also a call that was under way when the user made a new key; `sent` says whether anything was done | No |
 | `session_expired` | Say hello again. The call was not carried out | Yes |
 | `stopped` | The user has stopped all agents | When the user lifts it |
+| `agent_paused` | The user has paused this agent. The others go on, and its tabs and rights are as they were | When the user lifts it |
 | `unknown_agent`, `agent_expired` | The agent's access is removed or has run out | No |
 | `foreign_tab` | Not one of the agent's tabs | No |
 | `with_user` | The user has the tab, after `handoff` | After `wait` with `"user"` |
@@ -325,6 +326,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | Key | |
 |---|---|
 | `stopped` | `true` after a stop. Anything but `false` or nothing at all is a stop |
+| `paused` | The names of the agents the user has paused. If it is there and is not a list of names, every call is refused |
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
 | `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
@@ -338,8 +340,9 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents and their rights, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
+| `pauseAgent`, `resumeAgent` | `id`. The same for one agent. It ends the agent's calls and questions with `agent_paused`, and changes neither its rights, its end date nor its tabs. Answer: `false` if there is no such agent, or it was not paused |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
 | `visit` | `tab`. Brings an agent's tab to the front |
@@ -360,4 +363,4 @@ The user's changes to the shipped list are kept as lists of their own, opened an
 
 ## Records
 
-One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop, pause): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.

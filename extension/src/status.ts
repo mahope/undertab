@@ -38,7 +38,7 @@ export interface Status {
   /** Null until the user has chosen. */
   newAgents: Finals | null
   /** `doing`: what it did last, or does now. Null if it has never been heard from. Its `tab` is 0 unless the agent has it. */
-  agents: (Agent & { tabs: number; doing: Doing | null })[]
+  agents: (Agent & { paused: boolean; tabs: number; doing: Doing | null })[]
   questions: Asked[]
   handovers: Handover[]
 }
@@ -51,6 +51,9 @@ export interface Messages {
   status: [object, Status]
   stop: [object, boolean]
   resume: [object, boolean]
+  /** One agent. False if there is none of that name, or it was not paused. */
+  pauseAgent: [{ id: string }, boolean]
+  resumeAgent: [{ id: string }, boolean]
   answer: [{ ask: number; yes: boolean }, boolean]
   continue: [{ tab: number; since: number }, boolean]
   keep: [{ tab: number; since: number }, boolean]

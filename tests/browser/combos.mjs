@@ -150,7 +150,7 @@ function combos(SEED) {
     let batch = []
     const add = async (c) => { batch.push(c); if (batch.length === (what === "one" ? 50 : 400)) { await run(batch); batch = [] } }
     if (what === "one") for (const x of parts) for (const k of KINDS) await add({ ...k, layers: [x] })
-    if (what === "two") for (const x of parts) for (const y of parts) for (const k of KINDS) await add({ ...k, layers: [x, y] })
+    if (what === "two") { let n = 0; for (const x of parts) for (const y of parts) if (n++ % of === part) for (const k of KINDS) await add({ ...k, layers: [x, y] }) }
     // Three layers in all their orders. The twelve ways to stand around them take turns.
     if (what === "three") { let n = 0; for (const x of parts) for (const y of parts) for (const z of parts) { n++; if (n % of === part) await add({ ...KINDS[(n / of | 0) % KINDS.length], layers: [x, y, z] }) } }
     if (what === "random") for (let i = 0; i < 20000; i++) await add({ ...KINDS[random(KINDS.length)], layers: Array.from({ length: 1 + random(7) }, () => parts[random(parts.length)]) })
