@@ -92,7 +92,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const refused = await a.ask({ do: "script", tab, code: reach })
     await us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${login}},func:(text)=>{const p=document.querySelector("#p");p.value=text;p.dispatchEvent(new Event("input",{bubbles:true}))},args:[${JSON.stringify(SECRET)}]})`)
     const saw = await a.ask({ do: "script", tab, code: `[globalThis.got ?? null, window.open("", "login").document.querySelector("#p").value]` })
-    same("no code runs in the tab beside it while the user has it", [refused.error, refused.sent, refused.message.includes(String(login)), saw.error, JSON.stringify(saw).includes(SECRET)], ["with_user", false, true, "with_user", false])
+    same("no code runs in the tab beside it while the user has it", [refused.error, refused.sent, !!refused.message?.includes(String(login)), saw.error, JSON.stringify(saw).includes(SECRET)], ["with_user", false, true, "with_user", false])
     if (refused.error !== "with_user") return { browser: lab.version, cases }
     await back(login)
     await a.must({ do: "close", tab: login }); await a.must({ do: "close", tab })
