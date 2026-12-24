@@ -62,7 +62,7 @@ export function asProgram(lab, agent) {
         const text = m.result.content.map((c) => c.text ?? "").join("\n"), error = m.result.isError ? /^error: (\w+)/m.exec(text)?.[1] ?? "unknown" : undefined
         return { text, content: m.result.content, ...(error && { error }) }
       }
-      return { tool, stop: () => child.stdin.end() }
+      return { tool, list: async () => (await ask("tools/list", {})).result.tools.map((t) => t.name), about: async () => JSON.stringify((await ask("tools/list", {})).result), stop: () => child.stdin.end() }
     },
   }
 }

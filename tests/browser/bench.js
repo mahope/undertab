@@ -11,6 +11,18 @@ import { debuggerType, inPage, locate } from "./tabs.js"
 import { refusal } from "./acts.js"
 import { addAgent, allow, clickOn, handlers, policy, rules } from "./worker.js"
 
+// ---- Where the time goes, for tests/bench: scripts in pages, pauses, and calls as a whole.
+
+const spent = { script: [], pause: [], call: [] }
+const timed = (kind, from) => spent[kind].push([from, performance.now()])
+const inPageNow = chrome.scripting.executeScript.bind(chrome.scripting)
+chrome.scripting.executeScript = async (...x) => { const from = performance.now(); try { return await inPageNow(...x) } finally { timed("script", from) } }
+const later = globalThis.setTimeout.bind(globalThis)
+// Only one that came to its end was waited for. The others were limits.
+globalThis.setTimeout = (f, ms, ...x) => { const from = performance.now(); return later((...y) => { if (ms < 3000) timed("pause", from); f(...y) }, ms, ...x) }
+/** The length of all the stretches together, and of `also` where none of them is. */
+const covered = (spans) => { let sum = 0, end = -Infinity; for (const [from, to] of spans.toSorted((a, b) => a[0] - b[0])) { sum += Math.max(0, to - Math.max(from, end)); end = Math.max(end, to) } return sum }
+
 const AGENTS = 24
 const loading = performance.now()
 let policyLoadMs = 0
@@ -30,15 +42,26 @@ void policy.then(async (core) => {
   }
 })
 
+later(() => {
+  for (const [name, handler] of Object.entries(handlers)) if (name !== "took") handlers[name] = async (work) => { const from = performance.now(); try { return await handler(work) } finally { timed("call", from) } }
+})
+
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
-  echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
+  took: {}, echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
   tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
 
 Object.assign(handlers, {
+  /** Since it was asked last. */
+  async took() {
+    const { script, pause, call } = spent, within = (spans) => spans.flatMap(([from, to]) => call.map(([a, b]) => [Math.max(from, a), Math.min(to, b)])).filter(([from, to]) => to > from)
+    const page = covered(within(script)), out = { ms: covered(call), page, wait: covered([...within(script), ...within(pause)]) - page }
+    for (const k of Object.keys(spent)) spent[k] = []
+    return out
+  },
   echo: async ({ fields }) => ({ value: fields.value }),
   blob: async ({ fields }) => ({ value: "x".repeat(fields.size) }),
   pause: async ({ fields }) => { await new Promise((r) => setTimeout(r, fields.ms)); return {} },
