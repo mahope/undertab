@@ -91,6 +91,8 @@ const M = [
   ["handles live on after Continue", "handoff", [], "rules.js", /turns\.set\(tab, \+\+note\.turns\);/, ""],
   ["the core does not hear of a handover", "handoff", [], "rules.js", /!this\.change\(\{ HandedOver: \{ tab \} \}\)/, "false"],
   ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);([^;]*letFilesGo[^;]*;)\s*await r\.handOver/, (_, files) => `begin(); ${files} await r.handOver`],
+  ["a handover that was given up noted twice", "handoff", [], "worker.js", /work\.signal\.throwIfAborted\(\);\s*const writing/, "const writing"],
+  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab)]"],
   ["a page that hangs keeps the tab", "handoff", [], "worker.js", /void letFilesGo\(tab\)/, "await letFilesGo(tab)"],
   ["the page's own files stopped for the user too", "handoff", [], "worker.js", /void letFilesGo\(tab\)[^\n]*/, ""],
   ["a closing before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);\s*await chrome\.tabs\.remove/, "begin(); await chrome.tabs.remove"],

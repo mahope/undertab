@@ -4,7 +4,7 @@ How a client (CLI, MCP server), the host, the extension, its page scripts and th
 
 Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), the [extension's side](../extension/src/calls.ts), and the [user's windows](../extension/src/windows.ts). The page's part of the actions is in the [page scripts](research/phase-1-pages.md).
 
-All actions are built. What the last four cost and where they fall short is in [the research notes](research/phase-1-actions.md), and the test for each rule is in [threats.md](research/threats.md). `select` takes one value.
+All actions are built but `script`. What the last four cost and where they fall short is in [the research notes](research/phase-1-actions.md), and the test for each rule is in [threats.md](research/threats.md). `select` takes one value.
 
 ## Who decides what
 

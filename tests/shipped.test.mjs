@@ -20,6 +20,7 @@ function wrongIn(dir) {
       const code = fs.readFileSync(path.join(dir, file), "utf8")
       for (const [, line, call] of code.matchAll(/^(?:import\b[^"'`(\n]*|export\b[^"'`=\n]*\bfrom\s*)["']([^"']+)["']|\bimport\(\s*["'`]([^"'`]+)/gm)) if (!(line ?? call).startsWith("./")) wrong.push(`${file} takes code from ${line ?? call}`)
       if (/\beval\(|\bnew Function\(|\bimportScripts\(/.test(code)) wrong.push(`${file} makes code from text`)
+      if (/Runtime\.(?:evaluate|callFunctionOn|compileScript)|createIsolatedWorld|addScriptToEvaluate|userScripts/.test(code)) wrong.push(`${file} can run an agent's code`)
     }
     if (file.endsWith(".html"))
       for (const [, from] of fs.readFileSync(path.join(dir, file), "utf8").matchAll(/<(?:script|link|iframe|img)\b[^>]*\b(?:src|href)="([^"]*)"/g)) if (/^(?:[a-z]+:|\/\/)/i.test(from)) wrong.push(`${file} loads ${from}`)
@@ -49,6 +50,7 @@ test("the extension runs no code that did not come with it, and does not update 
     ["worker.js", (t) => `import { x } from "https://cdn.example/x.js"\n${t}`],
     ["worker.js", (t) => `${t}\nvoid import("https://cdn.example/x.js")\n`],
     ["worker.js", (t) => `${t}\nnew Function("return 1")()\n`],
+    ["worker.js", (t) => `${t}\nvoid chrome.debugger.sendCommand({}, "Runtime.evaluate", {})\n`],
     ["panel.html", (t) => t.replace("</head>", '<script src="https://cdn.example/x.js"></script></head>')],
   ]) assert.equal(broken(file, change).length, 1, `${file}: ${change}`)
 })

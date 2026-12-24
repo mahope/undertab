@@ -47,10 +47,10 @@ const who = (times: number) => {
   return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
 }
 
-/** Every frame of a tab, the page itself first. */
-export async function framesOf(tab: number): Promise<Frame[]> {
+/** Every frame of a tab, the page itself first. It answers when all of them have. `only`: this document alone. */
+export async function framesOf(tab: number, only?: string): Promise<Frame[]> {
   // A frame that is still loading must not hold up the others.
-  const all = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
+  const all = await chrome.scripting.executeScript({ target: { tabId: tab, ...(only ? { documentIds: [only] } : { allFrames: true }) }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
   const order = (f: Frame) => (f.path === "" ? [] : (f.path ?? "9999").split(".").map(Number))
   return all.flatMap((f) => (f.result ? [{ document: f.documentId, ...f.result }] : [])).sort((a, b) => {
     const x = order(a), y = order(b)

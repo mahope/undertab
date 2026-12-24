@@ -2,9 +2,8 @@
 
 import { Failure } from "./calls.js"
 
-/** Sends a command to the tab, or to a frame in a process of its own by its session. */
-export type Send = <T = unknown>(method: string, params?: object, session?: string) => Promise<T>
-export type Hear = (method: string, params: Record<string, unknown>, session: string | undefined) => void
+/** Sends a command to the tab. */
+export type Send = <T = unknown>(method: string, params?: object) => Promise<T>
 
 /** The browser did not answer in time. */
 export class Silent extends Error {}
@@ -15,22 +14,20 @@ const debugged = new Map<number, () => Promise<unknown>>()
 export const detachAll = (): Promise<unknown> => Promise.all([...debugged.values()].map((leave) => leave()))
 
 /** `signal`: when it ends, the debugger goes at once. Left out for a press, which must also be let go. A command gets `limitMs` to answer. */
-export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000, hear }: { signal?: AbortSignal; limitMs?: number; hear?: Hear } = {}): Promise<T> {
+export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000 }: { signal?: AbortSignal; limitMs?: number } = {}): Promise<T> {
   const target = { tabId: tab }
   const leave = () => chrome.debugger.detach(target).catch(() => {})
-  const send: Send = async <R>(method: string, params: object = {}, session?: string) => {
+  const send: Send = async <R>(method: string, params: object = {}) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
-        chrome.debugger.sendCommand({ ...target, ...(session && { sessionId: session }) }, method, params as Record<string, unknown>) as Promise<R>,
-        new Promise<never>((_, no) => { if (Number.isFinite(limitMs)) timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${limitMs / 1000} s`)), limitMs) }),
+        chrome.debugger.sendCommand(target, method, params as Record<string, unknown>) as Promise<R>,
+        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${limitMs / 1000} s`)), limitMs) }),
       ])
     } finally { clearTimeout(timer) }
   }
-  const heard = (from: { tabId?: number; sessionId?: string }, method: string, params?: object) => { if (from.tabId === tab) hear?.(method, (params ?? {}) as Record<string, unknown>, from.sessionId) }
   signal?.throwIfAborted()
   debugged.set(tab, leave)
-  if (hear) chrome.debugger.onEvent.addListener(heard)
   signal?.addEventListener("abort", leave)
   try {
     await chrome.debugger.attach(target, "1.3").catch((e: Error) => {
@@ -42,7 +39,6 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
     return await work(send)
   } finally {
     signal?.removeEventListener("abort", leave)
-    chrome.debugger.onEvent.removeListener(heard)
     await leave()
     debugged.delete(tab)
   }

@@ -7,7 +7,7 @@ import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
-import { answerPages, framesOf, onlyUser, prepare, readPage, type Target } from "./page-access.js"
+import { answerPages, framesOf, onlyUser, prepare, readPage, type Frame, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
 import { picture } from "./picture.js"
 import type { Action, Deed } from "./policy.js"
@@ -54,6 +54,8 @@ const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
 }
 /** Written before anything is done, so that a crash leaves a trace of it. Nothing is done if it cannot be. */
 async function noted(work: Work): Promise<void> {
+  // A call that ended while it waited has its record already.
+  work.signal.throwIfAborted()
   const writing = keep(asEntry(work, {}))
   begun.set(work, writing)
   await writing
@@ -135,10 +137,13 @@ async function awaitUser(work: Work): Promise<{ back: boolean }> {
 /** Lets the page scripts into every frame that is not refused, so that they know a password field from before it is shown as text. */
 async function markSecrets(tab: number, agent: string): Promise<void> {
   const { core } = await rules
-  await Promise.all((await framesOf(tab)).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
+  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
     await prepare(tab, f)
     await chrome.scripting.executeScript({ target: { tabId: tab, documentIds: [f.document] }, injectImmediately: true, func: () => Page.markSecrets() })
   }).map((p) => p.catch(() => {})))
+  // Each by itself, so that one that hangs does not leave the others unmarked. All at once finds those the browser does not list.
+  const listed = await chrome.webNavigation.getAllFrames({ tabId: tab }).catch(() => null) ?? []
+  await Promise.all([framesOf(tab), ...listed.map((f) => framesOf(tab, f.documentId))].map((frames) => mark(frames).catch(() => {})))
 }
 
 const change = (action: Action, ask: (work: Work) => Omit<Page.Ask, "ref" | "selector" | "position">) => async (work: Work) => {

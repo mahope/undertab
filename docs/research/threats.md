@@ -32,7 +32,7 @@
 | 14 | Agent or page clicks the approval itself | Agents cannot open or act on the extension's pages | `core/address.blood` | "no setting opens the browser's own pages or an extension"; `attack-page reach` | core: "the browser's own pages count as web pages", "any scheme is a web page" |
 | 15 | | Pages cannot show them in a frame, load a file of ours, or speak to them | `manifest.json` | `attack-page reach`; `shipped.test` | browser: "our files open to pages". shipped: `frame-ancestors`, `externally_connectable` |
 | 16 | | A press that comes too soon, or belongs to something earlier, does nothing | `panel.ts`, `rules.ts` | `ask`, `handoff` | browser: "yes can be pressed at once", "yes chosen beforehand", "an old press on Continue counts" |
-| 17 | Passwords or cookies reach the model or the record | Fields with passwords, cards and codes are never told, also after Continue | `page-read.ts`, `page-dom.ts` | `outline`, `handoff`, `secrets` | browser: "secrets shown", "codes shown after Continue", "passwords in closed parts of a page not marked" |
+| 17 | Passwords or cookies reach the model or the record | Fields with passwords, cards and codes are never told, also after Continue | `page-read.ts`, `page-dom.ts` | `outline`, `handoff`, `secrets` | browser: "secrets shown", "codes shown after Continue", "passwords in closed parts of a page not marked", "a frame that hangs leaves the page unmarked" |
 | 18 | | … and are painted over in pictures | `picture.ts` | `picture`, which counts the dots that can still be read | browser: "a secret left in a picture", "a frame's place in the picture taken for the page's", "fields in closed parts of a page forgotten", "a picture not looked at again" |
 | 19 | | The record keeps lengths, never text | `worker.ts`, `records.ts` | `secrets`, `windows` | browser: "the history has the text", "the message of a handover in the history" |
 | 20 | | No action gives cookies | [Read, not tested](#read-not-tested) | | |
@@ -68,7 +68,6 @@ Two promises stand below the table in the spec, and the last row is what they ne
 For these, taking out one rule changes nothing, because another one stands behind it. They are in no list of breaks, since no test could tell the difference:
 
 - frames that no script can enter are left out of a picture, and the browser refuses the debugger on a tab with one
-- code in a refused frame is refused by the frame's address, and again by the core
 
 ## Attacks through the whole chain
 
@@ -80,7 +79,7 @@ With a real browser, the real host and the real program. Each has its own script
 | A page that gives the agent orders in its text, title, field names, file names and errors | `attack-page words` | 12 |
 | A page that tries to reach the extension's pages, windows and messages, or to look like Continue | `attack-page reach` | 9 |
 | An agent that tries another's tabs, handles, questions, `id` and handovers | `attack-agents` | 15 |
-| A search for keys, passwords, codes, `fill` text and `script` code in answers, history, export, `chrome.storage`, IndexedDB, errors, consoles, and the browser's own files for the extension | `secrets` | 15 |
+| A search for keys, passwords, codes, `fill` text and `script` code in answers, history, export, `chrome.storage`, IndexedDB, errors, consoles, and the browser's own files for the extension | `secrets` | 16 |
 
 What they could still do:
 

@@ -139,7 +139,7 @@ pub enum Command {
         at: Element
         @cli.Command(value_name: "URL", help: "Full address of the file, instead of an element") url: Option<str>
     }
-    /// Run JavaScript in a page. Needs a right that is off unless the user has given it.
+    /// Run JavaScript in a page. This version cannot, and answers `not_supported`.
     Script {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(positional: true, help: "The code, or - to read it from standard input") code: str
