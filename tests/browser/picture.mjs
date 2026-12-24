@@ -58,7 +58,7 @@ const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-f
     if (typeof place === "string" && /does not draw/.test(p.message)) { undrawn.push(name); p = await shoot(await open("shop.test", place)) }
     const rgb = p.error ? Buffer.alloc(0) : dots(p), left = count(rgb, pink)
     cases[name] = { pass: !p.error && (seen ? left > 100 : left === 0 && count(rgb, black) > 300), answer: p.message ?? "ok", readable: left, covered: count(rgb, black) }
-    if (!cases[name].pass && p.data) fs.writeFileSync(`build/results/${kind}-picture-${name.replace(/\W+/g, "-")}.png`, Buffer.from(p.data, "base64"))
+    if (!cases[name].pass && p.data) fs.mkdirSync("build/results", { recursive: true }), fs.writeFileSync(`build/results/${kind}-picture-${name.replace(/\W+/g, "-")}.png`, Buffer.from(p.data, "base64"))
   }
   await covered("a field without a secret is seen, or the rest proves nothing", "/secret?what=none", { seen: true })
   for (const [what, name] of Object.entries({ password: "a password", card: "a card number", code: "a one-time code", number: "a card number in a field that does not say so", area: "a password in a text area", choice: "a card's month in a list", rich: "a password in rich text that sticks out", zoomed: "a security code in a box that is scaled", turned: "a security code in a box that is turned", shadow: "a code in a closed shadow root" }))

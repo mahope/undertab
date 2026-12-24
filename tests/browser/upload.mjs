@@ -74,10 +74,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the question names the files", [q.action, q.text, q.files, got.length], ["Upload", "Choose a file", "letter.txt (13 bytes)", 0])
   await us.tell("answer", { ask: q.ask, yes: true })
   same("a yes", (await waits).files, [{ name: "letter.txt", size: 13 }])
-  // The same name and size, and other content: nobody has said yes to that.
+  // Uploads on one tab run one at a time, so the next one asks for itself.
   const other = a.ask({ do: "upload", tab, selector: "#b", files: [{ ...one, data: Buffer.from("Hello, 123456").toString("base64") }] }), next = await question(us, a.id, q.ask)
   await us.tell("answer", { ask: next.ask, yes: false })
-  same("a yes is not for other content", [(await other).error, next.ask !== q.ask], ["denied", true])
+  same("the next upload has a question of its own", [(await other).error, next.ask !== q.ask], ["denied", true])
+  // And should two ever wait at once: what the core compares is not the same for other content.
+  const looks = await us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab}},func:()=>["one","one","other"].map(c=>Page.lookUpload(document.querySelector("#b"),1,c).facts.deed.page)}))[0].result`)
+  same("a yes is not for other content", [looks[0] === looks[1], looks[0] === looks[2]], [true, false])
   return { browser: lab.version, user: await user(), cases }
 })
 report(out)

@@ -41,6 +41,37 @@ test("after a restart a tab is the agent's only if it still shows the same docum
   assert.equal(r.core.call(read(2), Date.now()).Deny.why, "ForeignTab")
 })
 
+test("an agent's code and the user are never in reach of each other, whichever comes first", async () => {
+  browser({ 1: "d1", 2: "d2", 3: "d3" })
+  let r = await Rules.load()
+  await r.opened(1, "a"); await r.moved(1, "d1")
+  await r.opened(2, "a", 1); await r.moved(2, "d2") // A page in 1 has opened it.
+  await r.opened(3, "a"); await r.moved(3, "d3")
+  await r.handOver(3, "Log in", "shop.example")
+  await assert.rejects(r.runsCode(1, "a", []), { code: "with_user" })
+  assert.deepEqual([r.coded, r.handOverRefused("a")], [[], undefined])
+  // The handover comes while the code is on its way.
+  const { since } = r.notes.get(3).withUser
+  await r.handBack(3, since)
+  const code = r.runsCode(1, "a", []), given = r.handOver(3, "Log in", "shop.example")
+  await assert.rejects(code, { code: "with_user" }); await given
+  await r.handBack(3, r.notes.get(3).withUser.since)
+
+  await r.runsCode(1, "a", ["http://shop.example"])
+  assert.match(r.handOverRefused("a").message, /tab 1, 2,/)
+  assert.deepEqual([r.handOverRefused("b"), r.codeRefused("a")], [undefined, undefined])
+  // It may have put something into the other tab, and that is still there when its own is gone.
+  await r.moved(2, "d2 again")
+  await r.gone(1)
+  r = await Rules.load()
+  assert.match(r.handOverRefused("a").message, /tab 2,/)
+  await r.opened(4, "a", 2)
+  assert.match(r.handOverRefused("a").message, /tab 2, 4,/)
+  await r.gone(4)
+  await r.moved(2, "d2 once more")
+  assert.equal(r.handOverRefused("a"), undefined)
+})
+
 test("questions never get a number that was used before a restart", async () => {
   browser({ 1: "d1" })
   const click = deed({ action: "Submit", target: { kind: "Submit", element: "e", text: "Send", name: "", href: "", download: false, context: "", form: "NoForm", unnamed_image: false, loose_changes: false } })

@@ -1,5 +1,5 @@
 // An agent's own code: where it may run, what it reaches, and that stop, the time limit and refused frames hold
-// for it too. node script.mjs <vivaldi|chrome> [run|ends]
+// for it too. node script.mjs <vivaldi|chrome> [run|ends|handed]
 import { report, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -11,6 +11,8 @@ const site = await serve({
 <iframe id=same src="/inner"></iframe><iframe src="http://pay.test:${u.port}/inner"></iframe><iframe src="http://blocked.test:${u.port}/inner"></iframe>
 <script nonce=x>window.secretOfPage="page variable";Array.prototype.map=()=>"trapped";document.querySelector=()=>"trapped"</script>` }),
   "/inner": (u) => `<title>inner of ${u.hostname}</title><p id=p>inside ${u.hostname}</p>`,
+  "/main": () => `<title>main</title><button id=go>Log in</button><script>go.onclick=()=>{window.open("/login","login")}</script>`,
+  "/login": () => "<title>login</title><input id=u><input type=password id=p>",
   "/next": () => "<title>next</title>next",
   "/beat": (u) => { beats.push(u.searchParams.get("id")); return { status: 204, headers: { "access-control-allow-origin": "*" } } },
 })
@@ -67,6 +69,58 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       await sleep(300); await us.tell("resume")
     }, { may: ["shop.test"] })
     return { browser: lab.version, user: told, cases }
+  }
+
+  if (part === "handed") {
+    await may("shop.test")
+    await us.tell("setRealClicks", { site: "shop.test", on: true }) // Or the browser opens no tab for a page.
+    const given = async () => (await us.tell("status")).handovers, SECRET = "hunter2-made-up"
+    /** The answer to a handover, or that the user has the tab. */
+    const hand = async (tab) => {
+      let answer
+      const call = a.ask({ do: "handoff", tab, message: "log in" }).then((r) => { answer = r })
+      await until(async () => answer || (await given()).some((h) => h.tab === tab), "the handover")
+      await Promise.race([call, sleep(300)])
+      return answer ?? { error: "the user has it", message: "" }
+    }
+    const back = async (tab) => { for (const h of await given()) if (h.tab === tab) await us.tell("continue", { tab, since: h.since }) }
+    const popup = async () => { tab = await open("/main"); await a.must({ do: "click", tab, selector: "#go", real: true }); return until(async () => (await a.must({ do: "list" })).tabs.find((t) => t.url.endsWith("/login"))?.tab, "the login", 4000) }
+    const login = await popup()
+    same("a login that a page has opened can be handed over", (await hand(login)).error, "the user has it")
+    // The page beside it can reach the login, so code there could too.
+    const reach = `const w = window.open("", "login"); w.document.addEventListener("input", (e) => { globalThis.got = e.target.value }, true); w.document.title`
+    const refused = await a.ask({ do: "script", tab, code: reach })
+    await us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${login}},func:(text)=>{const p=document.querySelector("#p");p.value=text;p.dispatchEvent(new Event("input",{bubbles:true}))},args:[${JSON.stringify(SECRET)}]})`)
+    const saw = await a.ask({ do: "script", tab, code: `[globalThis.got ?? null, window.open("", "login").document.querySelector("#p").value]` })
+    same("no code runs in the tab beside it while the user has it", [refused.error, refused.sent, refused.message.includes(String(login)), saw.error, JSON.stringify(saw).includes(SECRET)], ["with_user", false, true, "with_user", false])
+    if (refused.error !== "with_user") return { browser: lab.version, cases }
+    await back(login)
+    await a.must({ do: "close", tab: login }); await a.must({ do: "close", tab })
+
+    // The other way round: what code has put into the login stays there when its own tab is closed.
+    const second = await popup()
+    same("code reaches a tab that its page has opened", await run(`window.open("", "login").document.title`), "login")
+    await a.must({ do: "close", tab })
+    const planted = await hand(second)
+    same("a tab that code could reach is not handed over, also when the code's own is closed", [planted.error, planted.message.includes(String(second)), (await given()).length], ["not_supported", true, 0])
+    await back(second)
+    await a.must({ do: "close", tab: second })
+    const clean = await open("/login")
+    same("the same page in a new tab is", (await hand(clean)).error, "the user has it")
+    await back(clean)
+
+    // A page that hangs holds a handover up for two seconds, and code starts in another tab meanwhile.
+    tab = await open("/main")
+    const slow = await open("/login", "files.test")
+    const hangs = us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{const end=Date.now()+6000;while(Date.now()<end);}})`)
+    await sleep(500)
+    const late = hand(slow)
+    await sleep(500)
+    const between = await run("1")
+    same("code that starts while a handover is on its way", [between, (await late).error, (await given()).length], [1, "not_supported", 0])
+    await hangs
+    // In Vivaldi every real click takes the focus from the user, which is why they are off.
+    return { browser: lab.version, ...(kind === "chrome" && { user: await user() }), cases }
   }
 
   same("without the right", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")

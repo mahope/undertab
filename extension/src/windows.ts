@@ -34,7 +34,7 @@ export function siteState({ groups, opened, closed }: Sites, site: string): { cl
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
@@ -59,8 +59,7 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     async removeAgent({ id }) {
       // The key first, so that nothing new is let in.
       await removeAgent(id)
-      await (await rules).removeAgent(id)
-      own.removed(id)
+      own.removed(id, await (await rules).removeAgent(id))
       return true
     },
     async setAgent({ agent }) {

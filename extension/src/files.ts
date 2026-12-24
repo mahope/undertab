@@ -89,10 +89,12 @@ async function whose({ url, referrer }: { url: string; referrer: string }, agent
   }
   return out
 }
-/** Why there is no page in the tab, if that is because it led to a file. */
-export function ledToFile(tab: number): Failure | undefined {
+/** Why there is no page in the tab, if that is because it led to a file. `judge` says why the agent may not hear of the address. */
+export function ledToFile(tab: number, judge: (url: string) => string | undefined): Failure | undefined {
   const url = notOpened.get(tab)
-  return url === undefined ? undefined : new Failure("use_download", `this address was not opened, because it is a file or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
+  if (url === undefined) return undefined
+  const why = judge(url)
+  return why ? refused(why) : new Failure("use_download", `this address was not opened, because it is a file or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
 }
 
 /** Vivaldi puts a box over the user's tab where Chrome only makes a note, and the browser does not say its name. It adds a field of its own to a window. */

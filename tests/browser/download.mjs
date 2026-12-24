@@ -12,7 +12,7 @@ const site = await serve({
 <a id=named href="/report">Report</a> <a id=other href="http://files.test:${u.port}/report" download="other name.txt">From elsewhere</a> <a id=own download="../../my <b>report</b>.txt" href="/plain">Own</a>
 <a id=blob download=made.csv>Made here</a> <a id=data download=note.txt href="data:text/plain,hello">Data</a> <a id=blocked href="http://blocked.test:${u.port}/report">Blocked</a>
 <a id=script href="javascript:alert(1)">Script</a> <a id=mail href="mailto:a@b.example">Mail</a> <form action=/export><button id=send>Export</button></form> <button id=plain>Export</button>
-<a id=tab target=_blank href="/report?n=tab">In a tab</a> <a id=page2 href=/page2>Next</a> <form method=post action=/export><button id=post>Send</button></form>
+<a id=hop href="/hop?by=blocked.test&to=/report%3Ftoken%3Dabc123">Statement</a> <a id=tab target=_blank href="/report?n=tab">In a tab</a> <a id=page2 href=/page2>Next</a> <form method=post action=/export><button id=post>Send</button></form>
 <script>blob.href=URL.createObjectURL(new Blob(["a,b\\n1,2\\n"],{type:"text/csv"}));plain.onclick=()=>{const a=document.createElement("a");a.href=blob.href;a.download="made.csv";a.click()}</script>`,
   "/page2": () => "<title>page2</title>two",
   "/report": (u) => file(`${u.searchParams.get("n") ?? "report"}.txt`), "/export": () => file("export.zip"), "/plain": () => ({ headers: { "content-type": "text/plain" }, body: "plain text" }),
@@ -119,6 +119,10 @@ const out = await withLab(kind, options, async (lab) => {
       await sleep(400)
       same(name, [r.error ?? "ok", there(), await browserHas(), (await a.ask({ do: "read", tab })).title], [request.selector === "#plain" ? "not_supported" : "use_download", [], [], "page"])
     }
+    // The way there is told only if the agent may hear of the site it ends at.
+    const hidden = (r) => [r.error, /blocked\.test|abc123/.test(JSON.stringify(r))]
+    same("open an address that leads to a file on a closed site", hidden(await a.ask({ do: "open", url: site.at("shop.test", "/hop?by=blocked.test&to=/report%3Ftoken%3Dabc123") })), ["blocked_site", false])
+    same("click a link that leads there", [hidden(await a.ask({ do: "click", tab, selector: "#hop" })), (await a.ask({ do: "read", tab })).title], [["blocked_site", false], "page"])
     const t = await a.ask({ do: "click", tab, selector: "#tab" })
     await sleep(1200)
     same("click a link to a file in a new tab", [t.opened?.length, there(), await browserHas()], [1, [], []])
@@ -140,6 +144,14 @@ const out = await withLab(kind, options, async (lab) => {
     await sleep(800)
     same("press a button that makes a file, with the user on the same site", [pressed.error ?? "ok", there(), await browserHas()], ["not_supported", [], []])
     await us.inHidden(`await chrome.tabs.remove(${theirs})`)
+    // An agent that is removed leaves its tabs to the user, whose files are not stopped.
+    const c = await lab.agent(), left = (await c.must({ do: "open", url: site.at("shop.test", "/page") })).tab
+    const stops = () => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${left}},world:"MAIN",func:()=>globalThis[Symbol.for("undertab.files")]?.on??null}))[0].result`)
+    await c.ask({ do: "click", tab: left, selector: "#plain" })
+    const before = await stops()
+    await us.tell("removeAgent", { id: c.id })
+    same("a removed agent's tab lets its page's files through", [before, await until(async () => (await stops()) === false, "the page to be let go", 3000).catch(() => false)], [true, true])
+    await us.inHidden(`await chrome.tabs.remove(${left})`)
     // Before any click nothing is in the page's way. Vivaldi shows its box then.
     if (kind === "chrome") same("a page that makes a file by itself", await made("document.querySelector('#plain').click()", await fresh()), [[], []])
     // The user's own tabs are none of this, also when that puts a box over them.

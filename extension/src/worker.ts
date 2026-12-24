@@ -78,7 +78,7 @@ export async function allow({ agent, fields, note, begin, signal }: Work, action
   const judge = (touches: string[]) => refusal(core, deed(agent, action, tab, touches))
   const must = (touches: string[]) => { const why = judge(touches); if (why) throw refused(why) }
   must([page])
-  const file = action === "Close" || action === "Handoff" ? undefined : ledToFile(tab)
+  const file = action === "Close" || action === "Handoff" ? undefined : ledToFile(tab, (url) => judge([url]))
   if (file) throw file
   // Judged once more as it happens: the user may have changed the rules since.
   return { tab, judge, signal, begin: (touches = [page]) => { must(touches); begin() } }
@@ -101,7 +101,7 @@ export async function act(work: Work, request: Omit<Request, "where">, token?: s
 }
 /** What a click or a form that was sent came to. If it led to a file, the page is opened again. */
 async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click): Promise<{ sent: true; changed: boolean; changes: string[] }> {
-  const tab = work.fields.tab as number, file = ledToFile(tab), made = madeFile(tab, since, kept)
+  const { core } = await rules, tab = work.fields.tab as number, file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
   if (made) throw made
   if (file) {
     await chrome.tabs.update(tab, { url: page })
@@ -166,7 +166,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
       await r.opened(tab, agent)
     } finally { await end() }
     try {
-      const loading = await loaded(tab, signal), file = ledToFile(tab)
+      const loading = await loaded(tab, signal), file = ledToFile(tab, (url) => refusal(r.core, deed(agent, "Read", tab, [url])))
       if (file) throw file
       const { url, title } = await chrome.tabs.get(tab)
       // The page may have led somewhere else, and nothing from a refused one goes out.
@@ -193,12 +193,13 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     return {}
   },
   async handoff(work) {
-    const { tab, begin } = await allow(work, "Handoff"), r = await rules, coded = r.coded.filter((c) => c.agent === work.agent).map((c) => c.tab)
-    // It could see what the user types, in that tab or in one that it has opened.
-    if (coded.length) throw new Failure("not_supported", `your own code has run on the page in tab ${coded.join(", ")}, and could see what the user does. Close ${coded.length > 1 ? "them" : "it"}, open the page in a new tab, and hand that over`)
+    const { tab, begin } = await allow(work, "Handoff"), r = await rules, must = () => { const why = r.handOverRefused(work.agent); if (why) throw why }
+    must()
     // Before the user can type there. A page that hangs must not keep the tab from them.
     await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
+    // Code may have run meanwhile. From here to the handover nothing else runs.
+    must()
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
     void letFilesGo(tab).catch(() => {})
@@ -283,6 +284,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     const frame = fields.frame === undefined ? frames.find((f) => f.path === "") : named(frames, fields.frame as string)
     if (!frame) throw new Failure("page_gone", "the page went away")
     if (frame.why) throw refused(frame.why)
+    const why = r.codeRefused(agent)
+    if (why) throw why
     await noted(work)
     try { return await runCode(target, frame, fields.code as string, async () => { await r.runsCode(target.tab, agent, frame.touches); endsLater(r) }) } finally {
       // The call has ended before the code did.
@@ -411,7 +414,10 @@ hearWindows(rules, {
   keep: ({ tab, since }) => handled("keep", tab, since),
   visit: ({ tab }) => visit(tab),
   history: ({ limit, before }) => entries(Math.min(limit, 10_000), before),
-  removed: (agent) => calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent"),
+  removed(agent, tabs) {
+    calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent")
+    for (const tab of tabs) void letFilesGo(tab).catch(() => {})
+  },
   renewed: (agent) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key"),
 })
 chrome.commands.onCommand.addListener((command) => { if (command === "stop") void stop() })
@@ -450,5 +456,5 @@ void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
-guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!))
+guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!, opener))
 connection.open()

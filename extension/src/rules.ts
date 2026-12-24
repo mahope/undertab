@@ -3,6 +3,7 @@
  * rights, and which tabs are whose. An open question and its answer are never kept, so no approval can
  * outlive a restart. What cannot be read makes the loading fail, and then every call is refused.
  */
+import { Failure } from "./calls.js"
 import { knownAgents, saveAgent } from "./keys.js"
 import { turns } from "./page-access.js"
 import { blockedSites, NO_CHOICES, Policy, type Agent, type Change, type SiteChoices, type SiteList } from "./policy.js"
@@ -17,6 +18,10 @@ export interface Note {
   turns: number
   /** The user has it now. `message` is the agent's words. */
   withUser?: { message: string; since: number; site: string }
+  /** The tab that this one comes from, through any number of others. Pages of one site can reach each other in such tabs. */
+  family: number
+  /** The agent's own code has run in the family, and may have left something in this page too. */
+  reached?: true
 }
 /** A tab where an agent's own code has run, and the sites it ran on. What the code has left there lives as long as the document. */
 export interface Coded { tab: number; agent: string; document: string; touches: string[] }
@@ -96,9 +101,11 @@ export class Rules {
   holds(agent: string, tab: number): boolean { return this.ownerOf(tab) === agent && !this.isWithUser(tab) }
   wasKept(agent: string, tab: number): boolean { return this.kept.some((k) => k.tab === tab && k.agent === agent) }
 
-  async opened(tab: number, agent: string): Promise<void> {
+  /** `opener`: the agent's tab that it came from, if a page opened it. */
+  async opened(tab: number, agent: string, opener?: number): Promise<void> {
     if (!this.core.change({ TabOpened: { tab, agent } }, Date.now())) return
-    this.notes.set(tab, { tab, agent, document: "", turns: 0 })
+    const from = opener === undefined ? undefined : this.notes.get(opener)
+    this.notes.set(tab, { tab, agent, document: "", turns: 0, family: from?.family ?? tab, ...(from?.reached && { reached: true }) })
     await this.save()
   }
   /** The tab is closed. */
@@ -111,13 +118,31 @@ export class Rules {
   /** The tab shows another document. */
   async moved(tab: number, document: string): Promise<void> {
     const note = this.notes.get(tab), gone = this.codedIn.some((c) => c.tab === tab && c.document !== document) && this.uncoded(tab)
-    if (note && note.document !== document) note.document = document
-    else if (!gone) return
+    if (note && note.document !== document) {
+      note.document = document
+      // Another tab of the family could put it into the new page as well.
+      if (!this.codedIn.some((c) => c.tab === tab) && ![...this.notes.values()].some((n) => n !== note && n.family === note.family)) delete note.reached
+    } else if (!gone) return
     await this.save()
   }
-  /** An agent's code is about to run in the page that the tab shows. */
+  /** Why the agent may not run code now: it could reach into a page that the user has, and see what they type. */
+  codeRefused(agent: string): Failure | undefined {
+    const theirs = [...this.notes.values()].filter((n) => n.agent === agent && n.withUser).map((n) => n.tab)
+    return theirs.length ? new Failure("with_user", `the user has tab ${theirs.join(", ")}, and your code could see what they do there. Wait for it with {"for": "user"}`) : undefined
+  }
+  /** Why the agent may not give the user a tab now: its code could see what they type, in that tab or in one it can reach. */
+  handOverRefused(agent: string): Failure | undefined {
+    const tabs = [...this.notes.values()].filter((n) => n.agent === agent && n.reached).map((n) => n.tab), many = tabs.length > 1
+    return tabs.length ? new Failure("not_supported", `your own code has run on the page in tab ${tabs.join(", ")}${many ? ", or in one that belongs with it" : ""}, and could see what the user does. Close ${many ? "them" : "it"}, open the page in a new tab, and hand that over`) : undefined
+  }
+  /** An agent's code is about to run in the page that the tab shows. Throws if it may not. */
   async runsCode(tab: number, agent: string, touches: string[]): Promise<void> {
     const document = (await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 }))?.documentId ?? ""
+    // From here to the marks nothing else runs, so a handover sees them or is seen here.
+    const refused = this.codeRefused(agent)
+    if (refused) throw refused
+    const family = this.notes.get(tab)?.family
+    for (const n of this.notes.values()) if (n.family === family) n.reached = true
     // Code from an earlier call may still be there, in another frame.
     const before = this.codedIn.find((c) => c.tab === tab && c.document === document)?.touches ?? []
     this.uncoded(tab)
@@ -196,10 +221,12 @@ export class Rules {
     await saveAgent({ rights: { ...known.rights, finals }, key: known.key })
     return true
   }
-  /** Its tabs stay in the browser and are nobody's. */
-  async removeAgent(id: string): Promise<void> {
+  /** Its tabs stay in the browser and are the user's. Says which they are. */
+  async removeAgent(id: string): Promise<number[]> {
+    const tabs = [...this.notes.values()].filter((n) => n.agent === id).map((n) => n.tab)
     this.change({ RemoveAgent: { id } })
-    for (const [tab, note] of this.notes) if (note.agent === id) { this.notes.delete(tab); turns.delete(tab) }
+    for (const tab of tabs) { this.notes.delete(tab); turns.delete(tab) }
     await this.save()
+    return tabs
   }
 }
