@@ -49,11 +49,19 @@ const out = await withLab(kind, {}, async (lab) => {
     x("key", "Escape"); await sleep(300)
     await reset()
   }
+  // What a click cannot do has a tool of its own, which the refusal names. Those are tried too.
+  const others = {}
   if (method !== "debugger_click") {
-    const { tab } = await a.must({ do: "open", url: `${site.url}/click?name=${encodeURIComponent("native select, choose option")}&id=set` })
-    await a.must({ do: "select", tab, selector: "#t", options: ["b"] }); await sleep(300)
-    results["native select, value set in the page"] = { hit: site.hits.has("set") }
+    for (const [name, request] of Object.entries({
+      "native select, choose option": { do: "select", options: ["b"] }, slider: { do: "fill", text: "40" }, "download link": { do: "download" },
+      "file chooser": { do: "upload", files: [{ name: "a.txt", mime: "text/plain", data: Buffer.from("text").toString("base64") }] },
+    })) {
+      const id = `other-${request.do}`, { tab } = await a.must({ do: "open", url: `${site.url}/click?name=${encodeURIComponent(name)}&id=${id}` })
+      const r = await a.ask({ tab, selector: "#t", ...request })
+      await sleep(300)
+      others[name] = { tool: request.do, hit: request.do === "upload" ? r.files?.length === 1 : !r.error && site.hits.has(id), ...(r.error && { error: `${r.error}: ${r.message}` }), named: results[name].error?.includes(request.do) }
+    }
   }
-  return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, results }
+  return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, withOthers: names.filter((n) => results[n].hit || others[n]?.hit).length, results, others }
 })
 console.log(JSON.stringify(out, null, 1))

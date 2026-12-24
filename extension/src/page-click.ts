@@ -81,7 +81,9 @@ namespace Page {
         if (on) covered ||= call(kind(pressed(on)) ? pressed(on) : on)
       }
     }
-    return dark ? UNSEEN : linked ?? (covered ? hidden(covered) : no("not_supported", "the element is not shown. It may lie in something that has to be opened first"))
+    // What is folded away has a place all the same, and there lies the page itself.
+    const shown = Element.prototype.checkVisibility.call(el, { visibilityProperty: true })
+    return dark ? UNSEEN : linked ?? (covered && shown ? hidden(covered) : no("not_supported", "the element is not shown. It may lie in something that has to be opened first"))
   }
 
   /**
