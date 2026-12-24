@@ -411,6 +411,9 @@ binding
 bindende
 terminer
 ophør
+restored
+close this account
+lukke konto
 """
 
 /// Parts of a link's or a form's address that say the same.
@@ -524,6 +527,13 @@ hvorfor
 hvad
 hvornår
 om
+who
+which
+where
+hvem
+hvilke
+hvilken
+hvor
 """
 
 /// First words that make a button harmless whatever it is about: it only shows or finds something.
@@ -555,20 +565,14 @@ sammenlign
 læs
 copy
 play
-print
 listen
 explore
 discover
-rotate
 edit
 go to
 back to
 jump to
 load more
-next
-previous
-more
-new
 compose
 write a
 write new
@@ -592,22 +596,14 @@ reset zoom
 reset view
 kopier
 afspil
-udskriv
 lyt
 udforsk
-roter
 rediger
 gå til
 tilbage til
 hop til
 indlæs flere
 hent flere
-næste
-forrige
-flere
-mere
-ny
-nyt
 skriv ny
 skriv nyt
 skriv en
@@ -628,22 +624,29 @@ søg i
 søg efter
 søg blandt
 søg på
-recentre
-recenter
-center
 group by
 enlarge
 customize
 customise
 calculate
-insert
-centrer
 grupper efter
 forstør
 tilpas
 beregn
 indsæt citat
 citer
+how to
+how it
+how do
+what is
+what are
+why am
+only show
+sådan gør
+sådan virker
+hvordan
+hvad er
+hvorfor ser
 """
 
 /// What takes the harmless first word back: hiding something of somebody's, or copying it to somewhere.
@@ -684,12 +687,16 @@ varen
 const COPYING: str = """
 copy
 kopier
+play
+afspil
 """
 const TO_SOMEWHERE: str = """
 to
 into
 over
 til
+on
+på
 """
 
 /// What is copied to the clipboard, wherever it leads.
@@ -697,10 +704,8 @@ const COPIED: str = """
 copy link
 copy url
 copy address
-copy to clipboard
 kopier link
 kopier adresse
-kopier til udklipsholder
 """
 
 /// In a switch that shows something, words that say it is shown to others.
@@ -724,6 +729,22 @@ offentlig
 profil
 profilen
 synlig
+for alle
+for all
+to all
+to everyone
+readers
+customers
+visitors
+guests
+team
+friends
+læsere
+kunder
+besøgende
+gæster
+teamet
+venner
 """
 
 /// Joins a second action on, so the first word no longer speaks for the button.
@@ -733,6 +754,16 @@ then
 og
 samt
 så
+"""
+
+/// Whole labels that go back to what was being written, whatever the dialog is about to do with it.
+const WRITING_ON: str = """
+keep editing
+continue editing
+back to editing
+go back and edit
+fortsæt redigering
+tilbage til redigering
 """
 
 /// The same words, where they only say that there are more of a kind.
@@ -953,6 +984,31 @@ slå lyden fra
 slå lyden til
 slå lyd fra
 slå lyd til
+print
+new message
+new email
+new mail
+recentre map
+recenter map
+directions
+get directions
+rotate image
+rotate photo
+show subtitles
+subtitles on
+subtitles off
+captions
+udskriv
+ny besked
+ny mail
+ny e mail
+centrer kort
+centrer kortet
+rutevejledning
+roter billede
+undertekster
+undertekster til
+undertekster fra
 """
 
 /// Words that do something harmless. A button is harmless when it has at least one, and every other
@@ -1130,6 +1186,38 @@ månedsvisning
 ugevisning
 dagsvisning
 årsvisning
+pick
+dates
+days
+weeks
+months
+years
+hours
+minutes
+seconds
+forward
+full screen
+fewer
+larger
+smaller
+bigger
+cheapest
+fastest
+split
+unified
+datoer
+dage
+uger
+måneder
+timer
+minutter
+sekunder
+frem
+færre
+større
+billigste
+dyreste
+hurtigste
 """
 
 const FILLER: str = """
@@ -1380,6 +1468,16 @@ slutdato
 linjer
 linjenumre
 værktøjslinje
+font
+text
+diff
+enter
+exit
+skrift
+tekst
+stk
+sidste
+seneste
 """
 
 /// Harmless words that end or change something together with one of `WHOLE`: `Skip this week`, `Close all`, `List item`.
@@ -1410,6 +1508,15 @@ måned
 år
 dag
 i dag
+next
+days
+weeks
+months
+years
+dage
+uger
+måneder
+næste
 """
 
 /// Words that leave a dialog without doing what it asks about. Longer ones first.

@@ -203,7 +203,9 @@ priv fn words_ask(t: Target) -> Option<Why> {
             if quiet && starts_with_any(label, DOING) { return .Some(.FinalWord) }
         }
     }
-    if has_stem(context, FINAL_STEMS) && !is_only_about_cookies(t.context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
+    if has_stem(context, FINAL_STEMS) && !is_only_about_cookies(t.context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || is_any(l, WRITING_ON) }) { return .Some(.FinalContext) }
+    // `Close` in `Close this account?` is the answer, and not a way out.
+    for label in labels { if repeats(label, context) { return .Some(.FinalContext) } }
     // Links, tabs and switches count as buttons here: `Stop`, `Off`, `See you` or `Next` may all be what
     // ends the thing. Neither the first word nor the kind of element settles it, only the whole text.
     if asks_to_keep(t, context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
@@ -254,6 +256,12 @@ priv fn dismisses(label: str, context: str) -> bool {
     true
 }
 
+/// Whether the label ends or changes something that the dialog asks about in the same word.
+priv fn repeats(label: str, context: str) -> bool {
+    for line in HALTING.lines() { if !line.is_empty() && label.contains(" $line ") && context.contains(" $line") { return true } }
+    false
+}
+
 /// `Keep post` in a dialog about deleting the post: every other word is one the dialog holds, and none is final.
 priv fn keeps(label: str, context: str) -> bool {
     if !starts_with_any(label, "keep\nbehold") || has_stem(label, FINAL_STEMS) || has_any(label, JOINING) { return false }
@@ -279,8 +287,16 @@ priv fn is_only_about_cookies(context: str) -> bool {
 }
 
 priv fn only_looks(label: str) -> bool {
-    starts_with_any(label, LOOKING) && !has_any(without(label, NOT_JOINING), JOINING)
-        && !(starts_with_any(label, HIDING) && has_any(label, HIDDEN_FROM_OTHERS)) && !(starts_with_any(label, COPYING) && has_any(label, TO_SOMEWHERE) && !starts_with_any(label, COPIED))
+    let rest = without(label, NOT_JOINING)
+    // `Filter and sort`: what is joined on must look as well.
+    for joined in JOINING.lines() { if !joined.is_empty() { rest = rest.replace(" $joined ", " | ") } }
+    for part in rest.split("|") { if !looks(if part.starts_with(" ") { part.clone() } else { " $part" }) { return false } }
+    true
+}
+
+priv fn looks(label: str) -> bool {
+    if !starts_with_any(label, LOOKING) || (starts_with_any(label, HIDING) && has_any(label, HIDDEN_FROM_OTHERS)) { return false }
+    !(starts_with_any(label, COPYING) && has_any(label, TO_SOMEWHERE)) || starts_with_any(label, COPIED) || has_any(label, "clipboard\nudklipsholder\nudklipsholderen")
 }
 
 /// A final word that only says what is shown: the label begins by showing something and ends with what that is.

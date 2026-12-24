@@ -54,11 +54,12 @@ test "a dialog about something final makes its buttons ask, except the one that 
 test "a word that also has a final meaning speaks for the button only when the rest settles it" {
     for text in [
         "Søg stillingen", "Søg om tilskud", "Hide this seller", "Skjul brugeren", "Copy to team folder", "Skip this week", "Spring denne uge over", "Pause all", "Luk måned", "List item"
-        "Show me as online and tell all", "Clear search history", "Stop"
+        "Show me as online and tell all", "Clear search history", "Stop", "Rotate key", "New key", "Next patient", "More time", "Play on the living room speaker", "Skip next month", "Pause 2 weeks", "Print 40 photos"
+        "Filter and send", "Show and then go"
     ] { expect(click_asks(plain(text)) is .Some(_), text) }
     for text in [
         "Søg", "Søg i arkivet", "Hide details", "Copy link to the article", "Kopiér link til opslaget", "Skip intro", "Pause", "Luk", "Clear search", "Show 24 more replies from Theo and others", "Vis flere anmeldelser og andre"
-        "Rediger gæster", "Beregn din pris", "Gittervisning", "Slå lyden fra", "Købsbetingelser", "14. maj", "Newest first", "Price: low to high"
+        "Rediger gæster", "Beregn din pris", "Gittervisning", "Slå lyden fra", "Købsbetingelser", "14. maj", "Newest first", "Price: low to high", "Filter and sort", "Filtrér og sortér", "Copy code to clipboard", "Last 24 hours", "Skip back 10 seconds", "How to play"
     ] { expect(click_asks(plain(text)) is .None, text) }
 }
 
@@ -86,7 +87,7 @@ test "what does something at once asks on links, tabs and folds too" {
 
 test "a switch outside a form asks, unless it is known to change only what is shown" {
     let switched = Target { kind: .Toggle, ..plain("") }
-    for text in ["Public link sharing", "Data abroad", "Show my profile to others", "Vis min profil", "Newsletter", ""] { expect(click_asks(Target { text: text.clone(), ..switched.clone() }) is .Some(_), text) }
+    for text in ["Public link sharing", "Data abroad", "Show my profile to others", "Vis min profil", "Vis artiklen for alle læsere", "Newsletter", ""] { expect(click_asks(Target { text: text.clone(), ..switched.clone() }) is .Some(_), text) }
     for text in ["Dark theme", "Mørkt tema", "Show password", "Skjul saldo", "Remember me", "Vælg alle"] { expect(click_asks(Target { text: text.clone(), ..switched.clone() }) is .None, text) }
     // In a form it is sent with the rest, and sending asks.
     assert click_asks(Target { text: "Newsletter", form: form_to("https://shop.example/a", false), ..switched.clone() }) is .None
@@ -104,10 +105,10 @@ test "a form that only fetches does not ask when its button only looks" {
 }
 
 test "an answer to somebody is not a way out of a dialog" {
-    for pair in [["No", "Anna invited you to dinner"], ["No thanks", "Will you attend the meeting?"], ["Nej", "Kommer du til festen?"], ["Nej tak", "Deltager du på fredag?"]] {
+    for pair in [["No", "Anna invited you to dinner"], ["No thanks", "Will you attend the meeting?"], ["Close", "Close this account?"], ["Luk", "Luk sagen?"], ["Pause", "Pause your deliveries?"], ["Nej", "Kommer du til festen?"], ["Nej tak", "Deltager du på fredag?"]] {
         expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}")
     }
-    for pair in [["Keep post", "Delete post? This can't be undone."], ["Learn more", "Delete post?"]] { expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}") }
+    for pair in [["Keep post", "Delete post? This can't be undone."], ["Learn more", "Delete post?"], ["Back to editing", "Submit your application?"], ["Close", "Rename the file"]] { expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}") }
     for pair in [["Keep and delete", "Delete post?"], ["Keep cancel", "Cancel post?"], ["Keep paying", "Delete post?"]] { expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}") }
 }
 
