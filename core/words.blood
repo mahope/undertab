@@ -242,7 +242,6 @@ connect
 disconnect
 unlink
 assign
-mark
 pin
 unpin
 restore
@@ -279,11 +278,9 @@ anmod
 tilknyt
 frakobl
 tildel
-marker
 gendan
 genåbn
 genaktiver
-stop
 afslut
 fuldfør
 modtag
@@ -294,6 +291,10 @@ automatisk
 gør
 tegn
 fortryd
+mark as
+mark all as
+marker som
+marker alle som
 """
 
 /// Phrases that hold one of the words above and mean nothing of the kind.
@@ -545,8 +546,6 @@ zoom
 vis
 skjul
 se
-søg
-find
 filtrer
 sorter
 forhåndsvis
@@ -625,6 +624,26 @@ nulstil filter
 nulstil filtre
 nulstil zoom
 nulstil visning
+søg i
+søg efter
+søg blandt
+søg på
+recentre
+recenter
+center
+group by
+enlarge
+customize
+customise
+calculate
+insert
+centrer
+grupper efter
+forstør
+tilpas
+beregn
+indsæt citat
+citer
 """
 
 /// What takes the harmless first word back: hiding something of somebody's, or copying it to somewhere.
@@ -669,8 +688,19 @@ kopier
 const TO_SOMEWHERE: str = """
 to
 into
-til
 over
+til
+"""
+
+/// What is copied to the clipboard, wherever it leads.
+const COPIED: str = """
+copy link
+copy url
+copy address
+copy to clipboard
+kopier link
+kopier adresse
+kopier til udklipsholder
 """
 
 /// In a switch that shows something, words that say it is shown to others.
@@ -703,6 +733,14 @@ then
 og
 samt
 så
+"""
+
+/// The same words, where they only say that there are more of a kind.
+const NOT_JOINING: str = """
+and more
+and others
+og flere
+og andre
 """
 
 /// Last words that make a final word before them the name of a thing: `Show publish settings`.
@@ -898,6 +936,23 @@ indsæt billede
 indsæt tabel
 vedhæft fil
 vedhæft filer
+quote
+keep editing
+continue editing
+stay on page
+stay on this page
+unmute
+turn sound off
+turn sound on
+turn off sound
+turn on sound
+fortsæt redigering
+fortsæt med at redigere
+bliv på siden
+slå lyden fra
+slå lyden til
+slå lyd fra
+slå lyd til
 """
 
 /// Words that do something harmless. A button is harmless when it has at least one, and every other
@@ -1032,6 +1087,49 @@ hjem
 oversigt
 rediger
 fuld skærm
+guide
+settings
+info
+information
+theme
+appearance
+adult
+adults
+child
+children
+infant
+infants
+guest
+guests
+room
+rooms
+size
+preview
+mark
+zoom
+tema
+udseende
+gæst
+gæster
+voksen
+voksne
+barn
+børn
+værelse
+værelser
+størrelse
+størrelsesguide
+marker
+forhåndsvisning
+gittervisning
+listevisning
+kortvisning
+tabelvisning
+kalendervisning
+månedsvisning
+ugevisning
+dagsvisning
+årsvisning
 """
 
 const FILLER: str = """
@@ -1071,7 +1169,6 @@ video
 dark
 light
 mode
-theme
 full
 screen
 view
@@ -1095,7 +1192,6 @@ usd
 alle
 til
 af
-for
 i
 på
 eller
@@ -1127,14 +1223,12 @@ billedet
 mørkt
 lyst
 tilstand
-tema
 visning
 farve
 dato
 vindue
 fane
 sprog
-link
 jan
 feb
 mar
@@ -1257,6 +1351,35 @@ ny
 nye
 kun
 søgning
+line
+lines
+word
+wrap
+wrapping
+numbers
+system
+library
+gallery
+calculator
+inspector
+toolbar
+listen
+mediebiblioteket
+galleri
+galleriet
+menuen
+kalenderen
+kortet
+datoen
+udrejsedato
+hjemrejsedato
+ankomstdato
+afrejsedato
+startdato
+slutdato
+linjer
+linjenumre
+værktøjslinje
 """
 
 /// Harmless words that end or change something together with one of `WHOLE`: `Skip this week`, `Close all`, `List item`.

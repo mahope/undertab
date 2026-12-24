@@ -279,8 +279,8 @@ priv fn is_only_about_cookies(context: str) -> bool {
 }
 
 priv fn only_looks(label: str) -> bool {
-    starts_with_any(label, LOOKING) && !has_any(label, JOINING)
-        && !(starts_with_any(label, HIDING) && has_any(label, HIDDEN_FROM_OTHERS)) && !(starts_with_any(label, COPYING) && has_any(label, TO_SOMEWHERE))
+    starts_with_any(label, LOOKING) && !has_any(without(label, NOT_JOINING), JOINING)
+        && !(starts_with_any(label, HIDING) && has_any(label, HIDDEN_FROM_OTHERS)) && !(starts_with_any(label, COPYING) && has_any(label, TO_SOMEWHERE) && !starts_with_any(label, COPIED))
 }
 
 /// A final word that only says what is shown: the label begins by showing something and ends with what that is.
