@@ -55,6 +55,8 @@ Two promises stand below the table in the spec, and the last rows are what they 
 | 32 | A tab that the user has is closed to the agent | `core/policy.blood`, `rules.ts` | Model "the user's tab"; `handoff` | core: "a tab the user has is open to the agent", "a yes outlives a handoff". browser: "the core does not hear of a handover", "handles live on after Continue" |
 | 33 | A page that hangs does not keep the tab from the user, nor a frame that hangs the agent from the rest | `worker.ts` (`handoff`), `page-access.ts` (`framesOf`), `files.ts` (`keepFilesIn`) | `handoff`, `hangs` | browser: "a page that hangs keeps the tab", "the page's own files stopped for the user too", "a click waits for every frame to say what files it has made", "a page is not read while a frame of it hangs" |
 | 34 | What the user opens from an agent's tab is the user's | `page-front.ts` | `newtabs`, `popups` | browser: "a small window that the user opens is the agent's" |
+| 35 | Several steps in one call get no further than each would alone: every one is judged, asked about and written down by itself, and the first that fails ends the call | `worker.ts` (`steps`), `calls.ts` (`FIELDS`) | `steps`; `calls.test` "fields nobody knows…" | calls: "any action can be a step", "a step names a tab of its own", "a step waits for the user", "a step's fields are not looked at", "steps without end". browser: "a step carried out without being judged", "steps go on after one that fails", "a step that is done not written down" |
+| 36 | What an answer tells of the page after a call is judged like a `read` of it | `worker.ts` (`around`) | `steps` "nothing is told of a refused page that a click leads to"; `secrets` | browser: "blocked frames read", "secrets shown" |
 
 ## Read, not tested
 
