@@ -47,7 +47,7 @@ void policy.then(async (core) => {
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
   took: { detail: any }, echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
-  tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
+  tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, would: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
 const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", touches: [`https://${host}/`], target: null, page: "", detail: "" })
@@ -153,6 +153,8 @@ Object.assign(handlers, {
   },
   /** What the page script says of an element, for the policy core and the approval window. */
   async inspect(work) { return (await inPage(await allow(work, "Read"), { do: "inspect" }, where(work))).facts },
+  /** Whether a click on it would be refused, without one. */
+  async would(work) { await inPage(await allow(work, "Read"), { do: "look", what: "click" }, where(work)); return {} },
   /** What a script of ours beside a page gets when it speaks to the worker, as if a page had taken it over. */
   async as_page({ fields }) {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: fields.tab }, args: [fields.message], func: async (m) => Promise.race([chrome.runtime.sendMessage(m).then((r) => r ?? null, () => null), new Promise((r) => setTimeout(r, 1500, null))]) })

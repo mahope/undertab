@@ -201,9 +201,11 @@ namespace Page {
   /** The text a user sees in it, with images by their names. `images` collects those names too. */
   export function textOf(el: Element, images: string[] = [], limit = 400, without?: Element): string {
     let out = ""
+    // Pages are written with much more space than text, and it must not use up the limit.
+    const put = (text: string) => { const t = text.replace(/\s+/g, " "); out += !out || out.endsWith(" ") ? t.trimStart() : t }
     const walk = (node: Node, shown: boolean): void => {
       if (out.length > limit) return
-      if (node instanceof Text) { if (shown) out += node.data; return }
+      if (node instanceof Text) { if (shown) put(node.data); return }
       if (!(node instanceof Element) || node === without) return
       const tag = get.tag(node)
       if (unread(tag)) return
@@ -213,15 +215,15 @@ namespace Page {
       if (tag === "img" || tag === "svg" || tag === "canvas" || (node instanceof HTMLInputElement && node.type === "image")) {
         const name = pictureName(node)
         images.push(name)
-        if (visible) out += ` ${name} `
+        if (visible) put(` ${name} `)
         return
       }
       const apart = !style.display.startsWith("inline") || (node !== el && kind(node) !== null)
-      if (apart) out += " "
-      if (visible) out += drawn(node, "::before")
+      if (apart) put(" ")
+      if (visible) put(drawn(node, "::before"))
       for (const child of children(node)) walk(child, visible)
-      if (visible) out += drawn(node, "::after")
-      if (apart) out += " "
+      if (visible) put(drawn(node, "::after"))
+      if (apart) put(" ")
     }
     walk(el, true)
     return clean(out, limit)

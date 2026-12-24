@@ -19,6 +19,10 @@ const site = await serve({
   "/next": () => `<title>next</title><h1>The next page</h1><p>Something to read</p><button id=b>Go</button>`,
   "/hop": (u) => `<title>hop</title><p>On the way</p><script>location="http://blocked.test:${u.port}/bank"</script>`,
   "/bank": () => `<title>bank</title><h1>Your account holds 4711 kr.</h1>`,
+  // As a template writes it: far more space than text.
+  "/cards": () => { const pad = `\n${" ".repeat(150)}`; return `<title>cards</title><h1>News</h1><a href=/next?card>${pad}<span>18 December</span>${pad}<span>City</span>${pad}<div>${pad}<h3>${pad}Library opens at night</h3>${pad}<p>From January the main library is open until midnight on weekdays, and those who have a card can let themselves in after eight.</p></div></a>
+<button id=pad onclick="0">${pad}<span>Next</span>${pad}<span> </span>${pad}<b>and delete my account</b></button>` },
+  "/long": () => `<title>long</title><h1>Long</h1>${Array.from({ length: 2600 }, (_, i) => `<p>Paragraph ${i} is one of many on a page that has no end, or so it seems to anybody who reads it.</p>`).join("")}<button>The last one</button>`,
   "/rows": () => `<title>rows</title><h1>Orders</h1><table>${rows}</table><p>${"A long text. ".repeat(80)}The end of it.</p><a href="/next?a=1">Details</a> <a href="/next?a=2">Details</a> <a href="/next?a=3">Contact</a>`,
 })
 
@@ -124,6 +128,15 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const refs = (t) => [...t.matchAll(/\[([a-z0-9]{6}-\d+)\]/g)].map((m) => m[1])
   same("the short form has every handle that the long one has", [refs(full).length, refs(full).filter((x) => !refs(short).includes(x))], [403, []])
   same("links of one name say where they lead, when it is not the same", [short.includes('link "Details" -> /next?a=2'), short.includes("/next?a=3"), full.includes("/next?a=3")], [true, false, true])
+
+  // What real pages had and ours did not.
+  opened = await open("/cards")
+  same("space between the tags does not push out the text of a link", [opened.outline.includes("Library opens at night"), opened.outline.includes("let themselves in after eight")], [true, true])
+  same("nor the end of what a button says", /button "Next and delete my account"/.test(opened.outline), true)
+  opened = await open("/long")
+  let end = opened, whole = "", parts = 0
+  for (; parts < 40; parts++) { end = await a.must({ do: "read", tab: opened.tab, ...(parts && { from: end.next }) }); whole += end.outline; if (!end.next) break }
+  same("a page of any length can be read to its end", [whole.includes("Paragraph 2599 "), whole.includes('button "The last one"'), whole.length > 220_000], [true, true, true])
 
   // Reading is allowed to all, so an agent that may only read waits in steps, and no more.
   await us.tell("setAgent", { agent: { id: a.id, level: "ReadOnly", finals: "OnItsOwn", scope: "Everywhere", script: [], until: "Forever" } })

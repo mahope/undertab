@@ -107,7 +107,7 @@ namespace Page {
       lines.push(line)
     }
     /** Whether there is a reason to go on. */
-    const enough = () => looked > LOOKED || (full && !before && !ask.silent)
+    const enough = () => (before || ask.silent ? looked > LOOKED : full)
     const tidy = (line: string) => line.replace(/\s+/g, " ").replace(/( \|)* *$/, "").trim()
     const flush = () => {
       if (enough()) return
