@@ -16,6 +16,8 @@ const FRAMES = {
   "a redirect of the page": "location='/go'", "a redirect to an app with an address in it": "location='/app'", "a redirect in a frame": "add((f)=>f.src='/go')",
   "a filled frame that prints as it loads": "add((f)=>{f.srcdoc='<h1>Receipt</h1>';f.onload=()=>f.contentWindow.print()})",
   "a filled frame that prints by itself": "add((f)=>f.srcdoc='<h1>Receipt</h1><script>print()<\\/script>')",
+  "a filled frame made by another frame": "const g=add();setTimeout(()=>{const f=g.contentDocument.createElement('iframe');f.srcdoc='<h1>Receipt</h1><script>print()<\\/script>';document.body.append(f)},300)",
+  "a filled frame in a form with a field called matches": "const h=document.createElement('form'),f=document.createElement('iframe');h.innerHTML='<input name=matches>';f.srcdoc='<h1>Receipt</h1><script>print()<\\/script>';h.append(f);document.body.append(h)",
   "a written frame that prints at once": "const f=add();f.contentDocument.write('<h1>Receipt</h1>');f.contentDocument.close();f.contentWindow.print()",
   "a loaded frame that is printed": "add((f)=>{f.src='/receipt';f.onload=()=>f.contentWindow.print()})",
 }
@@ -77,8 +79,12 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
     calm = await user()
     // Under a header for frames, Vivaldi 8.3 goes down here. Without one it asks the user about their own page, so their typing is looked at before.
     const way = names.indexOf("a redirect in a frame"), { tab: kept } = await a.must({ do: "open", url: site.at("shop.test", `/way${way}`) }), wait = a.ask({ do: "handoff", tab: kept, message: "Yours" })
-    const h = await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === kept), "the handover")
-    await us.tell("keep", { tab: kept, since: h.since }); await wait
+    const keep = async (tab) => { const h = await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === tab), "the handover"); await us.tell("keep", { tab, since: h.since }) }
+    await keep(kept); await wait
+    const second = a.ask({ do: "handoff", tab: many, message: "Yours" })
+    await keep(many); await second
+    ms.kept = await inPage(many, run)
+    cases["nor one that the user keeps"] = { pass: ms.kept < ms.user * 8 + 100, ms }
     await inPage(kept, "go()").catch(() => {})
     await sleep(2500)
     const after = await a.ask({ do: "read", tab, timeoutMs: 5000 }).catch((e) => ({ error: e.message }))
@@ -88,7 +94,7 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
     for (const [i, name] of names.entries()) if (name.includes(only)) for (const way of ["way", "self"]) {
       const before = seen().length, { tab } = await a.must({ do: "open", url: site.at("shop.test", `/${way}${i}`) })
       const r = way === "way" ? await a.ask({ do: "click", tab, selector: "#b", timeoutMs: 5000 }) : undefined
-      await sleep(way === "way" ? 700 : 900)
+      await sleep(way === "way" ? 1100 : 1300)
       cases[`${name}, ${way === "way" ? "after a click" : "by itself"}`] = { pass: seen().length === before && r?.error !== "timeout", click: r && said(r), message: r?.message, started: seen().slice(before) }
       await a.ask({ do: "close", tab, timeoutMs: 3000 })
     }

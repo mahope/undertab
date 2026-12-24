@@ -29,7 +29,9 @@ const out = await withLab(kind, options, async (lab) => {
   const a = await lab.agent(), us = await ours(lab)
   await us.tell("status")
   const { cases, check, user } = await suite(lab, a), tab = (await a.must({ do: "open", url: site.at("shop.test", "/page") })).tab
-  const folder = lab.downloads, there = () => (fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).sort() : [])
+  const folder = lab.downloads, listed = () => (fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).sort() : [])
+  // In a trial the browser may still hold a file that the test before left waiting for the user.
+  const unfinished = (f) => /\.(crdownload|tmp)$/.test(f), held = new Set(listed().filter(unfinished)), there = () => listed().filter((f) => !held.has(f))
   const older = await us.inHidden("return (await chrome.downloads.search({})).map(i=>i.id)")
   const browserHas = () => us.inHidden(`const older=${JSON.stringify(older)};return (await chrome.downloads.search({})).filter(i=>!older.includes(i.id)).map(i=>[i.state,i.danger,i.filename.split(/[\\\\/]/).at(-1)])`)
   const same = (name, got, want) => { cases[name] = { pass: JSON.stringify(got) === JSON.stringify(want), got, want } }
@@ -41,8 +43,10 @@ const out = await withLab(kind, options, async (lab) => {
   }
   const stopped = async (name, request, code, { asked = [], not = [] } = {}) => {
     site.hits.length = 0
-    const { r, files } = await get(request)
+    const before = new Set(there()), { r, files: first } = await get(request)
     await sleep(400)
+    // The browser takes a moment to remove what it had begun on. A whole file must not even be there for that long.
+    const files = [...new Set([...first.filter((f) => !unfinished(f)), ...there().filter((f) => !before.has(f))])]
     const list = (await browserHas()).filter(([state, danger]) => state === "in_progress" && danger === "safe")
     cases[name] = { pass: r.error === code && !files.length && !list.length && asked.every((h) => site.hits.includes(h)) && !not.some((h) => site.hits.includes(h)), answer: r, files, hits: [...site.hits], ...(list.length && { list }) }
     return r
@@ -154,6 +158,8 @@ const out = await withLab(kind, options, async (lab) => {
     await us.inHidden(`await chrome.tabs.remove(${left})`)
     // Before any click nothing is in the page's way. Vivaldi shows its box then.
     if (kind === "chrome") same("a page that makes a file by itself", await made("document.querySelector('#plain').click()", await fresh()), [[], []])
+    // The page's own world does not stop this one, so the browser must.
+    if (kind === "chrome") same("a page that goes to a file it has made", await made("location=URL.createObjectURL(new Blob([1],{type:'application/zip'}))", await fresh()), [[], []])
     // The user's own tabs are none of this, also when that puts a box over them.
     const told = await user()
     await us.inHidden(`await chrome.tabs.create({url:${JSON.stringify(site.at("shop.test", "/report?n=user"))},active:false})`)

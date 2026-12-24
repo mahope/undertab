@@ -148,15 +148,15 @@ const M = [
   ["the address of a file on a closed site told", "download", ["led"], "files.js", /return why \? refused\(why\) : /, "return "],
   ["a removed agent's tab still stops files", "download", ["led"], "worker.js", /for \(const tab of tabs\)\s*void letFilesGo\(tab\)[^\n]*/, ""],
   ["a page's own file kept", "download", ["led"], "files.js", /if \(tabs\.length\)\s*await discard\(item\.id\);/, ""],
-  ["a page's own file kept with the user on the same site", "download", ["led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
+  ["a page's own file kept with the user on the same site", "download", ["led"], "files.js", /const stop = \(\) => [^\n]*/, "const stop = () => false;"],
   ["no way back to downloads in the settings", "download", ["asks"], "settings-page.js", /part\.hidden = !asks;/, "", "the settings to tell of it"],
-  ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
+  ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stop = \(\) => [^\n]*/, "const stop = () => false;"],
   ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
   ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(sure \|\| "once"\);/, "", "the settings to tell of it"],
   ["a click waits for every frame to say what files it has made", "hangs", [], "files.js", /await within\(HEARD_MS, (inPageOf\(tab, "(?:keep|count)"\))\)/g, (_, asked) => `await ${asked}`],
   ["a page is not read while a frame of it hangs", "hangs", [], "page-access.js", /only \|\| whole \?/, "true ?"],
-  ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, now, document\)/, "void markSecrets(tab, now)"],
-  ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, still, "new"\)/, "void Promise.resolve()"],
+  ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, document\)/, "void markSecrets(tab)"],
+  ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, "new"\)/, "void Promise.resolve()"],
   ["a step does not wait for what the click before it brings", "steps", [], "worker.js", /changes\.length && !work\.more \?/, "changes.length ?"],
   ["steps go on after one that fails", "steps", [], "worker.js", /throw new Failure\(e instanceof Failure \? code : "failed", `step /, 'void new Failure(e instanceof Failure ? code : "failed", `step '],
   ["a step that is done not written down", "steps", [], "worker.js", /void over\(\);/, ""],
@@ -175,6 +175,8 @@ const M = [
   ["a redirect may go to another program", "dialogs", ["vivaldi", "frames", "a redirect of"], "files.js", /\{ id: 4, action[^\n]*\n/, "\n"],
   ["a redirect to an app with an address in it may go", "dialogs", ["vivaldi", "frames", "an app with an address"], "files.js", /\{ id: 5, action[^\n]*\n/, "\n"],
   ["a header for frames", "dialogs", ["vivaldi", "ordinary"], "files.js", /\{ id: 5, action[^\n]*\n/, '{ id: 5, action: { type: "modifyHeaders", responseHeaders: [{ header: "content-security-policy", operation: "append", value: "frame-src http: https: data: blob: about:" }] }, condition: { ...where, resourceTypes } },\n'],
+  ["frames made by another frame not seen", "dialogs", ["vivaldi", "frames", "made by another"], "files.js", /n\??\.nodeType === 1/g, "n instanceof w.Element"],
+  ["a field called matches hides a frame", "dialogs", ["vivaldi", "frames", "called matches"], "files.js", /matches\.call\(n, FRAME\)/, "n.matches(FRAME)"],
   ["every change goes through all the frames", "dialogs", ["ordinary"], "files.js", /changes\.some\(brings\)/, "true"],
   ["paths with an address in them taken for another program", "dialogs", ["chrome", "ordinary"], "files.js", /, "\*\\\\\?\*:\*"\)/, ', "none")'],
   ["what the page did before counted as a new frame's", "dialogs", ["click"], "files.js", /const state = \{ all, count: 0, watch/, "const state = own[key] ?? { all, count: 0, watch"],
@@ -189,6 +191,13 @@ const M = [
   ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
 const PARTS = 20
+if (process.argv[2] === "applied") {
+  // Without a browser: does every one still fit the code?
+  const past = M.filter(([, , , file, from, to]) => { const was = fs.readFileSync(path.resolve(import.meta.dirname, "../../extension/dist", file), "utf8"); return was.replace(from, typeof to === "function" ? to : () => to) === was })
+  for (const [name] of past) console.log(`NOT APPLIED: ${name}`)
+  console.log(`${M.length - past.length} of ${M.length} fit the code`)
+  process.exit(past.length ? 1 : 0)
+}
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
 if (!chosen.length) throw new Error("which part? 0 to 19, or words from a name")
