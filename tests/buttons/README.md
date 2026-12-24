@@ -5,7 +5,7 @@ Buttons as they appear on real Danish and English sites, each marked `final` or 
 **Final:** pressing it buys, sends, deletes or publishes something, or commits the user in a similar way (signs, books, cancels an agreement, transfers).
 **Harmless:** it moves around, shows, hides, sorts, searches, selects, or closes something without changing anything outside the page.
 
-`seen.json` was used while the rules were written. `held-out.json` was written at the same time and not opened by the author of the rules until they were finished. `b151` and up in `seen.json` were added after a review found final buttons that did not ask.
+`seen.json` was used while the rules were written. `held-out.json` was written at the same time and not opened by the author of the rules until they were finished. `b151` and up in `seen.json` were added after a review found final buttons that did not ask, and `b166` and up after another.
 
 `round-2.json` to `round-5.json` came later, 240 each with 60 % final, half Danish and half English, while the share of harmless buttons that ask was brought down. Each was written by a separate author who had read only this page and the first entries of `seen.json`, and was measured before anybody opened it. After that it was read, and the rules tightened by what it showed. So only the first measurement of each says how the rules do on buttons they do not know. Those figures are in [policy-core.md](../../docs/research/policy-core.md).
 

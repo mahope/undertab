@@ -63,6 +63,17 @@ test "a word that also has a final meaning speaks for the button only when the r
     ] { expect(click_asks(plain(text)) is .None, text) }
 }
 
+test "a word that changes something is harmless only about how the page is shown" {
+    for text in [
+        "Fravælg nyheder", "Fravælg beskeder", "Fravælg alle nyheder", "Fravælg alle", "Skift pris", "Skift navn", "Skift værelse", "Switch room", "Switch price", "Mute guest", "Mute news", "Pause 30 minutes", "Pause beskeder"
+        "Close chat", "Luk chat", "Luk kortet", "Skip episode reviews", "Dismiss guest", "Mark old messages", "Marker nyheder", "Toggle notifications", "Split file", "List room", "List products"
+    ] { expect(click_asks(plain(text)) is .Some(_), text) }
+    for text in [
+        "Skift til gittervisning", "Skift sprog", "Switch to dark mode", "Switch to system theme", "Toggle line wrapping", "Marker alle rækker på listen", "Mute video", "Close menu", "Luk dette vindue", "List view", "Split view", "Skip credits"
+        "Skift visning", "Vælg værelse", "Edit guests", "Refresh list"
+    ] { expect(click_asks(plain(text)) is .None, text) }
+}
+
 test "a final word that names what is shown does not ask, and only there" {
     for text in ["Show publish settings", "Vis opsigelse og betal", "View order history"] {
         let asks = click_asks(plain(text)) is .Some(_)

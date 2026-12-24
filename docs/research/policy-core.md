@@ -6,7 +6,7 @@ Measured 2026-12-23 with Blood 0.0.19, Clang 19.1.1 and Node 24.22.1 on Linux x8
 |---|---|
 | Can any order of page events, user choices and calls from two agents break a rule? | **No**, in 852,192 states and 13,919,824 steps, within the limits below |
 | Can the model find mistakes? | **Yes.** 36 rules were removed one at a time, and each broke the model in the way expected. 73 more were caught by other tests |
-| Do final buttons ask? | **All 661** in six collections now. Of 144 that nobody had looked at, 143 did, and the one that did not was missed before too |
+| Do final buttons ask? | **All 669** in six collections now. Of 144 that nobody had looked at, 143 did, and the one that did not was missed before too |
 | Do harmless buttons ask too? | **20 of 96** that nobody had looked at (21 %), where the rules of version 1 asked about 37 (39 %) |
 | Can an address be written so the core and the browser read it differently? | None found in 60,000 hostile addresses |
 
@@ -85,7 +85,7 @@ A second round closed five more gaps:
 
 **A picture without a name, or a changed field outside every form, asks.** The first may be a button that says something only to those who see it. The second may be what a button sends on a page that uses no forms. After a user of such a page has changed a field, every button there asks.
 
-**The whole chain gives the same answer.** `tests/browser/chain.mjs` puts each of the 165 buttons on a page of its own and clicks it through the command line or the MCP server, the host, the extension and the page script. All came out as from the core alone, in both browsers. It found one fault: the page script counted the button's own text as part of the dialog, so `Cancel` asked.
+**The whole chain gives the same answer.** `tests/browser/chain.mjs` puts each of the buttons in `seen` and `held-out` on a page of its own and clicks it through the command line or the MCP server, the host, the extension and the page script. All came out as from the core alone, in both browsers. It found one fault: the page script counted the button's own text as part of the dialog, so `Cancel` asked.
 
 The table below was the same before and after the second round, after the review of it, and after the fourth try, for both parts of the collection.
 
@@ -102,7 +102,7 @@ Two in five is too many, so the rules were changed, and measured on collections 
 
 | Collection | Final that do not ask, version 1 | When first measured | Now | Harmless that ask, version 1 | When first measured | Now |
 |---|---|---|---|---|---|---|
-| `seen` | 0 of 60 | | 0 | 16 of 55 (29 %) | | 11 (20 %) |
+| `seen` | 0 of 68 | | 0 | 16 of 55 (29 %) | | 11 (20 %) |
 | `held-out` | 0 of 25 | | 0 | 10 of 25 (40 %) | | 1 (4 %) |
 | `round-2` | 6 of 144 | 1 | 0 | 35 of 96 (36 %) | 26 (27 %) | 5 (5 %) |
 | `round-3` | 8 of 144 | 3 | 0 | 36 of 96 (38 %) | 24 (25 %) | 7 (7 %) |
@@ -113,6 +113,7 @@ Two in five is too many, so the rules were changed, and measured on collections 
 
 - **The new collections found what the old ones could not.** Version 1 let 23 of these 576 final buttons through, 17 of them switches that take effect at once (`Public link sharing`, `Living room heating`). The rest were links such as `Stop`, buttons such as `Skip next month`, and `Close` as the answer to `Close this account?`.
 - **Widening the lists cost two final buttons on the way**, `Rotate key` in the third collection and `Track price` in the fourth, which version 1 had asked about. The words behind them, and others like them that are both a thing and a deed, were taken out or may no longer come first. In the fifth nothing got through that had not done so before. What did was `rollback`, a link whose address says `action=rollback`.
+- **A review found a way through that no collection had.** `Fravælg` (opt out of, or deselect) had become a harmless word, and so had `nyheder` and `beskeder`, so `Fravælg nyheder` did not ask, which version 1 did. The same went for `Skift pris`, `Close chat`, `Mute guest` and `List room`: a word that is harmless about how the page is shown, followed by one that is harmless by itself. `Fravælg` is no longer on the list, and after words that change something (`CHANGING`) only what is shown may follow (`SHOWN`). Every such word was tried with every harmless one to find them. Eight of them are in `seen` now, and no harmless button in the collections asks because of it.
 - **Nothing here says never.** One miss in 144 is compatible with a true rate of up to 4 % (95 % confidence), and none newly missed with up to 2 %.
 
 What still asks without need: labels the lists do not know (`Board view`, `Hør udtalen`, `Previous question`), and a cookie banner with a word outside its list.
