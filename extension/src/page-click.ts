@@ -161,12 +161,11 @@ namespace Page {
   }
 
   /** The click whose effects are being looked for. One is enough: the next click starts over. */
-  let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void; tell: Set<() => void> } | null = null
+  let watch: { seen: Set<string>; active: Element | null; look: () => void; stop: () => void } | null = null
   export function observe(el: Element): void {
     watch?.stop()
-    const seen = new Set<string>(), address = location.href, before = fieldText(), tell = new Set<() => void>(), ends = new AbortController()
-    const told = () => { for (const t of [...tell]) t() }
-    const observer = new MutationObserver(() => { seen.add("content"); told() })
+    const seen = new Set<string>(), address = location.href, before = fieldText()
+    const observer = new MutationObserver(() => seen.add("content"))
     const deep = { subtree: true, childList: true, characterData: true, attributes: true }
     observer.observe(document, deep)
     // Changes in a shadow root are not seen from outside it.
@@ -177,25 +176,11 @@ namespace Page {
       if (activeElement() !== watch?.active) seen.add("focus")
       if (fieldText() !== before) seen.add("value")
     }
-    // Without a change in the page: an address of the page's own making, and a focus that has moved.
-    for (const type of ["popstate", "hashchange", "focusin"]) addEventListener(type, told, { capture: true, signal: ends.signal })
-    ;(globalThis as { navigation?: EventTarget }).navigation?.addEventListener("currententrychange", told, { signal: ends.signal })
-    watch = { seen, active: activeElement(), look, stop: () => { observer.disconnect(); ends.abort(); tell.clear() }, tell }
+    watch = { seen, active: activeElement(), look, stop: () => observer.disconnect() }
   }
   const fieldText = () => hash([...all(document, "input,textarea,select")].map((f) => (f instanceof HTMLInputElement && /^(checkbox|radio)$/.test(f.type) ? f.checked : (f as HTMLInputElement).value)).join("\n"))
-  /** What has changed since the last click. */
+  /** What has changed since the last click. The worker asks again for a while: it has timers, we have not. */
   export const seen = (): string[] => { watch?.look(); return [...(watch?.seen ?? [])] }
-  /** The same, as soon as there is something. The one who asks must set the limit: it has timers, we have not. */
-  export const seenSoon = (address: boolean): Promise<string[]> => new Promise((ok) => {
-    const on = watch, look = () => {
-      const now = seen()
-      if (on && !(address ? now.includes("address") : now.length)) return
-      on?.tell.delete(look)
-      ok(now)
-    }
-    on?.tell.add(look)
-    look()
-  })
 
   export const CHANGED = no("approval_void", "the element or its form has changed since the click was allowed")
   /** Why this is not something to click, whoever does it. `token`: only if it is still what was looked at when the click was allowed. */

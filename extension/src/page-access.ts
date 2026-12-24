@@ -171,40 +171,80 @@ export async function mustAsk(target: Target, frame: Frame, ask: Page.Ask): Prom
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const LOOKS = [30, 70, 150, 250, 500]
 
-/** Runs in a page. The answer comes when something is added, taken away or written anew. It tells nothing of what. */
-const stirs = () => new Promise<true>((ok) => {
-  const seen = new MutationObserver(() => { seen.disconnect(); ok(true) })
-  seen.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "disabled", "aria-busy", "aria-expanded", "aria-hidden"] })
-})
-/** When the page itself, or this document in it, next changes. False when it went away. */
-export const stirred = (tab: number, document?: string): Promise<boolean> =>
-  chrome.scripting.executeScript({ target: { tabId: tab, ...(document ? { documentIds: [document] } : { frameIds: [0] }) }, injectImmediately: true, func: stirs }).then(() => true, () => false)
+/**
+ * Runs in a page, and tells through a port when something is added, taken away or written anew. It tells nothing of
+ * what. `all`: also of what a click can lead to without a change in the page's text.
+ */
+const stirs = (name: string, all: boolean) => {
+  const port = chrome.runtime.connect({ name }), ends = new AbortController(), told = () => { ends.abort(); seen.disconnect(); port.postMessage(true) }
+  const seen = new MutationObserver(told)
+  seen.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, ...(!all && { attributeFilter: ["hidden", "open", "disabled", "aria-busy", "aria-expanded", "aria-hidden"] }) })
+  if (all) {
+    for (const type of ["popstate", "hashchange", "focusin"]) addEventListener(type, told, { capture: true, signal: ends.signal })
+    ;(globalThis as { navigation?: EventTarget }).navigation?.addEventListener("currententrychange", told, { signal: ends.signal })
+  }
+  port.onDisconnect.addListener(() => { ends.abort(); seen.disconnect() })
+}
+export interface Stir {
+  /** True at the next change, false when the document went away. */
+  moved: Promise<boolean>
+  stop: () => void
+}
+const heard = new Map<string, (port: chrome.runtime.Port) => void>()
+let stirCount = 0
+function hear(port: chrome.runtime.Port): void {
+  const ours = port.sender?.id === chrome.runtime.id ? heard.get(port.name) : undefined
+  if (ours) ours(port)
+  else port.disconnect()
+}
+/**
+ * Listens for the next change of the page itself, or of this document in it. Through a port, and never with a promise
+ * in the page: Chrome holds back a page's `load` until every script put in before it has answered.
+ */
+export function stirred(tab: number, document?: string, all = false): Stir {
+  const { promise: moved, resolve } = Promise.withResolvers<boolean>(), name = `stirred-${++stirCount}`
+  let port: chrome.runtime.Port | undefined
+  const over = (how: boolean) => { heard.delete(name); port?.disconnect(); resolve(how) }
+  heard.set(name, (from) => { port = from; from.onMessage.addListener(() => over(true)); from.onDisconnect.addListener(() => { port = undefined; over(false) }) })
+  chrome.runtime.onConnect.addListener(hear) // The same listener again changes nothing.
+  chrome.scripting.executeScript({ target: { tabId: tab, ...(document ? { documentIds: [document] } : { frameIds: [0] }) }, injectImmediately: true, func: stirs, args: [name, all] }).catch(() => over(false))
+  return { moved, stop: () => over(false) }
+}
+/** Waits up to `ms` for the page to change. Undefined if it did not, false when it went away. */
+export async function moves(tab: number, ms: number): Promise<boolean | undefined> {
+  const stir = stirred(tab)
+  try { return await within(ms, stir.moved) } finally { stir.stop() }
+}
 /** Waits until the page has not changed for `rest` ms, but no longer than `most`. False when it went away. */
 export async function quiet(tab: number, signal: AbortSignal, rest: number, most: number): Promise<boolean> {
   for (const until = Date.now() + most; Date.now() < until && !signal.aborted; ) {
-    const moved = await within(rest, stirred(tab))
+    const moved = await moves(tab, rest)
     if (moved !== true) return moved === undefined
   }
   return true
 }
 
-/**
- * Waits for up to a second for the page to change. It tells of most changes itself. The rest, such as a value that a
- * script has written, is looked for: the page scripts cannot do that, since timers in a background tab run once a second.
- */
+/** How long to wait for what a click leads to, and when to look for what no page tells of, such as a value that a script has written. */
+const CLICK_MS = [100, 400, 1000]
+
+/** Waits for up to a second for the page to change. It has no timers of its own to do so: in a background tab they run once a second. */
 export async function follow(target: Target, frame: Frame, click: Page.Click): Promise<Page.Click> {
   let { changed } = click
   // A link is expected to lead somewhere, so other changes do not end the wait.
-  const leads = !!click.hit.deed.target.href && !click.hit.newTab, enough = () => (leads ? changed.includes("address") : changed.length > 0)
-  for (const ms of [100, 300, 600]) {
-    if (enough()) break
+  const leads = !!click.hit.deed.target.href && !click.hit.newTab, enough = () => (leads ? changed.includes("address") : changed.length > 0), from = Date.now()
+  while (!enough()) {
+    // Heard before looking, or what comes in between is not noticed.
+    const stir = stirred(target.tab, frame.document, true)
     try {
-      const soon = await within(ms, askPage(target, frame, { do: "seen", soon: leads ? "address" : "any" }, 2000))
-      changed = (soon ?? await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
+      changed = (await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
+      const next = CLICK_MS.find((ms) => ms > Date.now() - from)
+      if (enough() || !next) break
+      // Not more often than this on a page that never rests.
+      if (await within(next - (Date.now() - from), stir.moved)) await pause(20)
     } catch (e) {
       if ((e as Failure).code === "page_gone") changed = [...changed, "left"]
       break
-    }
+    } finally { stir.stop() }
   }
   return { ...click, changed }
 }

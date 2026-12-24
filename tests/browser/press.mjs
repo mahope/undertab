@@ -45,10 +45,10 @@ const out = await withLab(kind, {}, async (lab) => {
   await press("bare", "ok", ["bare"], [])
   await press("part", "ok", ["part"], [])
   await press("viafile", "not_supported: a click opens no file chooser here; use upload", [], [])
-  const refTo = async (what) => (await a.must({ do: "read", tab })).outline.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
+  const refTo = async (what, more) => (await a.must({ do: "read", tab, ...more })).outline.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
   const follow = (await refTo('switch "Follow"'))[2]
   await check("a switch that takes another name when it is on", tab, { do: "check", ref: follow, checked: true }, "ok", [])
-  const long = (await refTo("Invoice A"))[1]
+  const long = (await refTo("Invoice A", { full: true }))[1]
   await inPage("document.querySelector('#long span').textContent='Invoice B'")
   await check("a long row that differs at its end", tab, { do: "click", ref: long }, STALE, [])
 

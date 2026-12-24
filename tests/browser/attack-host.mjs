@@ -44,7 +44,7 @@ const out = await withLab(kind, { args: DEVTOOLS, distrusted: true }, async (lab
   const { request } = one, body = (more) => JSON.stringify({ ...JSON.parse(request.body), ...more }), changed = {}
   for (const [name, more] of Object.entries({
     address: { body: body({ url: site.at("shop.test", "/bought") }) }, action: { body: body({ do: "list" }) }, "one space": { body: ` ${request.body}` }, "a field more": { body: body({ approved: true }) },
-    "its number": { seq: request.seq + 1 }, "its number as text": { seq: String(request.seq) }, session: { session: "x".repeat(16) }, "a field beside": { approved: true }, version: { v: 2 }, type: { type: "Call" },
+    "its number": { seq: request.seq + 1 }, "its number as text": { seq: String(request.seq) }, session: { session: "x".repeat(16) }, "a field beside": { approved: true }, version: { v: 1 }, type: { type: "Call" },
     signature: { mac: request.mac.replace(/^./, (c) => (c === "A" ? "B" : "A")) }, "no signature": { mac: "" }, "half a signature": { mac: request.mac.slice(0, 20) }, "a list for a signature": { mac: [request.mac] }, "another key": signed("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", { agent: a.id, session: request.session, seq: request.seq, body: request.body }),
   })) changed[name] = await tell({ client: one.client, request: { ...request, ...more } }, { seq: null })
   same("whatever is changed in a call, it is refused", Object.entries(changed).filter(([, code]) => !["not_signed_in", "session_expired", "bad_request", "unsupported_version"].includes(code)), [])

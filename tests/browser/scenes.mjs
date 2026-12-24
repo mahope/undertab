@@ -191,7 +191,8 @@ export function scene(url, port) {
     case "/task": return task(q)
     case "/usual": return usual
     // The browser puts off fetching the drawing until the user looks at the tab, and the page is not done until then.
-    case "/drawn": return { title: "drawn", body: `<p>Text beside a drawing</p><button id=go><svg width=20 height=20><use href="/drawing.svg#d1"/></svg> Go on</button>`, script: "go.onclick=()=>report('hit',{id:'go'})" }
+    case "/onload": return { title: "onload", body: `<p>${"Something to read first. ".repeat(20)}</p><img src="/slow?ms=1200">`, script: "addEventListener('load',()=>document.body.append('All of it is here'))" }
+    case "/drawn": return { title: "drawn", body: `<p>Text beside a drawing</p><img src="/never"><button id=go><svg width=20 height=20><use href="/drawing.svg#d1"/></svg> Go on</button>`, script: "go.onclick=()=>report('hit',{id:'go'})" }
     case "/rows": return rows(Number(q.get("n")))
     case "/heavy": return heavy
     case "/tabs": { const [html, script] = TABS[q.get("name")]; return { title: "AGENT", body: html.replaceAll("ID", q.get("id")), script: script.replaceAll("ID", q.get("id")) } }

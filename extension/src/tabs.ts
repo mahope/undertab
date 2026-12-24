@@ -1,7 +1,7 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
 import { attached, drawn, Silent, UNDRAWN, UNKNOWN } from "./debugging.js"
-import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, stirred, turns, within, type Frame, type Target } from "./page-access.js"
+import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
@@ -115,18 +115,20 @@ export async function appears(target: Target, what: { selector?: string; text?: 
     // While the page moves to another address it may have no document to ask.
     const frames = await survey(target).catch(() => [])
     // Heard before looking, or what comes in between is not noticed.
-    const moved = Promise.race(frames.length ? frames.filter((f) => !f.why).map((f) => stirred(target.tab, f.document).then((there) => there || pause(50))) : [pause(50)])
-    if (frames[0]?.why) throw refusal(frames)!
-    const search = what.frame === undefined ? frames.filter((f) => !f.why) : frames.length ? [named(frames, what.frame)] : []
-    const found = await Promise.all(search.map((f) => askPage(target, f, ask).catch(() => ({}) as Page.Answer)))
-    if (found.some((a) => a.there)) return
-    if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
-    if (!frames.length) await chrome.tabs.get(target.tab).catch(() => { throw new Failure("page_gone", "the tab was closed") })
-    if (Date.now() - asked >= NEEDS_MS) { needs(await onlyUser(target, frames)); asked = Date.now() }
-    // A large page takes a while to look through, and must have time for itself too.
-    await pause(3 * (performance.now() - from))
-    // Not every change is told of: a style can show what was there already.
-    await within(UNTOLD_MS, moved)
+    const stirs = frames.filter((f) => !f.why).map((f) => stirred(target.tab, f.document)), moved = Promise.race([...stirs.map((s) => s.moved.then((there) => there || pause(50))), ...(frames.length ? [] : [pause(50)])])
+    try {
+      if (frames[0]?.why) throw refusal(frames)!
+      const search = what.frame === undefined ? frames.filter((f) => !f.why) : frames.length ? [named(frames, what.frame)] : []
+      const found = await Promise.all(search.map((f) => askPage(target, f, ask).catch(() => ({}) as Page.Answer)))
+      if (found.some((a) => a.there)) return
+      if (found.some((a) => a.code === "malformed")) throw new Failure("malformed", "the selector cannot be read")
+      if (!frames.length) await chrome.tabs.get(target.tab).catch(() => { throw new Failure("page_gone", "the tab was closed") })
+      if (Date.now() - asked >= NEEDS_MS) { needs(await onlyUser(target, frames)); asked = Date.now() }
+      // A large page takes a while to look through, and must have time for itself too.
+      await pause(3 * (performance.now() - from))
+      // Not every change is told of: a style can show what was there already.
+      await within(UNTOLD_MS, moved)
+    } finally { for (const s of stirs) s.stop() }
   }
 }
 
@@ -172,7 +174,7 @@ export async function loaded(tab: number, signal: AbortSignal): Promise<boolean>
   const readable = async (state: DocumentReadyState) => {
     const mine = ++turn, until = Date.now() + (REST_MS[state] ?? 0), still = () => !over && mine === turn
     while (still() && Date.now() < until) {
-      const rest = await within(Math.min(STILL_MS, until - Date.now()), stirred(tab))
+      const rest = await moves(tab, Math.min(STILL_MS, until - Date.now()))
       if (rest === false) await pause(50)
       if (rest === undefined && state === "interactive" && still() && (await far())?.filled) break
     }

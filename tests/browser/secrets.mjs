@@ -28,6 +28,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/form") })
   await ask("fill", { do: "fill", tab, selector: "#f", text: SECRET.fill })
+  const { now: plain, ...rest } = answers.fill
+  same("what fill tells of a plain field", [plain.includes(`= "${SECRET.fill}"`), JSON.stringify(rest).includes(SECRET.fill)], [true, false])
+  answers.fill = rest
   await ask("fill of a password", { do: "fill", tab, selector: "#p", text: SECRET.hidden })
   await ask("fill that fails", { do: "fill", tab, selector: "#none", text: SECRET.fill })
   await ask("fill with a field too many", { do: "fill", tab, selector: "#f", text: SECRET.fill, extra: SECRET.fill })
@@ -81,7 +84,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const places = { answers: JSON.stringify([answers, a.notes]), history: JSON.stringify(history), "the settings page": await settings.run("return document.documentElement.outerHTML"), console: JSON.stringify(said()), ...kept }
   same("the search looks where things are", [places.history.includes('"fill"'), places.answers.includes("a.txt"), kept["chrome.storage.local"].length > 100, Object.keys(kept).filter((k) => k.startsWith("IndexedDB")).length >= 2, ["heard /bench.js", "heard /panel.html"].every((w) => places.console.includes(w))], [true, true, true, true, true])
   same("the history has the lengths", [["fill", SECRET.fill.length], ["script", `/* ${SECRET.script} */ 1`.length], ["handoff", `Please log in, ${SECRET.handoff}`.length]].map(([action, n]) => history.some((e) => e.action === action && e.length === n)), [true, true, true])
-  // The agent's text comes back in what it reads of a plain field, and the user is shown its message. Nothing else may have any.
+  // The agent's text comes back in what it is told of a plain field, and the user is shown its message. Nothing else may have any.
   const wanted = { ...SECRET, "the agent's key": a.secret, "a signature": undefined }
   for (const [where, text] of Object.entries(places)) same(`${where}: none of them`, Object.entries(wanted).filter(([, s]) => s && [s, Buffer.from(s).toString("base64").replace(/=+$/, "")].some((f) => text.includes(f))).map(([n]) => n), [])
 
