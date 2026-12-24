@@ -13,6 +13,8 @@ const HELLO_NS: u64 = 3 * SECOND
 const GRACE_NS: u64 = 5 * SECOND
 /// The longest the user may think, however long the host says it is.
 const USER_MS: u64 = 300_000
+/// Steps in one call.
+pub const STEPS_MAX: u64 = 50
 /// For the user to do something in a tab and give it back, there is no limit. This is as good as none.
 const NO_LIMIT_NS: u64 = 10 * 365 * 86_400 * SECOND
 /// The system's own waiting takes no longer time than this, and is then begun again.
@@ -61,12 +63,21 @@ pub fn Request.body(r: Request) -> str {
 /// Whether trying the call twice does no more than trying it once.
 pub fn is_repeatable(action: str) -> bool { action == "list" || action == "read" || action == "wait" || action == "screenshot" }
 
+/// How far a call with several steps got.
+@derive(Eq, Copy)
+pub struct Steps {
+    pub done: u64
+    pub of: u64
+    /// Whether the one after them may have been carried out.
+    pub unsure: bool
+}
+
 @derive(Eq)
 pub enum Answer {
     Value(std.json.Value)
     /// `sent` says whether anything may have been carried out, when the extension knows.
     /// `needs` names what only the user can do about it, or is empty.
-    Refused { code: str, message: str, sent: Option<bool>, needs: str }
+    Refused { code: str, message: str, sent: Option<bool>, needs: str, steps: Option<Steps> }
     /// Nobody to ask. Nothing was carried out.
     Unreachable(str)
     /// The call was on its way when the answer went missing.
@@ -103,7 +114,16 @@ pub fn read_message(body: [u8], id: str) -> Said {
     }
     let e = m.get("error") ?? std.json.Value.Null
     let sent: Option<bool> = match e.get_view("sent") { .Some(v) => v.as_bool(), .None => .None }
-    .Result(.Refused { code: field_text(e, "code"), message: field_text(e, "message"), sent, needs: field_text(e, "needs") })
+    .Result(.Refused { code: field_text(e, "code"), message: field_text(e, "message"), sent, needs: field_text(e, "needs"), steps: read_steps(e) })
+}
+
+priv fn read_steps(e: std.json.Value) -> Option<Steps> {
+    let s = e.get_view("steps") ?? return .None
+    let done = (s.get_view("done") ?? return .None).as_u64() ?? return .None
+    let of = (s.get_view("of") ?? return .None).as_u64() ?? return .None
+    // Whoever does not say is not sure.
+    let unsure = match s.get_view("unsure") { .Some(v) => v.as_bool() ?? true, .None => true }
+    if done > of { .None } else { .Some(Steps { done, of, unsure }) }
 }
 
 pub fn field_text(v: std.json.Value, key: str) -> str {
@@ -146,6 +166,8 @@ pub struct Call {
     cancelled: bool = false
     /// Why the user is being asked, once the extension has said so.
     pub waits: Option<str> = .None
+    /// How many times the extension has said so.
+    asked: u64 = 0
     pub answer: Option<Answer> = .None
 }
 
@@ -165,7 +187,7 @@ pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std
     c.fd = std.os.into_raw(move fd)
     c.rx.clear()
     c.tx.clear()
-    push_frame(mut c.tx, b"{\"v\":1,\"type\":\"hello\"}")
+    push_frame(mut c.tx, b"{\"v\":2,\"type\":\"hello\"}")
     c.writing = true
     c.stage = .Hello
     c.until = std.sys.Clock.now() + HELLO_NS
@@ -246,8 +268,9 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
     match read_message(body, c.request.id) {
         .Result(answer) => c.answer = .Some(answer)
         .Waiting { reason, ms } => {
-            // Once, or a false host could keep the call open for ever.
-            if c.waits is .None {
+            // Once, or once for each step, or a false host could keep the call open for ever.
+            if c.asked < (if c.request.action == "steps" { STEPS_MAX } else { 1 }) {
+                c.asked += 1
                 c.waits = .Some(reason)
                 c.until = std.sys.Clock.now() + if c.request.is_for_user() { NO_LIMIT_NS } else { (std.num.min(ms, USER_MS) + c.request.timeout_ms) * 1_000_000 + GRACE_NS }
             }
@@ -260,7 +283,7 @@ priv fn Call.send(mut c: Call) needs { std.sys.Clock } {
     let call = std.bytes.Bytes.new()
     push_call(mut call, c.agent, c.secret, c.session, 1, c.request)
     if call.len() > TO_BROWSER_MAX - 64 {
-        c.answer = .Some(.Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false), needs: "" })
+        c.answer = .Some(.Refused { code: "request_too_large", message: "a call can be at most 1 MiB, files included", sent: .Some(false), needs: "", steps: .None })
         return
     }
     c.tx.push_bytes(call)
@@ -276,7 +299,7 @@ pub fn Call.late(mut c: Call, now: u64) {
 /// Gives up a call that has not been sent, and says whether it could.
 pub fn Call.recall(mut c: Call) -> bool {
     if (c.answer is .Some(_)) || (c.stage is .Sent) { return false }
-    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false), needs: "" })
+    c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false), needs: "", steps: .None })
     true
 }
 
@@ -337,7 +360,7 @@ pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer
 priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, seq: u64, r: Request) {
     let body = r.body()
     let call = std.bytes.Bytes.new()
-    call.push_str("{\"v\":1,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":$seq,\"body\":")
+    call.push_str("{\"v\":2,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":$seq,\"body\":")
     std.json.push_str(mut call, body)
     call.push_str(",\"mac\":\"${sign(secret, agent, session, seq, body)}\"}")
     push_frame(mut out, call)

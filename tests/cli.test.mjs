@@ -193,7 +193,7 @@ test("nobody there: every way ends within five seconds and never as a success", 
   silent.stop(); closing.stop()
 })
 
-const welcome = { v: 1, type: "welcome", session: "abc" }
+const welcome = { v: 2, type: "welcome", session: "abc" }
 const idOf = (m) => JSON.parse(m.body).id
 
 test("a call that loses its connection is unknown, and is not sent again", limit, async () => {
@@ -210,7 +210,7 @@ test("a call that loses its connection is unknown, and is not sent again", limit
 
 test("an ended session is tried once more for reading, and never for anything else", limit, async () => {
   for (const [command, times, code] of [[["list"], 2, 1], [["read", "1"], 2, 1], [["click", "1", "--ref", "e1"], 1, 1], [["submit", "1", "--ref", "e1"], 1, 1], [["open", "https://shop.example/"], 1, 1]]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 1, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
+    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 2, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
     assert.deepEqual([r.code, f.got.filter((m) => m.type === "call").length], [code, times], command[0])
     f.stop()
   }
@@ -218,7 +218,7 @@ test("an ended session is tried once more for reading, and never for anything el
 
 test("a false host gets no signature for a session it made up to mean something else", limit, async () => {
   for (const session of ["", "a\n1\n{}", "a b", "x".repeat(65), 7, null]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 1, type: "welcome", session })), r = await f.cli(["list"])
+    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 2, type: "welcome", session })), r = await f.cli(["list"])
     assert.deepEqual([r.code, f.got.some((m) => m.type === "call")], [4, false], JSON.stringify(session))
     f.stop()
   }
@@ -229,14 +229,14 @@ test("only an answer to this call counts, and waiting for the user has an end", 
     if (m.type === "hello") return reply(welcome)
     const id = idOf(m)
     if (answers.length === 0) {
-      reply({ v: 1, type: "result", id: "another", ok: true, value: {} })
-      reply({ v: 1, type: "result", ok: true, value: {} })
-      reply({ v: 1, type: "news", id })
-      reply({ v: 1, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
+      reply({ v: 2, type: "result", id: "another", ok: true, value: {} })
+      reply({ v: 2, type: "result", ok: true, value: {} })
+      reply({ v: 2, type: "news", id })
+      reply({ v: 2, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
       answers.push(id)
-      return setTimeout(() => reply({ v: 1, type: "result", id, ok: true, value: { sent: true } }), 300)
+      return setTimeout(() => reply({ v: 2, type: "result", id, ok: true, value: { sent: true } }), 300)
     }
-    const again = setInterval(() => reply({ v: 1, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
+    const again = setInterval(() => reply({ v: 2, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
     setTimeout(() => clearInterval(again), 12_000).unref()
   })
   const r = await f.cli(["--json", "click", "1", "--ref", "e1"])

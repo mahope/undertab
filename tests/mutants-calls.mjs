@@ -16,7 +16,7 @@ const MUTANTS = [
   ["unknown fields in a call are let in", "calls.js", "if (!Object.hasOwn(checks, name))", "if (false)", "fields nobody knows"],
   ["unknown fields outside the signature are let in", "calls.js", /m\.type !== "call" \|\| !only\(m, \[[^\]]*\]\)/, 'm.type !== "call"', "fields nobody knows"],
   ["fields are not looked at", "calls.js", "if (!check(fields[name], fields))", "if (false)", "fields nobody knows"],
-  ["the version is not checked", "calls.js", "if (m.v !== 1)", "if (false)", "another version"],
+  ["the version is not checked", "calls.js", "if (m.v !== VERSION)", "if (false)", "another version"],
   ["an id can be used twice", "calls.js", "if (c.ids.has(id))", "if (false)", "fields nobody knows"],
   ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],
   ["what was cancelled begins anyway", "calls.js", /begin: \(\) => \{ stop\.signal\.throwIfAborted\(\);/, "begin: () => {", "a client that leaves"],

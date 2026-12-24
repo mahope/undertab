@@ -7,7 +7,7 @@ import { LEGACY, meta, startServer, until, VERSIONS, words } from "./mcp.mjs"
 
 const limit = { timeout: 30_000 }
 const helper = await key(), other = await key()
-const welcome = { v: 1, type: "welcome", session: "abc" }
+const welcome = { v: 2, type: "welcome", session: "abc" }
 
 after(() => {
   assert.ok(printed.length > 100, "nothing was collected")
@@ -143,8 +143,8 @@ test("a code or a reason that is not one word is not repeated as ours", limit, a
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const id = JSON.parse(m.body).id
-    reply({ v: 1, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
-    reply({ v: 1, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
+    reply({ v: 2, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
+    reply({ v: 2, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
   })
   const s = startServer(f), { result } = await s.call("list", {}, { _meta: { progressToken: "p" } })
   assert.deepEqual([result.isError, words(result).code], [true, "failed"])
@@ -245,7 +245,7 @@ test("a cancelled call is not tried again when the session has ended", limit, as
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const { do: action, call } = JSON.parse(m.body)
-    if (action === "cancel") reply({ v: 1, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
+    if (action === "cancel") reply({ v: 2, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
   })
   const s = startServer(f), slow = s.call("wait", { tab: 1, for: "load" })
   await until(() => f.got.length === 2)

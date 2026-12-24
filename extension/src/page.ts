@@ -10,6 +10,13 @@ namespace Page {
     what?: "click" | "real" | "check" | "submit" | "upload" | "download"
     from?: string
     limit?: number
+    /** For "read". */
+    find?: string
+    full?: boolean
+    since?: number
+    silent?: boolean
+    /** For "seen": the answer waits until there is something, or until the address is another. */
+    soon?: "any" | "address"
     token?: string
     /** For a click: a point from the element's corner. */
     position?: { x: number; y: number }
@@ -59,7 +66,7 @@ namespace Page {
 
   export async function run(ask: Ask): Promise<Answer> {
     if (ask.do === "read") { const part = read(ask); return "problem" in part ? part : { part } }
-    if (ask.do === "seen") return { changed: seen() }
+    if (ask.do === "seen") return { changed: ask.soon ? await seenSoon(ask.soon === "address") : seen() }
     if (ask.do === "disarm") return disarm()
     if (ask.do === "user") { const needs = onlyUser(); return needs ? { needs } : {} }
     if (ask.do === "mark") { markSecrets(); return {} }

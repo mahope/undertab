@@ -18,8 +18,8 @@ const middle = (all) => Math.round(at(all, 0.5) * 10) / 10, high = (all) => Math
 
 const site = await pages(), hogs = loaded ? Array.from({ length: os.availableParallelism() }, () => spawn(process.execPath, ["-e", "for(;;);"], { stdio: "ignore" })) : []
 const out = await withLab(kind, {}, async (lab) => {
-  const direct = await lab.agent(), as = await lab.agent(), program = asProgram(lab, as), server = await program.mcp(), tools = await server.list?.() ?? []
-  const can = (name) => tools.includes(name)
+  const direct = await lab.agent(), as = await lab.agent(), program = asProgram(lab, as), server = await program.mcp(), about = JSON.parse(await server.about()).tools
+  const can = (name, field) => about.some((t) => t.name === name && (!field || t.inputSchema.properties[field]))
 
   /** An agent that counts. What a model reads is every character of every answer; what it writes is the names and fields of its calls. */
   const agent = () => {
@@ -38,14 +38,14 @@ const out = await withLab(kind, {}, async (lab) => {
       if (steps.length > 1 && can("steps")) return void told(await call("steps", { tab: a.tab, steps }))
       for (const { do: name, ...fields } of steps) told(await call(name, { tab: a.tab, ...fields }))
     }
-    /** `until`: what must be there, after which it reads no further. Then the page is asked again, as for a page that is slow. */
+    /** `until`: what must be there, after which it reads no further. Then the page is asked again, as for a page that is slow. The first of them is searched for, if that can be done. */
     a.look = async (...until) => {
       const enough = () => until.every((u) => a.seen.includes(u))
       if (a.fresh && enough()) return a.seen
       for (let tries = 0; tries < 20; tries++) {
         a.seen = ""
         for (let next; ;) {
-          const text = await call("read", { tab: a.tab, ...(next && { from: next }) })
+          const text = await call("read", { tab: a.tab, ...(next && { from: next }), ...(until.length && can("read", "find") && { find: until[0] }) })
           a.seen += text
           next = /^\| next: (\S+)/m.exec(text)?.[1]
           if (!next || (until.length && enough())) break
@@ -70,7 +70,8 @@ const out = await withLab(kind, {}, async (lab) => {
     lab.last = `${task} ${run}`
     await direct.must({ do: "took" })
     await TASKS[task](a, (path) => site.at("shop.test", path), run, () => site.done.get(String(run)))
-    const { ms, page, wait } = await direct.must({ do: "took" })
+    const { ms, page, wait, ...detail } = await direct.must({ do: "took", detail: !!process.env.DETAIL })
+    if (process.env.DETAIL && run === ROUNDS + 1) console.error(JSON.stringify(detail))
     await a.close()
     // The first one also fills the browser's caches.
     if (run > 1) all.push({ calls: a.calls, reads: a.reads, writes: a.writes, ms: a.ms, page, wait, browser: ms - page - wait, way: a.calls * middle(way), client: Math.max(0, a.ms - ms - a.calls * middle(way)) })

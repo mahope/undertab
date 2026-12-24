@@ -5,7 +5,7 @@ import { loaded, locate } from "../extension/dist/tabs.js"
 
 test("a call that ended before the wait began does not wait for the page", { timeout: 5000 }, async () => {
   const listeners = new Set(), event = { addListener: (f) => listeners.add(f), removeListener: (f) => listeners.delete(f) }
-  globalThis.chrome = { scripting: { executeScript: async () => { throw new Error("no page") } }, tabs: { onUpdated: event, onRemoved: event, get: async () => ({ status: "loading" }) } }
+  globalThis.chrome = { scripting: { executeScript: async () => { throw new Error("no page") } }, webNavigation: { onDOMContentLoaded: event, onCommitted: event }, tabs: { onUpdated: event, onRemoved: event, get: async () => ({ status: "loading" }) } }
   const why = new Error("the client has left")
   const waited = await Promise.race([loaded(1, AbortSignal.abort(why)).catch((e) => e), new Promise((r) => setTimeout(r, 500, "still waiting"))])
   assert.equal(waited, why)

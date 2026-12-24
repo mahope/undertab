@@ -1,7 +1,7 @@
 // Runs in a temporary copy of the extension, never in the one in extension/dist: the agents of the
 // browser tests, two fictional blocked sites, and actions that only a test needs. They come in the same
 // way as every other call, signed and judged.
-import { pressed } from "./bench-first.js"
+import { calls, pressed } from "./bench-first.js"
 import { Failure, FIELDS } from "./calls.js"
 import { importSecret, keyOf } from "./keys.js"
 import { NATIVE_HOST } from "./name.js"
@@ -13,13 +13,15 @@ import { addAgent, allow, clickOn, handlers, policy, rules } from "./worker.js"
 
 // ---- Where the time goes, for tests/bench: scripts in pages, pauses, and calls as a whole.
 
-const spent = { script: [], pause: [], call: [] }
-const timed = (kind, from) => spent[kind].push([from, performance.now()])
+const spent = { script: [], pause: [], call: calls }
+const timed = (kind, from, what) => spent[kind].push([from, performance.now(), what])
+// A script that only waits for the page to do something.
+const WAITS = ({ func, args }) => func?.name === "stirs" || !!args?.[0]?.soon
 const inPageNow = chrome.scripting.executeScript.bind(chrome.scripting)
-chrome.scripting.executeScript = async (...x) => { const from = performance.now(); try { return await inPageNow(...x) } finally { timed("script", from) } }
+chrome.scripting.executeScript = async (...x) => { const from = performance.now(); try { return await inPageNow(...x) } finally { timed(WAITS(x[0]) ? "pause" : "script", from, `${x[0].func?.name || (x[0].files ? "files" : "other")} ${x[0].args?.[0]?.do ?? ""}`) } }
 const later = globalThis.setTimeout.bind(globalThis)
 // Only one that came to its end was waited for. The others were limits.
-globalThis.setTimeout = (f, ms, ...x) => { const from = performance.now(); return later((...y) => { if (ms < 3000) timed("pause", from); f(...y) }, ms, ...x) }
+globalThis.setTimeout = (f, ms, ...x) => { const from = performance.now(); return later((...y) => { if (ms < 3000) timed("pause", from, `timer ${ms}`); f(...y) }, ms, ...x) }
 /** The length of all the stretches together, and of `also` where none of them is. */
 const covered = (spans) => { let sum = 0, end = -Infinity; for (const [from, to] of spans.toSorted((a, b) => a[0] - b[0])) { sum += Math.max(0, to - Math.max(from, end)); end = Math.max(end, to) } return sum }
 
@@ -42,13 +44,9 @@ void policy.then(async (core) => {
   }
 })
 
-later(() => {
-  for (const [name, handler] of Object.entries(handlers)) if (name !== "took") handlers[name] = async (work) => { const from = performance.now(); try { return await handler(work) } finally { timed("call", from) } }
-})
-
 const any = () => true, element = FIELDS.click, where = ({ fields: { ref, selector, frame } }) => ({ ref, selector, frame })
 Object.assign(FIELDS, {
-  took: {}, echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
+  took: { detail: any }, echo: { value: any }, blob: { size: any }, pause: { ms: any }, worker: {}, policy: {}, only_user_tab: {}, first_tab: {}, show: { tab: any }, eval_blocked: {}, raw_host: { size: any },
   tell: { tab: any, all: any }, as_page: { tab: any, message: any }, panel: {}, reload: {}, notified: { notice: any, button: any }, press_combos: { tab: any, what: any, count: any }, price: { tab: any, skip: any }, real_clicks: { sites: any }, inspect: element, allowed_click: { ...element, token: any }, debugger_click: { ...element, token: any }, debugger_type: { ...element, text: any },
 })
 
@@ -56,10 +54,11 @@ const deed = (agent, host) => ({ agent, action: "Open", tab: 0, document: "", to
 
 Object.assign(handlers, {
   /** Since it was asked last. */
-  async took() {
+  async took({ fields: { detail } }) {
     const { script, pause, call } = spent, within = (spans) => spans.flatMap(([from, to]) => call.map(([a, b]) => [Math.max(from, a), Math.min(to, b)])).filter(([from, to]) => to > from)
-    const page = covered(within(script)), out = { ms: covered(call), page, wait: covered([...within(script), ...within(pause)]) - page }
-    for (const k of Object.keys(spent)) spent[k] = []
+    const first = Math.min(...call.map(([a]) => a)), each = [...script, ...pause].map(([from, to, what]) => [what, Math.round(from - first), Math.round(to - from)]).sort((a, b) => a[1] - b[1])
+    const page = covered(within(script)), out = { ...(detail && { each, calls: call.map(([a, b]) => [Math.round(a - first), Math.round(b - a)]) }), ms: covered(call), page, wait: covered([...within(script), ...within(pause)]) - page }
+    for (const all of Object.values(spent)) all.length = 0
     return out
   },
   echo: async ({ fields }) => ({ value: fields.value }),

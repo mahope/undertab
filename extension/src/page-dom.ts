@@ -140,6 +140,7 @@ namespace Page {
     state.nonce = random()
     state.refs.clear()
     state.known = new WeakMap()
+    forgetLooks()
   }
 
   // ---- What an element is
@@ -336,12 +337,13 @@ namespace Page {
     return { text: "", print: "" }
   }
   /** Everything that makes it this element and not another. If one part changes, the reference is dead. */
-  const print = (el: Element, seen?: WeakMap<Element, Row>): string => {
+  const print = (el: Element, seen?: WeakMap<Element, Row>, called = names(el)): string => {
     const button = el as HTMLButtonElement
-    return JSON.stringify([kind(el), names(el), attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
+    return JSON.stringify([kind(el), called, attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
   }
-  export function refer(el: Element, seen?: WeakMap<Element, Row>): string {
-    const now = print(el, seen), old = state.known.get(el)
+  /** `called`: its names, if they are known already. */
+  export function refer(el: Element, seen?: WeakMap<Element, Row>, called?: ReturnType<typeof names>): string {
+    const now = print(el, seen, called), old = state.known.get(el)
     if (old) { if (state.refs.get(old)?.print === now) return old; state.refs.delete(old) }
     const ref = `${state.nonce}-${++state.count}`
     state.known.set(el, ref)

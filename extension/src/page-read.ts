@@ -7,8 +7,16 @@ namespace Page {
     next?: string
     /** What the earlier part said has changed since, so lines may be missing or repeated. */
     changed?: boolean
+    /** The number of this look, for `since` in a later one. Only when all of the page was looked through. */
+    look?: number
+    /** With `since`, in place of `text`: the lines that are new or different, some of those that are gone, and how many more there are. */
+    news?: { now: string; gone: string[]; more: number }
   }
 
+  /** Text in one line that is told without being asked for. What one can act on is always told. */
+  const SHORT_TEXT = 500
+  /** Characters of a page that are looked through for what is new, and what is told of the lines that are gone. */
+  const LOOKED = 200_000, GONE = 10, GONE_LENGTH = 80
   const LONGEST_LINE = 1000, LONGEST_VALUE = 500, LONGEST_NAME = 150, OPTIONS = 20
   const quote = (text: string, limit = LONGEST_NAME) => `"${clean(text, limit).replaceAll('"', "'")}"`
   const long = (text: string) => quote(text, LONGEST_VALUE) + (text.length > LONGEST_VALUE ? ` (${text.length} characters)` : "")
@@ -51,60 +59,101 @@ namespace Page {
     } catch { return "" }
   }
 
-  const loose = (style: CSSStyleDeclaration) => style.position === "absolute" || style.position === "fixed"
+  // Asking the browser for a style is most of what a read costs, so each is asked for once.
+  const loose = (position: string) => position === "absolute" || position === "fixed"
   /** Cuts away everything in it, because it has no size: a closed menu, or text for us alone. */
   function folded(el: Element, style: CSSStyleDeclaration): boolean {
-    if ((style.overflowX === "visible" && style.overflowY === "visible") || /^(inline|contents|table-(row|header|footer|column).*)$/.test(style.display) || get.tag(el) === "body" || get.tag(el) === "html") return false
+    const { overflowX, overflowY } = style
+    if ((overflowX === "visible" && overflowY === "visible") || /^(inline|contents|table-(row|header|footer|column).*)$/.test(style.display) || get.tag(el) === "body" || get.tag(el) === "html") return false
     const at = box(el)
-    return (style.overflowX !== "visible" && at.width <= 1) || (style.overflowY !== "visible" && at.height <= 1)
+    return (overflowX !== "visible" && at.width <= 1) || (overflowY !== "visible" && at.height <= 1)
   }
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
-  function unseen(el: Element, style: CSSStyleDeclaration): boolean {
+  function unseen(el: Element, style: CSSStyleDeclaration, position: string): boolean {
     if (Number(style.opacity) < 0.05 || /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(style.clipPath)) return true
     if ((style.transform !== "none" || style.scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
-    if (!loose(style)) return false
+    if (!loose(position)) return false
     const at = box(el)
     return folded(el, style) || /^rect\((0px|1px)(,? (0px|1px)){3}\)$/.test(style.clip)
-      || (style.position === "absolute" && (at.right + scrollX <= 0 || at.bottom + scrollY <= 0))
+      || (position === "absolute" && (at.right + scrollX <= 0 || at.bottom + scrollY <= 0))
   }
 
-  /** `from` is the `next` of the part before. `limit` counts characters. */
-  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number }): Part | Problem {
+  /**
+   * `from` is the `next` of the part before. `limit` counts characters. Without `full` long texts are cut and most links
+   * do not say where they lead. `find`: only lines with this text, whole, and the heading each one stands under. `since`:
+   * the number of an earlier look, to be told only what is new if that is shorter. `silent`: only looks.
+   */
+  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean }): Part | Problem {
     forget()
     const only = ask.ref || ask.selector ? find(ask) : null
     if (only && !(only instanceof Element)) return only
     const limit = ask.limit ?? 20_000, [nonce, line = "0", earlier] = (ask.from ?? state.nonce).split(".")
     if (nonce !== state.nonce || !/^\d+$/.test(line)) return STALE
-    const skip = Number(line), lines: string[] = [], rows = new WeakMap<Element, Row>()
-    let size = 0, full = false as boolean, text = "", prefix = "", depth = 0, inRow = 0
+    const skip = Number(line), before = lookedAt(ask.since), wanted = clean(ask.find).toLowerCase(), rows = new WeakMap<Element, Row>()
+    // One element is asked for to see all of it.
+    const allOfIt = !!ask.full || !!only
+    /** What is told, and the page in its short form, to be compared with later. */
+    const lines: string[] = [], short: string[] = []
+    let size = 0, looked = 0, full = false as boolean, text = "", whole = "", prefix = "", depth = 0, inRow = 0, told = 0, unsaid = 0, heading = ""
+    /** Links by name, and where the first one with that name leads. */
+    const named = new Map<string, string>()
 
-    const flush = () => {
+    const tell = (line: string) => {
       if (full) return
-      const done = text.replace(/\s+/g, " ").replace(/( \|)* *$/, "").trim()
-      if (done && done !== "|") {
-        if (lines.length >= skip) {
-          if (size && size + done.length > limit) { full = true; return }
-          size += prefix.length + done.length + 1
-        }
-        lines.push(prefix + done)
+      if (lines.length >= skip) {
+        if (size && size + line.length > limit) { full = true; return }
+        size += line.length + 1
       }
-      text = ""; prefix = ""
+      lines.push(line)
     }
-    const add = (more: string) => {
-      // Rows and paragraphs without end are cut, so that every part keeps to its limit.
-      if (text.length + more.length > LONGEST_LINE) flush()
-      for (let rest = more; rest && !full; rest = rest.slice(LONGEST_LINE)) { text += rest.slice(0, LONGEST_LINE); if (rest.length > LONGEST_LINE) flush() }
+    /** Whether there is a reason to go on. */
+    const enough = () => looked > LOOKED || (full && !before && !ask.silent)
+    const tidy = (line: string) => line.replace(/\s+/g, " ").replace(/( \|)* *$/, "").trim()
+    const flush = () => {
+      if (enough()) return
+      const brief = tidy(text), all = unsaid || whole !== text ? tidy(whole) : brief
+      if (brief && brief !== "|") {
+        const line = prefix + brief + (unsaid ? ` …(${unsaid} more characters)` : "")
+        short.push(line)
+        looked += line.length + 1
+        if (before || ask.silent) { /* Compared when all of it is there. */ }
+        else if (!allOfIt && !wanted) tell(line)
+        else if (!wanted || all.toLowerCase().includes(wanted)) {
+          if (heading && !prefix.startsWith("#")) tell(heading)
+          heading = ""
+          // Rows and paragraphs without end are cut, so that every part keeps to its limit.
+          for (let at = 0; at < all.length; at += LONGEST_LINE) tell((at ? "" : prefix) + all.slice(at, at + LONGEST_LINE))
+        } else if (prefix.startsWith("#")) heading = line
+      }
+      text = ""; whole = ""; prefix = ""; told = 0; unsaid = 0
     }
-    const edge = () => { if (inRow) text += " "; else flush() }
+    /** What we say of the page, and in `more` what only the long form has. */
+    const add = (what: string, more = "") => {
+      if (text.length + what.length > LONGEST_LINE) flush()
+      text += what; whole += what + more
+    }
+    /** A text of the page. In the short form the rest of a long one is only counted. */
+    const say = (what: string) => {
+      const room = Math.max(0, SHORT_TEXT - told)
+      if (what.length <= room && text.length + what.length > LONGEST_LINE) flush()
+      told += what.length
+      text += what.slice(0, room); whole += what
+      unsaid += Math.max(0, what.length - room)
+    }
+    const edge = () => { if (inRow) add(" "); else flush() }
 
     const show = (el: Element, what: string, label = ""): boolean => {
-      const { all: [name = label, ...others] } = names(el)
+      const called = names(el), { all: [name = label, ...others] } = called
       // The label is what the outline goes by. If the eye reads something else, say that too.
       const seen = takesText(el) || what === "select" || what === "rich text" ? "" : others[0]
       const differs = seen && !name.includes(seen) && !seen.includes(name) ? ` (also ${quote(seen)})` : ""
       const leaf = !["clickable", "link", "button", "option", "treeitem", "tab", "menuitem"].includes(what) || (textOf(el).length <= LONGEST_NAME && !all(el, ACTIONABLE).length)
-      const value = valueOf(el)
-      add(` [${refer(el, rows)}] ${what}${name && leaf ? ` ${quote(name)}` : ""}${differs}${value && ` ${value}`}${stateOf(el, what)}${what === "link" ? whereTo(el) : ""} `)
+      const value = valueOf(el), to = what === "link" ? whereTo(el) : ""
+      // Where a link leads is told when it is needed: without a name, or when another link with the same one leads elsewhere.
+      const first = named.get(name), needed = !name || (first !== undefined && first !== to)
+      if (to && first === undefined) named.set(name, to)
+      add(` [${refer(el, rows, called)}] ${what}${name && leaf ? ` ${quote(name)}` : ""}${differs}${value && ` ${value}`}${stateOf(el, what)}${needed ? to : ""}`, needed ? "" : to)
+      add(" ")
       return leaf
     }
 
@@ -113,12 +162,12 @@ namespace Page {
     interface Fold { el: Element; quiet: Quiet; fold: Fold | null }
     // `quiet`: 1 leaves out text, because a field already said it. 2 is where a user sees nothing.
     const visit = (node: Node, quiet: Quiet, pointer: boolean, fold: Fold | null = null): void => {
-      if (full) return
-      if (node instanceof Text) { if (!quiet) add(node.data.replace(/\s+/g, " ")); return }
+      if (enough()) return
+      if (node instanceof Text) { if (!quiet) say(node.data.replace(/\s+/g, " ")); return }
       if (!(node instanceof Element) || node === modal) return
       const tag = get.tag(node)
-      const style = getComputedStyle(node)
-      if (style.display === "none") return
+      const style = getComputedStyle(node), { display } = style
+      if (display === "none") return
       if (tag === "iframe" || tag === "frame") {
         const at = [...Array(length).keys()].find((i) => window[i] === (node as HTMLIFrameElement).contentWindow)
         if (quiet < 2) { edge(); add(`frame ${at === undefined ? "" : at} ${quote(attr(node, "title") ?? attr(node, "name") ?? "")}`); edge() }
@@ -128,9 +177,10 @@ namespace Page {
       let what = seen ? kind(node) : null
       if (unread(tag) && !what) return
       // A fold does not cut away what is placed by something outside it.
-      while (fold && loose(style) && node instanceof HTMLElement && !(get.positioned(node) && within(get.positioned(node)!, fold.el))) ({ quiet, fold } = fold)
-      if (unseen(node, style)) { quiet = 2; if (fold) fold = { el: fold.el, quiet, fold: null } }
-      else if (!loose(style) && folded(node, style)) { fold = { el: node, quiet, fold }; quiet = 2 }
+      const { position } = style
+      while (fold && loose(position) && node instanceof HTMLElement && !(get.positioned(node) && within(get.positioned(node)!, fold.el))) ({ quiet, fold } = fold)
+      if (unseen(node, style, position)) { quiet = 2; if (fold) fold = { el: fold.el, quiet, fold: null } }
+      else if (!loose(position) && folded(node, style)) { fold = { el: node, quiet, fold }; quiet = 2 }
       // A styled checkbox is often an unseen one under a picture of it. Anything else unseen is left out.
       if (quiet === 2 && what && !(node instanceof HTMLInputElement || node instanceof HTMLSelectElement)) what = null
       // In a fold that picture has to be a label outside it.
@@ -141,7 +191,7 @@ namespace Page {
         if (!control) what = node instanceof HTMLLabelElement ? null : "clickable"
         else if (control instanceof HTMLInputElement && getComputedStyle(control).display === "none") { add(` [${refer(control, rows)}] ${kind(control)} ${quote(names(control).all[0] ?? "")}${stateOf(control, "")} `); return }
       }
-      const block = !/^(inline|contents|ruby|table-cell)/.test(style.display)
+      const block = !/^(inline|contents|ruby|table-cell)/.test(display)
       if (block) edge()
       if (what && show(node, what)) { if (block) edge(); return }
       if (tag === "img" || tag === "svg" || tag === "video" || tag === "audio") {
@@ -162,11 +212,13 @@ namespace Page {
       if (style.contentVisibility !== "hidden") {
         const field = node instanceof HTMLLabelElement ? node.control : null
         if (field && !quiet && getComputedStyle(field).display !== "none") quiet = 1
-        const mute = quiet > 0 || !seen || style.fontSize === "0px"
+        let mute = quiet > 0 || !seen, sized = mute
         for (const child of children(node)) {
           if (closed && !(child instanceof Element && opens(child))) continue
-          visit(child, mute && child instanceof Text ? 2 : quiet, pointing, fold)
-          if (full) break
+          const words = child instanceof Text
+          if (words && !sized) { sized = true; mute = style.fontSize === "0px" }
+          visit(child, mute && words ? 2 : quiet, pointing, fold)
+          if (enough()) break
         }
       }
       if (row) { inRow--; if (!inRow) flush() }
@@ -186,10 +238,19 @@ namespace Page {
       if (body) visit(body, 0, false)
       flush()
     }
-    const shown = lines.slice(skip)
+    const title = clean(get.title(document)), over = looked <= LOOKED && !only && !skip
+    const look = over && (!full || before || ask.silent) ? { look: remember(short) } : {}
+    if (ask.silent) return { title, text: "", ...look }
+    if (before) {
+      const { now, gone } = over ? difference(before, short) : { now: [], gone: [] }
+      let room = limit
+      const some = now.filter((l) => (room -= l.length + 1) >= 0), cut = gone.slice(0, GONE).map((l) => (l.length > GONE_LENGTH ? `${l.slice(0, GONE_LENGTH)}…` : l))
+      const news = { now: some.join("\n"), gone: cut, more: now.length - some.length + gone.length - cut.length }, whole = short.join("\n")
+      return news.now.length + cut.join("").length < whole.length || whole.length > limit ? { title, text: "", news, ...look } : { title, text: whole, ...look }
+    }
     const unref = (upTo: number) => hash(lines.slice(0, upTo).join("\n").replaceAll(/\[\w+-\d+\]/g, ""))
     return {
-      title: clean(get.title(document)), text: shown.join("\n"),
+      title, text: lines.slice(skip).join("\n"), ...look,
       ...(full && { next: `${state.nonce}.${lines.length}.${unref(lines.length)}` }),
       ...(earlier !== undefined && earlier !== unref(skip) && { changed: true }),
     }

@@ -12,7 +12,7 @@ export interface Target { tab: number; judge: (touches: string[]) => string | un
 export const turns = new Map<number, number>()
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
-const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
 
 export interface Frame {
   document: string
@@ -171,19 +171,36 @@ export async function mustAsk(target: Target, frame: Frame, ask: Page.Ask): Prom
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const LOOKS = [30, 70, 150, 250, 500]
 
+/** Runs in a page. The answer comes when something is added, taken away or written anew. It tells nothing of what. */
+const stirs = () => new Promise<true>((ok) => {
+  const seen = new MutationObserver(() => { seen.disconnect(); ok(true) })
+  seen.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "disabled", "aria-busy", "aria-expanded", "aria-hidden"] })
+})
+/** When the page itself, or this document in it, next changes. False when it went away. */
+export const stirred = (tab: number, document?: string): Promise<boolean> =>
+  chrome.scripting.executeScript({ target: { tabId: tab, ...(document ? { documentIds: [document] } : { frameIds: [0] }) }, injectImmediately: true, func: stirs }).then(() => true, () => false)
+/** Waits until the page has not changed for `rest` ms, but no longer than `most`. False when it went away. */
+export async function quiet(tab: number, signal: AbortSignal, rest: number, most: number): Promise<boolean> {
+  for (const until = Date.now() + most; Date.now() < until && !signal.aborted; ) {
+    const moved = await within(rest, stirred(tab))
+    if (moved !== true) return moved === undefined
+  }
+  return true
+}
+
 /**
- * Asks again for up to a second whether the page has changed. The page scripts cannot wait
- * themselves: timers in a background tab run once a second.
+ * Waits for up to a second for the page to change. It tells of most changes itself. The rest, such as a value that a
+ * script has written, is looked for: the page scripts cannot do that, since timers in a background tab run once a second.
  */
 export async function follow(target: Target, frame: Frame, click: Page.Click): Promise<Page.Click> {
   let { changed } = click
   // A link is expected to lead somewhere, so other changes do not end the wait.
-  const enough = () => (click.hit.deed.target.href && !click.hit.newTab ? changed.includes("address") : changed.length > 0)
-  for (const ms of LOOKS) {
+  const leads = !!click.hit.deed.target.href && !click.hit.newTab, enough = () => (leads ? changed.includes("address") : changed.length > 0)
+  for (const ms of [100, 300, 600]) {
     if (enough()) break
-    await pause(ms)
     try {
-      changed = (await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
+      const soon = await within(ms, askPage(target, frame, { do: "seen", soon: leads ? "address" : "any" }, 2000))
+      changed = (soon ?? await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
     } catch (e) {
       if ((e as Failure).code === "page_gone") changed = [...changed, "left"]
       break
@@ -214,30 +231,79 @@ export interface Outline {
   /** The page has changed since the part before this one. */
   changed?: true
 }
+/** What a call that was not a `read` says of the page after it. */
+export interface News extends Partial<Omit<Outline, "changed">> {
+  /** In place of `outline` on a page that the agent knows: the lines that are new or different. "…" stands for lines that are as before. */
+  now?: string
+  /** Some of the lines that are no longer there, cut short. */
+  gone?: string[]
+  /** How many more lines there are of either. */
+  more?: number
+}
+/** The looks at the documents in a tab, by their names. `page` is the document of the page itself. */
+export interface Looked { page: string; url: string; numbers: Map<string, number> }
+
+/** How a page is read. `find`: only lines with this text. `full`: leaves nothing out. */
+export interface Reading { limit: number; from?: string | undefined; find?: string | undefined; full?: boolean | undefined }
+
+/** The frames that are read, and what is said of all of them. A frame may leave or hang while others are read, and is then left out. The page itself may not. */
+const skip = (f: Frame) => (e: unknown) => { if (f.path === "") throw e }
+async function readable(target: Target, frames: (Frame & { why: string | undefined })[]): Promise<{ open: Frame[]; told: Outline["frames"] }> {
+  const shown = frames.filter((f) => !f.tiny || f.path === "")
+  await Promise.all(shown.filter((f) => !f.why).map((f) => limited(target, 8_000, () => prepare(target.tab, f)).catch(skip(f))))
+  return { open: shown.filter((f) => !f.why && f.nonce), told: shown.filter((f) => f.why || f.nonce).map((f) => (f.why ? { frame: "", url: "", refused: true } : { frame: f.nonce!, url: f.address, refused: false })) }
+}
+/** The same form as an element's line, so that a frame's handle is found where its text is. */
+const headOf = (frame: Frame, title: string) => (frame.path === "" ? "" : `[${frame.nonce}] frame ${frame.path ?? ""} "${title.replaceAll('"', "'")}"\n`)
+
+/**
+ * What to say of a page after something was done: all of it when it is another than in `before`, up to `limit`
+ * characters, otherwise what is new. `silent`: nothing is said, and it only counts as seen.
+ */
+export async function readNews(target: Target, frames: (Frame & { why: string | undefined })[], before: Looked | undefined, limit: number, silent = false): Promise<{ news: News; looked: Looked | undefined }> {
+  const { open, told } = await readable(target, frames), page = frames[0]!, numbers = new Map<string, number>(), gone: string[] = []
+  const known = before?.page === page.document ? before : undefined
+  let title = "", text = "", more = 0, left = limit, next: string | undefined, compared = false, unseen = false
+  for (const frame of open) {
+    if (frame.path !== "" && left < 200) { if (!compared) next ??= `${frame.nonce}.0`; unseen = true; break }
+    const since: number | undefined = known && (compared || frame.path === "") ? known.numbers.get(frame.nonce!) : undefined
+    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, ...(silent && { silent }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
+    if (!part) continue
+    if (part.look === undefined) unseen = true
+    else numbers.set(frame.nonce!, part.look)
+    if (frame.path === "") { ({ title } = part); compared = !!part.news }
+    const said = part.news?.now ?? part.text, whole = said && `${text && "\n"}${headOf(frame, part.title)}${said}`
+    text += whole
+    left -= whole.length
+    gone.push(...part.news?.gone ?? [])
+    more += part.news?.more ?? 0
+    if (part.next) { next = part.next; break }
+  }
+  // Not all of the page was looked through, so next time nobody can say what is new.
+  const looked = unseen ? undefined : { page: page.document, url: page.address, numbers }
+  if (!compared) return { looked, news: { url: page.address, title, outline: text, ...(next && { next }), ...(told.length > 1 && { frames: told }) } }
+  return { looked, news: { ...(known!.url !== page.address && { url: page.address, title }), ...(text && { now: text }), ...(gone.length && { gone }), ...(more && { more }) } }
+}
 
 /**
  * The outline of the page and of every frame in it that is not refused, or of the frame `only`, up to
- * `limit` characters.
+ * `limit` characters. `looks` hears the number of each look at a document.
  */
-export async function readPage(target: Target, frames: (Frame & { why: string | undefined })[], only: Frame | undefined, from: string | undefined, limit: number): Promise<Outline> {
-  const shown = frames.filter((f) => !f.tiny || f.path === "")
-  // A frame may leave or hang while the others are read, and is then left out. The page itself may not.
-  const skip = (f: Frame) => (e: unknown) => { if (f.path === "") throw e }
-  await Promise.all(shown.filter((f) => !f.why).map((f) => limited(target, 8_000, () => prepare(target.tab, f)).catch(skip(f))))
-  const out: Outline = { url: frames[0]!.address, title: "", outline: "", frames: shown.filter((f) => f.why || f.nonce).map((f) => (f.why ? { frame: "", url: "", refused: true } : { frame: f.nonce!, url: f.address, refused: false })) }
-  const open = shown.filter((f) => !f.why && f.nonce && (!only || f.document === only.document))
+export async function readPage(target: Target, frames: (Frame & { why: string | undefined })[], only: Frame | undefined, { from, limit, ...how }: Reading, looks?: Map<string, number>): Promise<Outline> {
+  const all = await readable(target, frames), open = all.open.filter((f) => !only || f.document === only.document)
+  const out: Outline = { url: frames[0]!.address, title: "", outline: "", frames: all.told }
   const start = from ? open.findIndex((f) => from.startsWith(`${f.nonce}.`)) : 0
   if (start < 0) throw new Failure("not_found", "the page has changed since the last part; read it from the start")
   let left = limit
   for (let i = start; i < open.length; i++) {
     const frame = open[i]!
     if (i > start && left < 200) { out.next = `${frame.nonce}.0`; break }
-    const answer = await mustAsk(target, frame, { do: "read", limit: left, ...(i === start && from && { from }) }).catch(skip(frame))
-    if (!answer?.part) continue
-    const { title, text, next, changed } = answer.part
+    const answer = await mustAsk(target, frame, { do: "read", limit: left, ...how, ...(i === start && from && { from }) }).catch(skip(frame))
+    if (!answer?.part) { looks?.clear(); continue }
+    const { title, text, next, changed, look } = answer.part
     if (frame.path === "" || only) out.title = title
-    // The same form as an element's line, so that a frame's handle is found where its text is.
-    const head = frame.path === "" || !text ? "" : `${out.outline && "\n"}[${frame.nonce}] frame ${frame.path ?? ""} "${title.replaceAll('"', "'")}"\n`
+    if (look !== undefined) looks?.set(frame.nonce!, look)
+    const head = text && `${out.outline && "\n"}${headOf(frame, title)}`
     out.outline += head + text
     if (changed) out.changed = true
     left -= head.length + text.length

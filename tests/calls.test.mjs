@@ -31,7 +31,7 @@ const exact = (secret, fields) => JSON.parse(JSON.stringify(signed(secret, field
 test("a signed call is carried out, and its answer has its id", async () => {
   const s = start(), session = await s.hello()
   assert.match(session, /^[A-Za-z0-9_-]{22}$/)
-  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 1, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
+  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 2, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
 })
 
 test("nobody is let in without the right key, and never twice with the same count", async () => {
@@ -65,9 +65,9 @@ test("a call from an old session, another connection or before hello is not carr
 
 test("another version is told which one works", async () => {
   const s = start()
-  for (const m of [{ v: 2, type: "hello" }, { do: "open", url: "https://shop.example/" }, 1, null, [], "x"]) {
+  for (const m of [{ v: 1, type: "hello" }, { do: "open", url: "https://shop.example/" }, 1, null, [], "x"]) {
     const { error } = await s.send(m)
-    assert.deepEqual([error.code, error.supported], ["unsupported_version", [1]])
+    assert.deepEqual([error.code, error.supported], ["unsupported_version", [2]])
   }
 })
 

@@ -68,9 +68,9 @@ export const TASKS = {
     await a.open(at(`/orders?run=${run}`))
     let text = await a.look("21645")
     await a.all([{ do: "click", ref: ref(text, 'button "Edit"', "21645") }])
-    text = await a.look("Save", "21645")
+    text = await a.look("21645", "Save")
     await a.all([{ do: "fill", ref: ref(text, '"Status"'), text: "Returned" }, { do: "click", ref: ref(text, 'button "Save"') }])
-    must(await a.look("Returned", "21645"), "Returned")
+    must(await a.look("21645", "Returned"), "Returned")
     if (JSON.stringify(done().saved) !== '{"r235":"Returned"}') throw new Error(`saved ${JSON.stringify(done().saved)}`)
   },
 

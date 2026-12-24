@@ -24,7 +24,7 @@ globalThis.chrome = {
   downloads: { onChanged: event(), onDeterminingFilename: event(), search: async ({ id }) => (items.has(id) ? [items.get(id)] : []), cancel: async (id) => { items.get(id).state = "interrupted" }, erase: async ({ id }) => items.delete(id), removeFile: async () => {} },
   windows: { getAll: async () => [{ focused: false }, { focused }] },
   webRequest: { onBeforeRequest: event() },
-  webNavigation: { onErrorOccurred: event(), onCommitted: event() },
+  webNavigation: { onErrorOccurred: event(), onCommitted: event(), onDOMContentLoaded: event() },
   tabs: { create: async () => ({ id: 1 }), get: async () => ({ status: "complete" }), remove: async () => {}, onUpdated: event(), onRemoved: event() },
 }
 const { asksWhere, fetchFile, setAsksWhere, watchFiles } = await import("../extension/dist/files.js")
