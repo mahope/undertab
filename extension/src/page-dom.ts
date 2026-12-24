@@ -366,8 +366,10 @@ namespace Page {
     sheet.insertRule(`${selector}{}`)
     const rule = sheet.cssRules[0]
     if (sheet.cssRules.length !== 1 || !rule || !("selectorText" in rule)) throw new Error("no selector")
-    const text = String(rule.selectorText)
-    return (/\[([^\]"'=]*\|)?value\s*[~|^$*]?=/i.test(text) && [...every("input,textarea")].some(secret)) || (/:checked/i.test(text) && [...every("select")].some(secret))
+    // What a button or a radio button is worth is no secret, and it is how many pages tell them apart.
+    const text = String(rule.selectorText).replace(/(?<![\w#.:\\-])(button|input\[type="?(radio|checkbox|submit|button)"?\])\[value[~|^$*]?="[^"\\]*"( [is])?\]/gi, "$1")
+    const asked = /\[([^\]"'=]*\|)?value\s*[~|^$*]?=/i.test(text), chosen = /:checked|:default|\[([^\]"'=]*\|)?selected/i.test(text)
+    return (asked && [...every("input,textarea")].some(secret)) || ((asked || chosen) && [...every("select")].some(secret))
   }
   const TELLS = no("not_supported", "this page has a field whose content is hidden from you, so a selector here may not ask what a field holds or which choice is made. Name the element in another way, or read the page and use the handle it gives")
 

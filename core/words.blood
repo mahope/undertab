@@ -259,8 +259,22 @@ sign out everywhere
 log out everywhere
 sign out of all
 log out of all
+sign out all
+log out all
 log ud overalt
 log ud alle steder
+log ud af alle
+restart
+reboot
+rebuild
+genstart
+swap
+extend
+forlæng
+close ticket
+close case
+luk sag
+luk sagen
 launch
 rotate
 regenerate
@@ -759,6 +773,12 @@ const INTO_BASKET: str = """
 add to cart
 add to basket
 add to bag
+view cart
+view basket
+view bag
+show cart
+cart
+basket
 tilføj til kurv
 tilføj til kurven
 tilføj til indkøbskurv
@@ -766,6 +786,10 @@ tilføj til indkøbskurven
 læg i kurv
 læg i kurven
 læg i indkøbskurven
+vis kurv
+se kurv
+kurv
+indkøbskurv
 """
 
 /// Together with a number, a price.
@@ -783,19 +807,95 @@ dollar
 dollars
 gbp
 chf
+pln
+czk
+isk
+jpy
+cad
+aud
+credits
+coins
+tokens
+points
+kreditter
+mønter
 """
 
-/// Besides `SHOWN`, the words of a switch that changes only how things look or sound here. A switch takes effect at once,
-/// and `Read receipts` or `Show phone number` does not say who it is for, so everything else asks.
+/// First words that with a number may put money on something: `Reload 100`.
+const FILLING_UP: str = """
+load
+reload
+refill
+indlæs
+genindlæs
+hent
+"""
+
+/// Words that say the number is of what the page shows.
+const OF_THE_SAME: str = """
+more
+all
+rows
+results
+items
+comments
+replies
+posts
+photos
+images
+new
+flere
+alle
+rækker
+resultater
+kommentarer
+svar
+opslag
+billeder
+nye
+"""
+
+/// The words of a switch that changes only how things look or sound here. A switch takes effect at once, and `Read receipts`,
+/// `Show phone number` or `Show page` does not say who it is for, so everything else asks. Phrases first.
 const SWITCHED: str = """
 high contrast
 reduce motion
 reduced motion
 remember me
 invisible characters
+line numbers
+line wrapping
+word wrap
+full screen
+all rows
 husk mig
+fuld skærm
+alle rækker
+the
+in
+on
+off
+to
 show
 hide
+dark
+light
+mode
+theme
+system
+view
+list
+grid
+fullscreen
+sidebar
+toolbar
+panel
+menu
+zoom
+text
+font
+autoplay
+wrapping
 dense
 compact
 contrast
@@ -811,6 +911,7 @@ sound
 play
 pause
 select
+all
 password
 passwords
 code
@@ -826,6 +927,19 @@ smaller
 size
 vis
 skjul
+mørkt
+lyst
+tilstand
+tema
+visning
+gitter
+gittervisning
+listevisning
+menuen
+tekst
+skrift
+linjenumre
+værktøjslinje
 kompakt
 kontrast
 animationer
@@ -835,6 +949,7 @@ bland
 lyd
 vælg
 marker
+alle
 afspil
 adgangskode
 adgangskoden
@@ -916,6 +1031,8 @@ muligheder
 
 /// Whole labels that are harmless, also when a word in them is not.
 const HARMLESS_LABELS: str = """
+terms conditions
+vilkår betingelser
 save draft
 save as draft
 got it

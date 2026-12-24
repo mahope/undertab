@@ -9,6 +9,7 @@ let typed = ""
 const site = await serve({
   // As many settings pages are written: the saved password is in the page.
   "/smtp": () => `<title>smtp</title><h1>Mail server</h1><form method=post><input id=p type=password name=smtp_password value="Kx7-qv"><button>Save</button></form>`,
+  "/card": () => `<title>card</title><h1>Card</h1><form><select autocomplete=cc-exp-month id=m>${[...Array(12).keys()].map((i) => `<option value=${i + 1}${i === 6 ? " selected" : ""}>${i + 1}</option>`).join("")}</select></form>`,
   "/sizes": () => `<title>sizes</title><label><input type=radio name=s value=s>Small</label> <label><input type=radio name=s value=m>Medium</label>`,
   "/react": () => `<title>react</title><div id=root></div><script src=/react.js></script><script>const h=React.createElement;function F(){const[v,s]=React.useState("");return h("form",{onSubmit:e=>e.preventDefault()},h("input",{id:"p",type:"password",autoFocus:true,value:v,onChange:e=>{s(e.target.value);fetch("/typed?t="+encodeURIComponent(e.target.value))}}),h("button",null,"Log in"))}createRoot(root).render(h(F))</script>`,
   "/typed": (u) => { typed = u.searchParams.get("t"); return "x" },
@@ -43,7 +44,11 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   for (const [name, ask] of Object.entries({ click: { do: "click" }, fill: { do: "fill", text: "x" }, wait: { do: "wait", for: { selector: '#p[value^="K"]' } }, steps: { do: "steps", steps: [{ do: "click", selector: '#p[value^="K"]' }] } }))
     others[name] = (await a.ask({ tab, timeoutMs: 4000, ...ask, ...(["click", "fill"].includes(name) && { selector: '#p[value^="K"]' }) })).error
   cases["nor in another call"] = { pass: Object.values(others).every((e) => e === "not_supported"), others }
-  cases["other selectors work on the page"] = { pass: (await asks("#p")) === "ok" && (await asks("input[name=smtp_password]")) === "ok" && (await asks("#p[value]")) === "ok" && (await asks("#none")) === "not_found" }
+  cases["other selectors work on the page"] = { pass: (await asks("#p")) === "ok" && (await asks("input[name=smtp_password]")) === "ok" && (await asks("#p[value]")) === "ok" && (await asks("#none")) === "not_found" && (await asks('button[value="go"]')) === "not_found" }
+  cases["a button's name does not help"] = { pass: (await asks('#button[value^="K"]')) === "not_supported" && (await asks('button [value^="K"]')) === "not_supported" && (await asks('button[value="go"] ~ [value^="K"]')) === "not_supported" }
+  const { tab: card } = await a.must({ do: "open", url: site.at("shop.test", "/card") }), months = {}
+  for (const s of ["option:checked:nth-child(7)", "option:default:nth-child(7)", "option[selected]:nth-child(7)", "option[selected][value='7']", "option:default:nth-child(6)", ":has(> [SELECTED]:nth-child(6))"]) months[s] = (await a.ask({ do: "read", tab: card, selector: s })).error ?? "ok"
+  cases["nor is the month of a card told"] = { pass: Object.values(months).every((m) => m === "not_supported"), months }
   const { tab: free } = await a.must({ do: "open", url: site.at("shop.test", "/sizes") })
   cases["a page without secrets can be asked by value"] = { pass: (await a.ask({ do: "check", tab: free, selector: 'input[value="m"]', checked: true })).checked === true && !(await a.ask({ do: "read", tab: free, selector: "input:checked" })).error }
   // One that the user has typed while they had the tab.

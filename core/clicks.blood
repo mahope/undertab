@@ -97,14 +97,30 @@ priv fn is_symbol(c: u32) -> bool {
 /// A currency sign.
 priv fn is_money(c: u32) -> bool { c == '$' || (c >= 0xa2 && c <= 0xa5) || (c >= 0x20a0 && c <= 0x20cf) }
 
-/// Whether `text` names a price: a currency sign, or a number together with a currency or the Danish `99,-`.
+/// Whether `text` names a price: a currency sign, a number with two decimals, or one together with a currency or the
+/// Danish `99,-`. `Load 200` asks too, but not `Load 200 more`.
 priv fn has_price(text: str) -> bool {
     let number = false
+    // How far into `9.99` it is: a digit, the point, one decimal, two. With more it is `1.234` of something.
+    let at: u32 = 0
     for c in text.chars() {
         if is_money(c) { return true }
-        if c >= '0' && c <= '9' { number = true }
+        if c >= '0' && c <= '9' {
+            number = true
+            at = if at == 1 || at == 5 { at } else { at + 1 }
+        } else {
+            // `24.12.2026` is a date.
+            if at == 4 && c != '.' { return true }
+            at = if at == 1 && (c == '.' || c == ',') { 2 } else if at == 4 { 5 } else { 0 }
+        }
     }
-    number && (has_any(words(text), CURRENCIES) || text.contains(",-"))
+    let said = words(text)
+    at == 4 || (number && (has_any(said, CURRENCIES) || text.contains(",-") || text.contains(".-") || text.contains(":-") || (starts_with_any(said, FILLING_UP) && !has_any(said, OF_THE_SAME))))
+}
+
+/// A sign that parts what is said, so that another action can come after it. Not an apostrophe, a quote, a dot or a bracket.
+priv fn joins(c: u32) -> bool {
+    c == '&' || c == '+' || c == ',' || c == ';' || c == ':' || c == '|' || c == '>' || c == 0xff06 || c == 0x5c || c == 0xb7 || c == 0xbb || (is_symbol(c) && !(c >= 0x2018 && c <= 0x201f) && c > 0x2011 && !is_money(c))
 }
 
 /// Whether what a sign joins on (`Edit & save`, `Rediger / gem`) is harmless as well. The words alone no longer show the sign.
@@ -113,8 +129,9 @@ priv fn joins_harmless(text: str, slash: bool) -> bool {
     if is_any(words(text), HARMLESS_LABELS) { return true }
     let parts: Vec<str> = []
     let part = ""
-    for c in text.chars() {
-        if c == '&' || c == '+' || c == ',' || c == ';' || c == '|' || (slash && c == '/') {
+    // `Edit - save`, but not `Pop-up`.
+    for c in text.replace(" - ", " | ").replace("(", "|").chars() {
+        if joins(c) || (slash && c == '/') {
             parts.push(part.clone())
             part = ""
         } else { part.push_scalar(c) }
@@ -235,6 +252,7 @@ priv fn words_ask(t: Target) -> Option<Why> {
             if is_any(label, HARMLESS_LABELS) { continue }
             if has_any(without(label, NOT_FINAL), FINAL_WORDS) && !names_a_thing(label) { return .Some(.FinalWord) }
             if quiet && starts_with_any(label, DOING) { return .Some(.FinalWord) }
+            if is_link && starts_with_any(label, FILLING_UP) && has_price(t.text) { return .Some(.FinalWord) }
         }
     }
     if has_stem(context, FINAL_STEMS) && !is_only_about_cookies(t.context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || is_any(l, WRITING_ON) }) { return .Some(.FinalContext) }
@@ -250,7 +268,7 @@ priv fn words_ask(t: Target) -> Option<Why> {
     // In a form it is sent with the rest. Outside one it may take effect at once.
     if t.kind is .Toggle {
         if t.form is .Form { .. } { return .None }
-        return if all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || (is_blank(without(without(l, SWITCHED), SHOWN)) && !is_to_all(l)) }) { .None } else { .Some(.Unplaced) }
+        return if all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || (is_blank(without(l, SWITCHED))) }) { .None } else { .Some(.Unplaced) }
     }
     // `Add to basket 249 kr.` buys nothing yet.
     if (has_price(t.text) || has_price(t.name)) && !all(labels, { l => is_into_basket(l) }) { return .Some(.Unplaced) }

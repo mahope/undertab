@@ -31,8 +31,8 @@ browser() {
     for p in 0 1 2 3 4 5 6 7 8 9 10 11; do one "$kind-nested-three-$p" nested "$kind" three "$p" 12 || failed=1; done; }
   want screens && for m in panel pages files; do one "$kind-screens-$m" screens "$kind" "$m" || failed=1; done
   want stop && for m in stop pause last; do one "$kind-stop-$m" stop "$kind" "$m" || failed=1; done
-  want paused && for m in none pause stop; do one "$kind-paused-$m" paused "$kind" "$m" || failed=1; done
-  want dialogs && for m in click itself; do one "$kind-dialogs-$m" dialogs "$kind" "$m" || failed=1; done
+  want paused && for m in none pause stop visit; do one "$kind-paused-$m" paused "$kind" "$m" || failed=1; done
+  want dialogs && for m in click itself frames; do one "$kind-dialogs-$m" dialogs "$kind" "$m" || failed=1; done
   want chain && { one "$kind-chain-seen" chain "$kind" seen mcp || failed=1; one "$kind-chain-held-out" chain "$kind" held-out cli || failed=1; }
   want download && for m in get refuse led asks; do one "$kind-download-$m" download "$kind" "$m" || failed=1; done
   want attack && { one "$kind-attack-host" attack-host "$kind" || failed=1; one "$kind-attack-agents" attack-agents "$kind" || failed=1; for m in words reach; do one "$kind-attack-page-$m" attack-page "$kind" "$m" || failed=1; done; }

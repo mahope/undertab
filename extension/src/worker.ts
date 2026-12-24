@@ -223,7 +223,8 @@ async function markSecrets(tab: number, only?: string): Promise<void> {
 const loading = new Map<number, ReturnType<typeof setTimeout>>(), QUIET_MS = 300
 async function markWhatLoads(tab: number, document: string): Promise<void> {
   const r = await rules
-  if (!r.isWithUser(tab)) return
+  // Every tab that agents have: the user can go to one and log in there without having been given it.
+  if (r.ownerOf(tab) === undefined) return
   // Only the one that has loaded. All of them each time held up a page with 40 frames for seconds, in front of the user.
   void markSecrets(tab, document).catch(() => {})
   clearTimeout(loading.get(tab))

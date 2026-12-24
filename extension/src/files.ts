@@ -33,14 +33,22 @@ export function guardFiles(state: () => State_): Promise<void> {
     const { tabs, blocked } = state(), agents = tabs.filter((t) => !t.with_user).map((t) => t.tab), type = "block" as chrome.declarativeNetRequest.RuleActionType
     const others = coming ? (await chrome.tabs.query({})).map((t) => t.id!).filter((t) => !agents.includes(t)) : []
     const where = coming ? { excludedTabIds: [-1, ...others] } : { tabIds: agents }, resourceTypes = ["main_frame", "sub_frame"] as chrome.declarativeNetRequest.ResourceType[]
+    const given = tabs.filter((t) => t.with_user).map((t) => t.tab)
+    /** An answer that leads to neither a web page nor a path on this one. A bare `?` stands for any sign. */
+    const elsewhere = { responseHeaders: [{ header: "location", values: ["*:*"] }], excludedResponseHeaders: [{ header: "location", values: ["http:*", "https:*", "/*", "\\?*", "#*", "./*", "../*"] }] }
     const rules = [
       ...(blocked.length ? [{ id: 1, action: { type }, condition: { requestDomains: blocked, initiatorDomains: [chrome.runtime.id] } }] : []),
       ...(coming || agents.length ? [
         { id: 2, action: { type }, condition: { ...where, resourceTypes, responseHeaders: [{ header: "content-disposition", values: ["attachment*"] }] } },
         { id: 3, action: { type }, condition: { ...where, resourceTypes, responseHeaders: [{ header: "content-type", values: FILES }], excludedResponseHeaders: [{ header: "content-type", values: SHOWN }] } },
+        // A frame or a redirect to an address that is another program's, such as `tel:`. The page's own world does not see these.
+        { id: 4, action: { type: "modifyHeaders", responseHeaders: [{ header: "content-security-policy", operation: "append", value: "frame-src http: https: data: blob: about: filesystem: chrome-extension:" }] }, condition: { ...where, resourceTypes } },
+        { id: 5, action: { type }, condition: { ...where, resourceTypes, ...elsewhere } },
       ] : []),
+      // The header stays with its document, and Vivaldi 8.3 goes down when a frame is redirected to such an address under it.
+      ...(given.length ? [{ id: 6, action: { type }, condition: { tabIds: given, resourceTypes: ["sub_frame"], ...elsewhere } }] : []),
     ] as Rule[]
-    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1, 2, 3], addRules: rules })
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1, 2, 3, 4, 5, 6], addRules: rules })
   })
   setting = set
   set.catch(() => {})
@@ -96,7 +104,7 @@ export function ledToFile(tab: number, judge: (url: string) => string | undefine
   const url = notOpened.get(tab)
   if (url === undefined) return undefined
   const why = judge(url)
-  return why ? refused(why) : new Failure("use_download", `this address was not opened, because it is a file or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
+  return why ? refused(why) : new Failure("use_download", `this address was not opened, because it is a file, leads to another program, or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
 }
 
 /** Vivaldi puts a box over the user's tab where Chrome only makes a note, and the browser does not say its name. It adds a field of its own to a window. */
@@ -105,43 +113,46 @@ const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some
 /**
  * What a page does by itself that the browser would show in front of the user, wherever the page is: a file it makes,
  * its print window, and a program for `tel:`, `mailto:` and the like. Vivaldi shows the last two over the user's own tab.
+ * `guardFiles` stops frames and redirects to such a program. The rest only the page's own world sees, so here it is
+ * counted and goes nowhere, until the user has the tab, or is using the page.
  *
- * A page can also make a file itself. Vivaldi asks the user about that before anybody can stop it, and Chrome does
- * not say which tab it is from, so with the same site open in a tab of the user's it would be kept. The page does it
- * by clicking a link that is on no page, so only its own world sees that. There the click is counted and goes
- * nowhere, until the user has the tab. A page that knows can get around it. Then what is above is all there is.
- * The browser tells of a new document as it is put in the tab, so a page that prints in its first line can be quicker.
+ * Of the files a page makes, Vivaldi asks the user before anybody can stop it, and Chrome does not say which tab one is
+ * from, so with the same site open in a tab of the user's it would be kept. The page does it by clicking a link that is
+ * on no page. A page that knows can get around all this. Then what is above is all there is.
  */
 const keepIn = (what: "keep" | "let go" | "count"): number => {
-  const key = Symbol.for("undertab.files"), all = globalThis as unknown as Record<symbol, { on: boolean; count: number } | undefined>
-  if (!all[key] && what === "keep") {
-    const state = { on: true, count: 0 }, { click } = HTMLElement.prototype, { dispatchEvent } = EventTarget.prototype
-    const stops = (on: unknown) => state.on && on instanceof HTMLAnchorElement && (on.hasAttribute("download") || /^(blob|data):/.test(on.href)) && !!++state.count
-    HTMLElement.prototype.click = function (this: HTMLElement) { if (!stops(this)) click.call(this) }
-    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) { return event?.type === "click" && stops(this) ? false : dispatchEvent.call(this, event) }
-    const { print, open } = window, command = Document.prototype.execCommand
-    /** An address that the browser gives to another program. */
-    const leaves = (address: string) => /^(?!(https?|wss?|javascript|blob|data|about|file|filesystem|chrome|chrome-extension|vivaldi):)[a-z][a-z0-9+.-]*:/i.test(address)
-    window.print = function () { if (state.on) state.count++; else print.call(window) }
-    Document.prototype.execCommand = function (this: Document, name: string, ...more: [boolean?, string?]) {
-      if (state.on && String(name).toLowerCase() === "print") { state.count++; return false }
-      return command.call(this, name, ...more)
+  type Guarded = Window & typeof globalThis & Record<symbol, { on: boolean; count: number } | undefined>
+  const key = Symbol.for("undertab.files"), own = globalThis as unknown as Guarded, state = own[key] ?? { on: true, count: 0 }
+  /** An address that the browser gives to another program. */
+  const leaves = (address: string) => /^(?!(https?|wss?|javascript|blob|data|about|file|filesystem|chrome|chrome-extension|vivaldi):)[a-z][a-z0-9+.-]*:/i.test(address)
+  const guard = (w: Guarded): void => {
+    if (w[key]) return
+    Object.defineProperty(w, key, { value: state })
+    const { document, print, open } = w, { click } = w.HTMLElement.prototype, { dispatchEvent } = w.EventTarget.prototype, { execCommand } = w.Document.prototype
+    /** Counts it, unless the user has the tab, or has just pressed something in this page themselves. */
+    const stop = () => state.on && !(w.navigator.userActivation?.isActive && document.hasFocus()) && !!++state.count
+    const makes = (on: unknown) => on instanceof w.HTMLAnchorElement && (on.hasAttribute("download") || /^(blob|data):/.test(on.href)) && stop()
+    w.HTMLElement.prototype.click = function (this: HTMLElement) { if (!makes(this)) click.call(this) }
+    w.EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) { return event?.type === "click" && makes(this) ? false : dispatchEvent.call(this, event) }
+    w.print = function () { if (!stop()) print.call(w) }
+    w.Document.prototype.execCommand = function (this: Document, name: string, ...more: [boolean?, string?]) { return String(name).toLowerCase() === "print" && stop() ? false : execCommand.call(this, name, ...more) }
+    w.open = function (address?: string | URL, ...more: [string?, string?]) { return address !== undefined && leaves(String(address).trim()) && stop() ? null : open.call(w, address, ...more) }
+    const { navigation } = w as unknown as { navigation?: EventTarget }
+    navigation?.addEventListener("navigate", (event) => { if (leaves((event as Event & { destination: { url: string } }).destination.url) && stop()) event.preventDefault() }, true)
+    // A frame that the page fills itself can print before the browser has told of it. It keeps its window as it is filled.
+    const inner = (frame: Window | null | undefined) => { try { if (frame) guard(frame as Guarded) } catch { /* Another site's, which the browser tells of. */ } }
+    const all = () => { for (let i = 0; i < w.length; i++) inner(w[i]) }
+    for (const name of ["contentWindow", "contentDocument"] as const) {
+      const was = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, name)!, window = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, "contentWindow")!.get!
+      Object.defineProperty(w.HTMLIFrameElement.prototype, name, { ...was, get(this: HTMLIFrameElement) { inner(window.call(this)); return was.get!.call(this) } })
     }
-    window.open = function (address?: string | URL, ...more: [string?, string?]) {
-      if (state.on && address !== undefined && leaves(String(address).trim())) { state.count++; return null }
-      return open.call(window, address, ...more)
-    }
-    const { navigation } = window as unknown as { navigation?: EventTarget }
-    navigation?.addEventListener("navigate", (event) => {
-      if (!state.on || !leaves((event as Event & { destination: { url: string } }).destination.url)) return
-      event.preventDefault()
-      state.count++
-    }, true)
-    Object.defineProperty(all, key, { value: state })
+    document.addEventListener("load", all, true)
+    new w.MutationObserver(all).observe(document, { childList: true, subtree: true })
+    all()
   }
-  const state = all[key]
-  if (state && what !== "count") state.on = what === "keep"
-  return state?.count ?? 0
+  if (what === "keep") guard(own)
+  if (own[key] && what !== "count") state.on = what === "keep"
+  return state.count
 }
 /** By document. `only`: this one alone. */
 const inPageOf = async (tab: number, what: "keep" | "let go" | "count", only?: string): Promise<Map<string, number>> => {

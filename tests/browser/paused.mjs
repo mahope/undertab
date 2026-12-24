@@ -1,5 +1,6 @@
-// While the user has the tab, the agent is paused (or all are stopped). Is a password that the page shows as text still
-// hidden after Continue? node paused.mjs <chrome|vivaldi> <none|pause|stop>
+// While the user has the tab, the agent is paused (or all are stopped). Or the user logs in in its tab without having been given it.
+// Is a password that the page shows as text still
+// hidden after Continue? node paused.mjs <chrome|vivaldi> <none|pause|stop|visit>
 import { report, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -15,17 +16,17 @@ const site = await serve({
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab), cases = {}
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/start") })
-  const wait = a.ask({ do: "handoff", tab, message: "Please log in" })
-  const h = await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === tab), "the handover")
+  const given = how !== "visit", wait = given ? a.ask({ do: "handoff", tab, message: "Please log in" }) : us.tell("visit", { tab }).then(() => ({ back: "never given" }))
+  const h = given && await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === tab), "the handover")
   if (how === "pause") await us.tell("pauseAgent", { id: a.id })
   if (how === "stop") await us.tell("stop")
   // The user follows the link, types the password and presses Show.
   const inPage = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab}},world:"MAIN",func:()=>{${code}}}))[0].result`)
   await inPage("go.click()")
-  await until(async () => (await inPage("return document.title")) === "login", "the login page"); await sleep(600)
+  await until(async () => (await inPage("return document.title").catch(() => "")) === "login", "the login page"); await sleep(600)
   await inPage("p.value='hunter2-horse';p.dispatchEvent(new Event('input'));eye.click()")
   await until(() => typed === "hunter2-horse", "the typing", 5000)
-  await us.tell("continue", { tab, since: h.since })
+  if (given) await us.tell("continue", { tab, since: h.since })
   if (how === "pause") await us.tell("resumeAgent", { id: a.id })
   if (how === "stop") await us.tell("resume")
   const first = await wait, r = await a.ask({ do: "read", tab })
