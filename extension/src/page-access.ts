@@ -232,6 +232,7 @@ export async function follow(target: Target, frame: Frame, click: Page.Click): P
   let { changed } = click
   // A link is expected to lead somewhere, so other changes do not end the wait.
   const leads = !!click.hit.deed.target.href && !click.hit.newTab, enough = () => (leads ? changed.includes("address") : changed.length > 0), from = Date.now()
+  let moved = 0
   while (!enough()) {
     // Heard before looking, or what comes in between is not noticed.
     const stir = stirred(target.tab, frame.document, true)
@@ -239,8 +240,8 @@ export async function follow(target: Target, frame: Frame, click: Page.Click): P
       changed = (await askPage(target, frame, { do: "seen" }, 2000)).changed ?? changed
       const next = CLICK_MS.find((ms) => ms > Date.now() - from)
       if (enough() || !next) break
-      // Not more often than this on a page that never rests.
-      if (await within(next - (Date.now() - from), stir.moved)) await pause(20)
+      // At once the first time, and then not more often than this on a page that never rests.
+      if (await within(next - (Date.now() - from), stir.moved) && moved++) await pause(20)
     } catch (e) {
       if ((e as Failure).code === "page_gone") changed = [...changed, "left"]
       break
