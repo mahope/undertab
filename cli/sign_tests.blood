@@ -51,8 +51,21 @@ test "who may read a key on Windows" {
     }
     for bad in [
         "", "D:", "D:NO_ACCESS_CONTROL", "D:(A;;FR;;;WD)", "D:AI(A;ID;FA;;;SY)(A;ID;0x1200a9;;;BU)(A;ID;FA;;;$me)", "D:(A;;FA;;;AU)", "D:(A;;FA;;;$me)(A;;FR;;;S-1-5-21-1111111111-2222222222-3333333333-1002)"
+        // What `%APPDATA%` gave on a real computer: another program's account may read there.
+        "D:AI(A;OICIID;0x1200a9;;;S-1-5-21-1-2-3-1005)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-1-2-3-1001)"
         "D:(A;;FR;;;S-1-5-21-1111111111-2222222222-3333333333-513)", "D:(XA;;FR;;;$me;(a))", "D:(A;;FA)"
     ] {
         assert !is_private(bad)
     }
+}
+
+test "a key file on Windows is closed to all but three" {
+    let me = "S-1-5-21-1-2-3-1001"
+    assert user_in("\"desk\\æøå\",\"$me\"\r\n") is .Some(got) && got == me
+    for bad in ["", me.clone(), "\"desk\\someone\",\"S-1-5-32-545\"", "\"a\",\"$me:F /grant *S-1-1-0\"", "\"a\",\"$me\",\"b\""] { assert user_in(bad) is .None }
+    let args = closing("C:\\x\\a.key", me)
+    assert args.contains("/inheritance:r")
+    // What Windows makes of these words.
+    assert is_private("D:PAI(A;;FA;;;$me)(A;;FA;;;SY)(A;;FA;;;BA)")
+    for a in args { assert !a.starts_with("*") || a == "*$me:F" || a == "*S-1-5-18:F" || a == "*S-1-5-32-544:F" }
 }

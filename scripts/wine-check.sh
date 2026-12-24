@@ -56,4 +56,46 @@ C
 $gcc "$work/line.c" -o "$work/line.exe"
 said=$(wine "$work/line.exe" "Z:${work//\//\\}\\host.exe" 2>&1 || true)
 must "letters outside ASCII are taken" sh -c '! echo "$1" | grep -q UTF-8 && echo "$1" | grep -q -- --frame' _ "$said"
+
+# `key` closes the file while it is empty, and keeps no key in one that others can read. Wine's own icacls does
+# nothing and its whoami knows no csv, so these stand in for them, with what they print on Windows. This icacls
+# writes down what it is told, and gives the list in the file `list`.
+cat > "$work/icacls.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+int main(int c, char **v) {
+  FILE *f = fopen(v[1], "rb"), *o; long size = -1; char list[600] = ""; int i;
+  if (f) { fseek(f, 0, SEEK_END); size = ftell(f); fclose(f); }
+  if (c > 3 && !strcmp(v[2], "/save")) {
+    if ((f = fopen("C:\\list", "rb"))) { fgets(list, 600, f); fclose(f); }
+    if (!(o = fopen(v[3], "wb"))) return 1;
+    for (i = 0; list[i]; i++) { fputc(list[i], o); fputc(0, o); }
+    fclose(o); return 0;
+  }
+  o = fopen("C:\\told", "ab"); fprintf(o, "%ld", size);
+  for (i = 2; i < c; i++) fprintf(o, " %s", v[i]);
+  fprintf(o, "\n"); fclose(o); return 0;
+}
+C
+drive=$WINEPREFIX/drive_c secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+save() { printf %s "$secret" | "$work/host" key helper --replace; }
+key() { find "$drive/users" -path '*undertab*' -type f ! -name '*.host.json'; }
+must "a key is not kept when Windows does not say who the user is" not save
+must "and nothing of it is left" test -z "$(key)"
+me=S-1-5-21-1-2-3-1001
+cat > "$work/whoami.c" <<C
+#include <stdio.h>
+int main(void) { puts("\\"desk\\\\someone\\",\\"$me\\""); return 0; }
+C
+export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;whoami.exe=n;icacls.exe=n"
+$gcc "$work/whoami.c" -o "$drive/windows/system32/whoami.exe"
+must "nor when it cannot be closed" not save # There is no icacls that may be used yet.
+$gcc "$work/icacls.c" -o "$drive/windows/system32/icacls.exe"
+printf 'D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;S-1-5-21-1-2-3-1005)(A;;FA;;;%s)' "$me" > "$drive/list"
+must "nor when others still can" not save
+must "and nothing of it is left" test -z "$(key)"
+printf 'D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;%s)' "$me" > "$drive/list"
+must "it is kept in a file that is closed" save
+must "with the key in it" grep -q "$secret" "$(key)"
+must "and the file was empty when it was closed" sh -c '! grep -v "^0 /inheritance:r /grant:r \*$2:F \*S-1-5-18:F \*S-1-5-32-544:F /q" "$1"' _ "$drive/told" "$me"
 echo "all under Wine: passed"

@@ -446,7 +446,7 @@ priv fn diagnose(o: Options) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.F
 }
 
 /// Puts a key where calls look for it, in a file only this user can read.
-priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
+priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if !is_agent_name(name) { return wrong(o, "a name is lower-case letters, digits and hyphens, at most 64") }
     let path = key_file(name) ?? return failed(o, NO_KEY, "no_key", "no folder for keys; set HOME")
     if !replace && (std.sys.Fs.exists(path) ?? true) { return failed(o, NO_KEY, "no_key", "there is a key at $path already; use --replace") }
@@ -460,6 +460,13 @@ priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env
         let _ = make_folders(path)?
         // Made with these rights, not given them afterwards, and in place all at once.
         let file = std.sys.AtomicFile.create(path, 0o600)?
+        // Windows gives it the folder's rights instead, so there it is closed while it is still empty.
+        if std.path.host_flavor() is .Windows {
+            if (try close_to_others(std.sys.AtomicFile.temp_path(file).to_str_lossy())) is .Err(NoKey { why }) {
+                std.sys.AtomicFile.abort(move file)
+                return failed(o, NO_KEY, "no_key", why)
+            }
+        }
         if (try file.write_all(std.bytes.of_str("${std.enc.base64_str(secret, .UrlNoPad)}\n"))) is .Err(e) {
             std.sys.AtomicFile.abort(move file)
             fail e
