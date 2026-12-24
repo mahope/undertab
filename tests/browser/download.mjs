@@ -146,7 +146,7 @@ const out = await withLab(kind, options, async (lab) => {
     await us.inHidden(`await chrome.tabs.remove(${theirs})`)
     // An agent that is removed leaves its tabs to the user, whose files are not stopped.
     const c = await lab.agent(), left = (await c.must({ do: "open", url: site.at("shop.test", "/page") })).tab
-    const stops = () => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${left}},world:"MAIN",func:()=>globalThis[Symbol.for("undertab.files")]?.on??null}))[0].result`)
+    const stops = () => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${left}},world:"MAIN",func:()=>globalThis[Symbol.for("undertab.files")]?.all.on??null}))[0].result`)
     await c.ask({ do: "click", tab: left, selector: "#plain" })
     const before = await stops()
     await us.tell("removeAgent", { id: c.id })

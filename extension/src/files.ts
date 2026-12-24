@@ -34,7 +34,7 @@ export function guardFiles(state: () => State_): Promise<void> {
     const others = coming ? (await chrome.tabs.query({})).map((t) => t.id!).filter((t) => !agents.includes(t)) : []
     const where = coming ? { excludedTabIds: [-1, ...others] } : { tabIds: agents }, resourceTypes = ["main_frame", "sub_frame"] as chrome.declarativeNetRequest.ResourceType[]
     /** Paths on the site itself. In these patterns a bare `?` stands for any sign, so that one is written `\\?`. */
-    const inside = ["http:*", "https:*", "/*", "\\?*", "#*", "./*", "../*"], leads = (values: string[], not: string) => ({ responseHeaders: [{ header: "location", values }], excludedResponseHeaders: [{ header: "location", values: [...inside, not] }] })
+    const inside = ["http:*", "https:*", "/*", "\\?*", "#*", "./*", "../*"], leads = (values: string[], not: string) => ({ responseHeaders: [{ header: "location", values }], excludedResponseHeaders: [{ header: "location", values: [...inside, "*;jsessionid=*", not] }] })
     /** An answer that leads to neither a web page nor a path: `tel:1`, but not `login?next=http://a`. Then `app://a?next=http://b`. */
     const elsewhere = leads(["*:*"], "*\\?*:*"), withAddress = leads(["*://*\\?*"], "*\\?*://*\\?*")
     const rules = [
@@ -121,14 +121,14 @@ const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some
  */
 const keepIn = (what: "keep" | "click" | "let go" | "count"): number => {
   /** `all` is shared with the frames that a page fills itself. The count is each window's own, or a new frame would seem to have done what the page did. */
-  type State = { all: { on: boolean; clicked: number }; count: number }
+  type State = { all: { on: boolean; clicked: number }; count: number; watch: () => void }
   type Guarded = Window & typeof globalThis & Record<symbol, State | undefined>
   const key = Symbol.for("undertab.files"), own = globalThis as unknown as Guarded, all = own[key]?.all ?? { on: true, clicked: 0 }
   /** An address that the browser gives to another program. */
   const leaves = (address: string) => /^(?!(https?|wss?|javascript|blob|data|about|file|filesystem|chrome|chrome-extension|vivaldi):)[a-z][a-z0-9+.-]*:/i.test(address)
   const guard = (w: Guarded): void => {
-    if (w[key]) return
-    const state: State = { all, count: 0 }
+    if (w[key]) return w[key].watch()
+    const state: State = { all, count: 0, watch: () => {} }
     Object.defineProperty(w, key, { value: state })
     const { document, print, open } = w, { click } = w.HTMLElement.prototype, { dispatchEvent } = w.EventTarget.prototype, { execCommand } = w.Document.prototype
     /** Counts it, unless the user has the tab, or has just pressed something in this page themselves. A real click of an agent's looks the same, so not right after one. */
@@ -143,21 +143,32 @@ const keepIn = (what: "keep" | "click" | "let go" | "count"): number => {
     navigation?.addEventListener("navigate", (event) => { if (leaves((event as Event & { destination: { url: string } }).destination.url) && stop()) event.preventDefault() }, true)
     // A frame that the page fills itself can print before the browser has told of it. It keeps its window as it is filled.
     const inner = (frame: Window | null | undefined) => { try { if (frame) guard(frame as Guarded) } catch { /* Another site's, which the browser tells of. */ } }
-    const frames = () => { for (let i = 0; i < w.length; i++) inner(w[i]) }
+    const frames = () => { for (let i = 0; i < w.length; i++) inner(w[i]) }, FRAME = "iframe, frame, object, embed"
+    /** Whether a change brings a frame. A page that changes often must not pay for the frames it has. */
+    const brings = ({ addedNodes }: MutationRecord) => { for (const n of addedNodes) if (n instanceof w.Element && (n.matches(FRAME) || (n.firstElementChild && n.querySelector(FRAME)))) return true; return false }
     for (const name of ["contentWindow", "contentDocument"] as const) {
       const was = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, name)!, window = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, "contentWindow")!.get!
       Object.defineProperty(w.HTMLIFrameElement.prototype, name, { ...was, get(this: HTMLIFrameElement) { inner(window.call(this)); return was.get!.call(this) } })
     }
-    document.addEventListener("load", frames, true)
-    new w.MutationObserver(frames).observe(document, { childList: true, subtree: true })
-    frames()
+    // Not in the user's tab. It begins again if an agent gets the tab back.
+    let watching = false
+    const observer = new w.MutationObserver((changes) => { if (!all.on) end(); else if (w.length && changes.some(brings)) frames() }), loaded = ({ target }: Event) => { if (target instanceof w.Element && target.matches(FRAME)) frames() }
+    const end = () => { watching = false; observer.disconnect(); document.removeEventListener("load", loaded, true) }
+    state.watch = () => {
+      if (watching || !all.on) return
+      watching = true
+      document.addEventListener("load", loaded, true)
+      observer.observe(document, { childList: true, subtree: true })
+      frames()
+    }
+    state.watch()
     // How pages open an app: a frame at its address.
     const { prototype } = w.HTMLIFrameElement, src = Object.getOwnPropertyDescriptor(prototype, "src")!, { setAttribute } = w.Element.prototype
     Object.defineProperty(prototype, "src", { ...src, set(this: HTMLIFrameElement, address: string) { if (!(leaves(String(address).trim()) && stop())) src.set!.call(this, address) } })
     prototype.setAttribute = function (this: HTMLIFrameElement, name: string, value: string) { if (!(String(name).toLowerCase() === "src" && leaves(String(value).trim()) && stop())) setAttribute.call(this, name, value) }
   }
-  if (what === "keep" || what === "click") guard(own)
   if (what !== "count") all.on = what !== "let go"
+  if (what === "keep" || what === "click") guard(own)
   if (what === "click") all.clicked = Date.now()
   return own[key]?.count ?? 0
 }

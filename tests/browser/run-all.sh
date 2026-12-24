@@ -15,7 +15,7 @@ names=" ${*:-messaging frames typing clicks outline fill press steps recover hos
 mkdir -p build/results
 one() { # result name, script, arguments
   local name=$1; shift
-  if timeout 115 node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
+  if timeout 175 node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
   then echo "done   $name"; else echo "FAILED $name: $(grep -m1 -E 'Error|limit' "build/results/$name.err")"; return 1; fi
 }
 browser() {

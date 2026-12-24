@@ -3,7 +3,7 @@
 // node dialogs.mjs <chrome|vivaldi> <click|real|itself|frames|ordinary> [part of a name]
 import fs from "node:fs"
 import path from "node:path"
-import { load, report, said, sleep, suite, withLab } from "./lab.mjs"
+import { load, report, said, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve, to } from "./own-site.mjs"
 
@@ -23,7 +23,9 @@ const names = Object.keys(FRAMES), ADD = "const add=(how)=>{const f=document.cre
 const site = await serve({
   ...Object.fromEntries(names.map((name, i) => [`/way${i}`, () => `<title>w</title><h1>Page</h1><p id=o></p><button id=b onclick="go()">Show</button><script>${ADD}function go(){o.textContent="went on";${FRAMES[name]}}</script>`])),
   ...Object.fromEntries(names.map((name, i) => [`/self${i}`, () => `<title>s</title><h1>Page</h1><p id=o></p><script>${ADD}setTimeout(()=>{o.textContent="went on";${FRAMES[name]}},300)</script>`])),
-  "/app": () => to("undertabtest://open?next=http://a.test/"), "/login": () => to("in?next=http://a.test/:x"), "/in": () => "<title>in</title><h1>Log in</h1>",
+  "/app": () => to("undertabtest://open?next=http://a.test/"), "/login": () => to("in?next=http://a.test/:x"), "/java": () => to("in;jsessionid=0000abc:1d2e"), "/in;jsessionid=0000abc:1d2e": () => "<title>in</title><h1>Log in</h1>",
+  "/many": (u) => `<title>many</title><h1>Many</h1><p id=d></p>${`<iframe src="http://other.test:${u.port}/in"></iframe>`.repeat(30)}`,
+  "/in": () => "<title>in</title><h1>Log in</h1>",
   "/go": () => to("tel:+4500000000"), "/receipt": () => "<h1>Receipt</h1>", "/ordinary": () => `<title>x</title><h1>Around</h1><iframe src="/receipt"></iframe><iframe srcdoc="<h1>Written</h1>"></iframe>`,
   "/p": () => `<title>p</title><h1>Page</h1><button id=print onclick="print()">Show</button> <a id=mail href="mailto:someone@shop.example">Write to us</a>
 <a id=tel href="tel:+4500000000">Call us</a> <a id=own href="undertabtest:x">Open the app</a> <button id=script onclick="location='mailto:other@shop.example'">Help</button>
@@ -63,13 +65,24 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
   } else if (how === "ordinary") {
     const { title, tab } = await a.must({ do: "open", url: site.at("shop.test", "/login") })
     cases["a path with an address in it is no other program"] = { pass: title === "in", title, tab }
-    // Vivaldi 8.3 goes down here, if we set a header for frames. It asks the user about their own page, so their typing is looked at first.
+    const { title: old, tab: java } = await a.must({ do: "open", url: site.at("shop.test", "/java") })
+    cases["nor is one with an old session in it"] = { pass: old === "in", title: old, tab: java }
+    const us = await ours(lab), inPage = (tab, code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab}},world:"MAIN",func:async()=>{${code}}}))[0].result`)
+    // Many small changes, each heard by itself, beside frames of another site: in the user's own tab, the agent's, and one that the user keeps.
+    const url = site.at("shop.test", "/many"), run = "let best=1e9;for(let r=0;r<3;r++){const t=performance.now();for(let i=0;i<5000;i++){d.textContent=i;await null}best=Math.min(best,performance.now()-t)}return best"
+    const theirs = await us.inHidden(`return (await chrome.tabs.create({url:${JSON.stringify(url)},active:false})).id`), { tab: many } = await a.must({ do: "open", url })
+    await sleep(1500)
+    const ms = { user: await inPage(theirs, run), agent: await inPage(many, run) }
+    cases["a page with frames is not slowed"] = { pass: ms.agent < ms.user * 8 + 100, ms }
     calm = await user()
-    const us = await ours(lab), way = names.indexOf("a redirect in a frame")
-    await us.inHidden(`return chrome.tabs.create({ active: false, url: ${JSON.stringify(site.at("shop.test", `/self${way}`))} })`)
+    // Under a header for frames, Vivaldi 8.3 goes down here. Without one it asks the user about their own page, so their typing is looked at before.
+    const way = names.indexOf("a redirect in a frame"), { tab: kept } = await a.must({ do: "open", url: site.at("shop.test", `/way${way}`) }), wait = a.ask({ do: "handoff", tab: kept, message: "Yours" })
+    const h = await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === kept), "the handover")
+    await us.tell("keep", { tab: kept, since: h.since }); await wait
+    await inPage(kept, "go()").catch(() => {})
     await sleep(2500)
-    const after = await a.ask({ do: "read", tab, timeoutMs: 5000 })
-    cases["a frame in a tab of the user that is sent to another program leaves the browser up"] = { pass: /Log in/.test(after.outline ?? ""), read: said(after) }
+    const after = await a.ask({ do: "read", tab, timeoutMs: 5000 }).catch((e) => ({ error: e.message }))
+    cases["a frame that goes to another program in a kept tab leaves the browser up"] = { pass: /Log in/.test(after.outline ?? ""), read: said(after) }
   } else if (how === "frames") {
     // One window that opens spoils the rest, so the first that fails says where to look.
     for (const [i, name] of names.entries()) if (name.includes(only)) for (const way of ["way", "self"]) {

@@ -272,6 +272,6 @@ export function share(lab) { shared = lab; lab.shared = true; lab.reports = [] }
 export async function withLab(kind, options, body) {
   if (shared) return body(shared)
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, 100_000)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, options.limitMs ?? 100_000)
   try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

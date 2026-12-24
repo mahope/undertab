@@ -129,7 +129,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   // A page that hangs does not keep the tab from the user, and the call's own time is not used up on it.
   const { tab: slow } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
-  const inSlow = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{${code}}}))[0].result`), stops = () => inSlow("return globalThis[Symbol.for('undertab.files')]?.on??null")
+  const inSlow = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{${code}}}))[0].result`), stops = () => inSlow("return globalThis[Symbol.for('undertab.files')]?.all.on??null")
   const pressed = said(await ask({ do: "click", tab: slow, selector: "#more" })), agents = await stops()
   // Not with a timer: those run once a second in a tab behind.
   void inSlow("const end=Date.now()+10000;while(Date.now()<end);")
