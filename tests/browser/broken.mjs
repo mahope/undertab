@@ -138,7 +138,7 @@ const M = [
   ["no way back to downloads in the settings", "download", ["asks"], "settings-page.js", /part\.hidden = !asks;/, "", "the settings to tell of it"],
   ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
   ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
-  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, ""],
+  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, "", "the settings to tell of it"],
   ["code goes on after its time", "script", [], "worker.js", /if \(signal\.aborted && r\.coded\.some\([^\n]*\n?[^;]*;/, ""],
   ["a loop is left running", "script", [], "code.js", /if \(stuck\)/, "if (false)", "nothing"],
   ["code goes on after the right for it", "script", [], "worker.js", /changed\(\) \{ changed\(\); void endRefusedCode\(\); \}/, "changed() { changed(); }"],
