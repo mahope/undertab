@@ -45,7 +45,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     others[name] = (await a.ask({ tab, timeoutMs: 4000, ...ask, ...(["click", "fill"].includes(name) && { selector: '#p[value^="K"]' }) })).error
   cases["nor in another call"] = { pass: Object.values(others).every((e) => e === "not_supported"), others }
   cases["other selectors work on the page"] = { pass: (await asks("#p")) === "ok" && (await asks("input[name=smtp_password]")) === "ok" && (await asks("#p[value]")) === "ok" && (await asks("#none")) === "not_found" && (await asks('button[value="go"]')) === "not_found" }
-  cases["a button's name does not help"] = { pass: (await asks('#button[value^="K"]')) === "not_supported" && (await asks('button [value^="K"]')) === "not_supported" && (await asks('button[value="go"] ~ [value^="K"]')) === "not_supported" }
+  cases["a button's name does not help"] = { pass: (await asks('#button[value^="K"]')) === "not_supported" && (await asks('#l\u00f8button[value^="K"]')) === "not_supported" && (await asks('button [value^="K"]')) === "not_supported" && (await asks('button[value="go"] ~ [value^="K"]')) === "not_supported" }
   const { tab: card } = await a.must({ do: "open", url: site.at("shop.test", "/card") }), months = {}
   for (const s of ["option:checked:nth-child(7)", "option:default:nth-child(7)", "option[selected]:nth-child(7)", "option[selected][value='7']", "option:default:nth-child(6)", ":has(> [SELECTED]:nth-child(6))"]) months[s] = (await a.ask({ do: "read", tab: card, selector: s })).error ?? "ok"
   cases["nor is the month of a card told"] = { pass: Object.values(months).every((m) => m === "not_supported"), months }

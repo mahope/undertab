@@ -1,6 +1,6 @@
 // What a page in a background tab can make the browser itself show: its print window, and other programs for `tel:`,
 // `mailto:` and addresses of an app's own. After a click, and by the page alone. Nothing may start, and the user's typing goes on.
-// node dialogs.mjs <chrome|vivaldi> <click|itself|frames> [part of a name]
+// node dialogs.mjs <chrome|vivaldi> <click|real|itself|frames|ordinary> [part of a name]
 import fs from "node:fs"
 import path from "node:path"
 import { load, report, said, sleep, suite, withLab } from "./lab.mjs"
@@ -13,7 +13,7 @@ const page = (script) => () => `<title>a</title><h1>Page</h1><p id=o></p><script
 const FRAMES = {
   "a frame at tel:": "add((f)=>f.src='tel:+4500000000')", "a frame at an app's address": "add((f)=>f.src='undertabtest:x')", "a frame at mailto:": "add((f)=>f.src='mailto:x@shop.example')",
   "a frame that is sent there later": "const f=add();setTimeout(()=>f.src='tel:+4500000000',300)",
-  "a redirect of the page": "location='/go'", "a redirect in a frame": "add((f)=>f.src='/go')",
+  "a redirect of the page": "location='/go'", "a redirect to an app with an address in it": "location='/app'", "a redirect in a frame": "add((f)=>f.src='/go')",
   "a filled frame that prints as it loads": "add((f)=>{f.srcdoc='<h1>Receipt</h1>';f.onload=()=>f.contentWindow.print()})",
   "a filled frame that prints by itself": "add((f)=>f.srcdoc='<h1>Receipt</h1><script>print()<\\/script>')",
   "a written frame that prints at once": "const f=add();f.contentDocument.write('<h1>Receipt</h1>');f.contentDocument.close();f.contentWindow.print()",
@@ -23,18 +23,20 @@ const names = Object.keys(FRAMES), ADD = "const add=(how)=>{const f=document.cre
 const site = await serve({
   ...Object.fromEntries(names.map((name, i) => [`/way${i}`, () => `<title>w</title><h1>Page</h1><p id=o></p><button id=b onclick="go()">Show</button><script>${ADD}function go(){o.textContent="went on";${FRAMES[name]}}</script>`])),
   ...Object.fromEntries(names.map((name, i) => [`/self${i}`, () => `<title>s</title><h1>Page</h1><p id=o></p><script>${ADD}setTimeout(()=>{o.textContent="went on";${FRAMES[name]}},300)</script>`])),
+  "/app": () => to("undertabtest://open?next=http://a.test/"), "/login": () => to("in?next=http://a.test/:x"), "/in": () => "<title>in</title><h1>Log in</h1>",
   "/go": () => to("tel:+4500000000"), "/receipt": () => "<h1>Receipt</h1>", "/ordinary": () => `<title>x</title><h1>Around</h1><iframe src="/receipt"></iframe><iframe srcdoc="<h1>Written</h1>"></iframe>`,
   "/p": () => `<title>p</title><h1>Page</h1><button id=print onclick="print()">Show</button> <a id=mail href="mailto:someone@shop.example">Write to us</a>
 <a id=tel href="tel:+4500000000">Call us</a> <a id=own href="undertabtest:x">Open the app</a> <button id=script onclick="location='mailto:other@shop.example'">Help</button>
-<button id=window onclick="window.open('tel:+4500000000')">Overview</button> <button id=plain onclick="o.textContent='shown'">Show more</button><p id=o></p>`,
+<button id=window onclick="window.open('tel:+4500000000')">Overview</button> <button id=plain onclick="o.textContent='shown'">Show more</button> <button id=frame onclick="document.body.append(Object.assign(document.createElement('iframe'),{srcdoc:'<h1>Details</h1>'}));o.textContent='framed'">Show details</button><p id=o></p>`,
   "/print": page("print()"), "/tel": page("location = 'tel:+4500000000'"), "/mail": page("location = 'mailto:someone@shop.example'"), "/own": page("location.href = 'undertabtest:x'"),
   "/frame": (u) => `<title>f</title><h1>Around</h1><iframe src="http://other.test:${u.port}/print"></iframe><iframe src="http://other.test:${u.port}/tel"></iframe>`,
 })
-const out = await withLab(kind, how === "click" ? { args: DEVTOOLS } : {}, async (lab) => {
+const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DEVTOOLS } : {}, async (lab) => {
   const bin = path.join(path.dirname(lab.portFile), "bin"), log = path.join(bin, "started")
   // What the browser starts another program with.
   for (const n of ["xdg-open", "xdg-email", "gio"]) fs.writeFileSync(`${bin}/${n}`, `#!/bin/sh\necho "${n} $*" >> ${log}\n`, { mode: 0o755 })
   const a = await lab.agent(), { cases, user } = await suite(lab, a), seen = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [])
+  let calm
   if (how === "click") {
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/p") })
     for (const id of ["print", "tel", "own", "mail", "script", "window"]) {
@@ -44,12 +46,30 @@ const out = await withLab(kind, how === "click" ? { args: DEVTOOLS } : {}, async
     }
     const plain = await a.ask({ do: "click", tab, selector: "#plain" })
     cases["a click that only shows something"] = { pass: plain.changed === true, click: said(plain) }
+    const frame = await a.ask({ do: "click", tab, selector: "#frame" })
+    cases["a click that shows a frame, after something was stopped"] = { pass: frame.changed === true, click: said(frame) }
     // The user's own tab does as it always did. The print window would stay open here, so it is a stand-in that is asked.
     const us = await ours(lab), wait = a.ask({ do: "handoff", tab, message: "Yours" })
     await sleep(700)
     const inPage = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab}},world:"MAIN",func:()=>{${code}}}))[0].result`)
     cases["with the user the page may go to another program again"] = { ...await inPage("let stopped;navigation.addEventListener('navigate',(e)=>{stopped=e.defaultPrevented;e.preventDefault()});try{location='tel:+4500000000'}catch{}return{pass:stopped===false,stopped}") }
     void wait
+  } else if (how === "real") {
+    const us = await ours(lab), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/p") })
+    await us.tell("setRealClicks", { site: "shop.test", on: true })
+    const r = await a.ask({ do: "click", tab, selector: "#script", real: true, timeoutMs: 8000 })
+    await sleep(1000)
+    cases["a real click starts no program"] = { pass: r.error === "not_supported" && /wanted to print/.test(r.message) && !seen().length, click: said(r), message: r.message, started: seen() }
+  } else if (how === "ordinary") {
+    const { title, tab } = await a.must({ do: "open", url: site.at("shop.test", "/login") })
+    cases["a path with an address in it is no other program"] = { pass: title === "in", title, tab }
+    // Vivaldi 8.3 goes down here, if we set a header for frames. It asks the user about their own page, so their typing is looked at first.
+    calm = await user()
+    const us = await ours(lab), way = names.indexOf("a redirect in a frame")
+    await us.inHidden(`return chrome.tabs.create({ active: false, url: ${JSON.stringify(site.at("shop.test", `/self${way}`))} })`)
+    await sleep(2500)
+    const after = await a.ask({ do: "read", tab, timeoutMs: 5000 })
+    cases["a frame in a tab of the user that is sent to another program leaves the browser up"] = { pass: /Log in/.test(after.outline ?? ""), read: said(after) }
   } else if (how === "frames") {
     // One window that opens spoils the rest, so the first that fails says where to look.
     for (const [i, name] of names.entries()) if (name.includes(only)) for (const way of ["way", "self"]) {
@@ -67,7 +87,7 @@ const out = await withLab(kind, how === "click" ? { args: DEVTOOLS } : {}, async
     const { outline = "" } = open.tab === undefined ? {} : await a.ask({ do: "read", tab: open.tab, timeoutMs: 3000 })
     cases[`the page itself: ${id}`] = { pass: seen().length === before && outline.includes("went on"), open: said(open), outline, started: seen().slice(before) }
   }
-  return { kind, version: lab.version, load: load(), cases, user: await user() }
+  return { kind, version: lab.version, load: load(), cases, user: calm ?? await user() }
 })
 report(out)
 process.exit(process.exitCode ?? 0)

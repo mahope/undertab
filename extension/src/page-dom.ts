@@ -367,7 +367,7 @@ namespace Page {
     const rule = sheet.cssRules[0]
     if (sheet.cssRules.length !== 1 || !rule || !("selectorText" in rule)) throw new Error("no selector")
     // What a button or a radio button is worth is no secret, and it is how many pages tell them apart.
-    const text = String(rule.selectorText).replace(/(?<![\w#.:\\-])(button|input\[type="?(radio|checkbox|submit|button)"?\])\[value[~|^$*]?="[^"\\]*"( [is])?\]/gi, "$1")
+    const text = String(rule.selectorText).replace(/(?<=^|[\s>+~,(])(button|input\[type="?(radio|checkbox|submit|button)"?\])\[value[~|^$*]?="[^"\\]*"( [is])?\]/gi, "$1")
     const asked = /\[([^\]"'=]*\|)?value\s*[~|^$*]?=/i.test(text), chosen = /:checked|:default|\[([^\]"'=]*\|)?selected/i.test(text)
     return (asked && [...every("input,textarea")].some(secret)) || ((asked || chosen) && [...every("select")].some(secret))
   }

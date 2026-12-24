@@ -171,13 +171,16 @@ const M = [
   ["the page may print", "dialogs", ["click"], "files.js", /w\.print = function \(\) \{ if \(!stop\(\)\)/, "w.print = function () { if (false)"],
   ["the page may go to other programs", "dialogs", ["click"], "files.js", /&& stop\(\)\)\s*event\.preventDefault\(\);/, "&& false) ;"],
   ["the page may open other programs in a new tab", "dialogs", ["click"], "files.js", /address !== undefined && leaves\(/, "false && leaves("],
-  ["a frame may go to another program", "dialogs", ["vivaldi", "frames"], "files.js", /\{ id: 4, action[^\n]*\n/, "\n"],
-  ["a redirect may go to another program", "dialogs", ["vivaldi", "frames", "a redirect of"], "files.js", /\{ id: 5, action[^\n]*\n/, "\n"],
-  ["a frame that the page fills may print", "dialogs", ["vivaldi", "frames"], "files.js", /for \(let i = 0; i < w\.length; i\+\+\)\s*inner\(w\[i\]\);/, ""],
+  ["a frame may go to another program", "dialogs", ["vivaldi", "frames", "at tel"], "files.js", /leaves\(String\(address\)\.trim\(\)\) && stop\(\)\)\)/, "false))"],
+  ["a redirect may go to another program", "dialogs", ["vivaldi", "frames", "a redirect of"], "files.js", /\{ id: 4, action[^\n]*\n/, "\n"],
+  ["paths with an address in them taken for another program", "dialogs", ["chrome", "ordinary"], "files.js", /, "\*\\\\\?\*:\*"\)/, ', "none")'],
+  ["what the page did before counted as a new frame's", "dialogs", ["click"], "files.js", /const state = \{ all, count: 0 \}/, "const state = own[key] ?? { all, count: 0 }"],
+  ["a real click taken for the user's", "dialogs", ["real"], "files.js", /Date\.now\(\) - all\.clicked > 10_?000 && /, ""],
+  ["a frame that the page fills may print", "dialogs", ["vivaldi", "frames"], "files.js", /for \(let i = 0; i < w\.length; i\+\+\)\s*inner\(w\[i\]\);/, "0;"],
   ["pages that the user goes to by themselves not marked", "paused", ["visit"], "worker.js", /if \(r\.ownerOf\(tab\) === undefined\)\n\s*return;\n(?=[^]{0,200}void markSecrets)/, "if (!r.isWithUser(tab))\n return;\n"],
   ["the choice in a secret list told", "guess", [], "page-dom.js", /asked \|\| chosen/, "false"],
   ["only clicks are guarded against the browser's own dialogs", "dialogs", ["itself"], "worker.js", /keepNew\(tab(Id, documentId)?\)/g, "0"],
-  ["the user's tab guarded too", "dialogs", ["click"], "files.js", /state\.on && !\(/, "!("],
+  ["the user's tab guarded too", "dialogs", ["click"], "files.js", /all\.on && !\(/, "!("],
   ["a tab that is the user's by now closed with the call", "late", [], "worker.js", /if \(r\.holds\(agent, tab\)\)/, "if (true)", "the handover"],
   ["the page opened again after stop", "late", [], "worker.js", /work\.signal\.throwIfAborted\(\);\n(?=\s*const file = ledToFile)/, ""],
   ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
@@ -194,7 +197,7 @@ for (const [name, test, args, file, from, to, vain] of chosen) {
   let verdict = "NOT APPLIED, the code looks different now", wrong = []
   if (now !== was) {
     fs.writeFileSync(target, now)
-    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(args[0] === "vivaldi" ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
+    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(/^(vivaldi|chrome)$/.test(args[0]) ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
     try {
       const out = JSON.parse(r.stdout)
       wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)
