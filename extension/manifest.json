@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "default_locale": "en",
   "name": "Undertab (test build)",
   "version": "0.0.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0dkeXvpvcUAqmbaPKTsYgIE9W7anRYBTOv0hYpLG9m1TuFz/ETeo7DcVjx90IYBK7kxhlKRuex4BWQtgjDZ+KxG8OJ+mBlk6Fdm0tq1CPyppT+XSiWkwSb/Z0x4Y82uKC3D+9fMNGUkobhoLrhmcF1vI7F5r3tGIa3c2pfMJmV0sS+giWuPJnndJTrmG1NI4znO26d1dng0Ju/WMuoNcAHxqlUfpEB2EwXApVA/72LC2cA7H8z5AVx1CQIzjoUZYAzyqeGUe1X/fOek6hugdPdnYrT6em22nspYI7lGU6lLTrykVnKesyYe+Dh4cKua1HU/Be9EdZVbSF/GGZriRkwIDAQAB",
@@ -25,7 +26,7 @@
     "<all_urls>"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   },
   "icons": {
     "16": "icon-16.png",
@@ -53,7 +54,7 @@
         "default": "Ctrl+Shift+Period",
         "mac": "Command+Shift+Period"
       },
-      "description": "Stop all agents"
+      "description": "__MSG_stop__"
     }
   }
 }

@@ -16,6 +16,9 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}]/gu
 /** More than two marks on one letter reach into the lines around it. */
 const PILED = /(\p{M}{2})\p{M}+/gu
 
+/** A name of a site where there is little room. Its end says whose it is, so that is what is kept. */
+export const siteText = (site: string, limit = 60): string => { const { text } = plain(site, 300); return text.length > limit ? `…${text.slice(1 - limit)}` : text }
+
 export function plain(from: string, limit = 200): Plain {
   const flat = from.replace(SPACE, " "), clear = flat.replace(UNSEEN, "").replace(PILED, "$1").replace(/ {2,}/g, " ").trim()
   const letters = [...clear], cut = letters.length > limit

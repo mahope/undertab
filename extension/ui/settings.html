@@ -7,58 +7,60 @@
 <link rel="stylesheet" href="ui.css">
 <script type="module" src="settings-page.js"></script>
 </head>
-<body class="page">
-<nav>
-<!-- Vivaldi leaves links out when one goes through a page with Tab, unless they have a place of their own. -->
-<a tabindex="0" href="#agents" data-word="settings.agents"></a>
-<a tabindex="0" href="#sites" data-word="settings.sites"></a>
-<a tabindex="0" href="#clicks" data-word="settings.clicks"></a>
-<a tabindex="0" href="#history" data-word="settings.history"></a>
-</nav>
+<body class="page settings">
+<nav></nav>
 <main>
-<h1 data-word="settings.title"></h1>
+<div class="lead"><h1 data-word="settings.title"></h1></div>
 <p id="fault" role="alert" hidden></p>
 <p id="told" role="status" hidden></p>
 
 <section id="agents">
 <h2 data-word="settings.agents"></h2>
+<div class="under">
+<div class="hang">
+<p data-word="settings.agentsText"></p>
+<dl id="finals-mean"></dl>
+<ul id="agent-list" class="rows"></ul>
+<div id="no-agents" class="empty" hidden><h3 data-word="settings.none"></h3><p data-word="settings.noneText"></p></div>
 <form id="add-form" class="line" novalidate>
 <div class="field">
 <label for="agent-id" data-word="settings.id"></label>
 <p class="quiet" id="agent-id-hint" data-word="settings.idHint"></p>
 <input id="agent-id" name="agent" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" aria-describedby="agent-id-hint agent-id-problem">
-<p class="problem" id="agent-id-problem" role="alert"></p>
 </div>
 <button type="submit" class="main" data-word="settings.add"></button>
+<p class="problem" id="agent-id-problem" role="alert"></p>
 </form>
-<p class="quiet" id="add-note"></p>
-<div id="secret" class="sheet" hidden></div>
-<ul id="agent-list" class="rows"></ul>
-<p id="no-agents" class="quiet" data-word="settings.none" hidden></p>
-<fieldset id="new-agents"><legend data-word="settings.newAgents"></legend><p class="quiet" data-word="settings.newAgentsText"></p></fieldset>
+<div id="secret" hidden></div>
+<details id="new-agents"><summary><strong data-word="settings.newAgents"></strong> <span id="add-note"></span></summary><fieldset><legend class="unseen" data-word="settings.newAgents"></legend><p class="quiet" data-word="settings.newAgentsText"></p></fieldset></details>
+</div>
+</div>
 </section>
 
 <section id="sites">
 <h2 data-word="settings.sites"></h2>
+<div class="under">
+<div class="hang">
 <p data-word="settings.sitesText"></p>
-<form id="find-form" class="line" novalidate>
+<form id="find-form" novalidate>
 <div class="field">
 <label for="find-site" data-word="settings.find"></label>
-<p class="quiet" id="find-hint" data-word="settings.findHint"></p>
-<input id="find-site" name="site" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="find-hint">
+<input id="find-site" name="site" type="search" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false">
 </div>
-<button type="submit" data-word="settings.find"></button>
 </form>
 <div id="found" role="status"></div>
-<h3 data-word="settings.groups"></h3>
-<ul id="groups" class="rows groups"></ul>
-<h3 data-word="settings.yours"></h3>
-<ul id="mine" class="rows"></ul>
-<p id="mine-none" class="quiet" data-word="settings.yoursNone" hidden></p>
+<div id="mine-part" hidden><h3 data-word="settings.yours"></h3><ul id="mine" class="rows"></ul></div>
+<details id="all-groups"><summary><strong data-word="settings.groups"></strong> <span id="groups-now"></span></summary><ul id="groups" class="rows groups"></ul></details>
+</div>
+</div>
 </section>
 
-<section id="clicks">
-<h2 data-word="settings.clicks"></h2>
+<section id="more">
+<h2 data-word="settings.more"></h2>
+<div class="under">
+<div class="hang">
+<div id="asks-where" hidden></div>
+<details id="clicks"><summary><strong data-word="settings.clicks"></strong> <span id="clicks-now"></span></summary>
 <p data-word="settings.clicksText"></p>
 <form id="clicks-form" class="line" novalidate>
 <div class="field">
@@ -68,26 +70,12 @@
 <button type="submit" data-word="settings.turnOn"></button>
 </form>
 <ul id="clicks-list" class="rows"></ul>
-<p id="clicks-none" class="quiet" data-word="settings.clicksNone" hidden></p>
-<div id="asks-where" class="note" hidden></div>
-</section>
-
-<section id="history">
-<h2 data-word="settings.history"></h2>
-<p data-word="history.text"></p>
-<div class="line">
-<div class="field"><label for="history-filter" data-word="history.filter"></label><select id="history-filter"></select></div>
-<button type="button" id="history-export" data-word="history.export"></button>
+</details>
+<div class="field"><label for="language" data-word="settings.language"></label><select id="language"></select></div>
+<!-- Vivaldi leaves links out when one goes through a page with Tab, unless they have a place of their own. -->
+<p><a tabindex="0" href="welcome.html" data-word="settings.intro"></a></p>
 </div>
-<p id="history-none" class="quiet" hidden></p>
-<div class="scroll" id="history-table" tabindex="0" role="region" aria-labelledby="history-name" hidden>
-<table>
-<caption id="history-name" class="unseen" data-word="settings.history"></caption>
-<thead><tr><th scope="col" data-word="history.when"></th><th scope="col" data-word="history.who"></th><th scope="col" data-word="history.what"></th><th scope="col" data-word="history.where"></th><th scope="col" data-word="history.outcome"></th></tr></thead>
-<tbody id="history-rows"></tbody>
-</table>
 </div>
-<button type="button" id="history-more" data-word="history.more" hidden></button>
 </section>
 </main>
 </body>

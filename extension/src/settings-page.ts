@@ -1,13 +1,13 @@
-/** Agents, sites, real clicks and history. */
+/** Agents and what they may do, sites, and what is seldom needed. */
 import type { Agent, Finals } from "./policy.js"
-import type { Entry } from "./records.js"
 import type { Sites, Status } from "./status.js"
-import { ask, fault, follow, h, press, say, theirs } from "./ui.js"
-import { siteIn } from "./windows.js"
-import { words } from "./words.js"
+import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, say } from "./ui.js"
+import { siteIn, siteState } from "./windows.js"
+import { loadWords, words, type Language } from "./words.js"
 
+await loadWords()
 const w = words.settings, by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const button = (text: string, work: () => Promise<unknown>, className = "", key = "") => h("button", { type: "button", className, data: key ? { key } : {}, on: { click: press(work) } }, text)
+const FINALS: Finals[] = ["AskFirst", "OnItsOwn"]
 /** A label, its field, and what is said about it. */
 function field<T extends HTMLElement>(label: string, el: T, hint = ""): HTMLElement {
   el.id ||= `f${++fields}`
@@ -20,26 +20,58 @@ const pick = (name: string, options: [value: string, text: string][], now: strin
 const lines = (text: string) => text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
 /** Asks once more, in place, before something that cannot be taken back. */
 function sure(question: string, yes: string, work: () => Promise<unknown>, from: HTMLElement): void {
+  const row = from.closest(".buttons")!
+  row.parentElement!.querySelector(":scope>.sure")?.remove()
   const box = h("div", { className: "sure", aria: { role: "group", label: question } }, h("p", {}, question), h("div", { className: "buttons" },
     button(w.cancel, async () => { box.remove(); from.focus() }), button(yes, async () => { await work(); box.remove() }, "stop")))
-  from.closest(".buttons")!.after(box)
+  row.after(box)
   box.querySelector("button")!.focus()
+}
+/** One of two or three, side by side. */
+const pills = (name: string, legend: string, options: [value: string, text: string][], now: string, on: (value: string) => void) =>
+  h("fieldset", { className: "pills" }, h("legend", { className: "unseen" }, legend), ...options.map(([value, text]) => h("label", {}, h("input", { type: "radio", name, value, checked: value === now, on: { change: () => on(value) } }), h("span", {}, text))))
+const finalsPills = (name: string, legend: string, now: string, on: (f: Finals) => void) => pills(name, legend, FINALS.map((f) => [f, words.finals[f].title]), now, (v) => on(v as Finals))
+
+// ---- Connecting an agent
+
+const secret = by("secret")
+let connecting: { id: string; from: number; heard: boolean } | undefined
+type Platform = keyof typeof w.platforms
+const PLATFORMS = Object.keys(w.platforms) as Platform[]
+const { os } = await chrome.runtime.getPlatformInfo()
+/**
+ * The command first and the key after it, so that the key is what has been copied when the command asks. The key is
+ * never in the command: what stands there can be read by every program on the computer.
+ */
+function showSecret(id: string, text: string): void {
+  const run = h("div", { className: "run" }), tells: Record<Platform, string> = { mac: w.runMac, windows: w.runWindows, linux: w.runLinux, server: w.runServer }
+  const choose = (p: Platform) => run.replaceChildren(h("p", {}, tells[p]), copyable(`undertab key ${id} --replace`, w.copyCommand))
+  const now: Platform = os === "mac" ? "mac" : os === "win" ? "windows" : "linux"
+  choose(now)
+  secret.replaceChildren(h("h3", { tabIndex: -1 }, w.secret(id)), h("ol", { className: "steps-to-take" },
+    h("li", {}, h("strong", {}, w.stepRun), pills("platform", w.platform, PLATFORMS.map((p) => [p, w.platforms[p]]), now, (v) => choose(v as Platform)), run),
+    h("li", {}, h("strong", {}, w.stepKey), copyable(text, w.copyKey, "key"), h("p", { className: "quiet" }, w.secretText)),
+    h("li", {}, h("strong", {}, w.stepTry), h("p", {}, w.tryText), copyable(`undertab --agent ${id} list`, w.copyCommand), h("p", { id: "heard", aria: { role: "status" } }))),
+    h("div", { className: "buttons" }, button(w.secretDone, async () => { secret.replaceChildren(); secret.hidden = true; connecting = undefined; by("agent-id").focus() }, "main")))
+  connecting = { id, from: Date.now(), heard: false }
+  hear([])
+  secret.hidden = false
+  secret.querySelector<HTMLElement>("h3")!.focus()
+}
+/** Says so when the new key has been used. */
+function hear(agents: Status["agents"]): void {
+  if (!connecting) return
+  const { id, from } = connecting, heard = (agents.find((a) => a.id === id)?.doing?.at ?? 0) > from, el = by("heard")
+  if (heard === connecting.heard && el.childNodes.length) return
+  connecting.heard = heard
+  el.replaceChildren(mark(heard ? "work" : "rest"), h("strong", {}, heard ? w.connected(id) : w.waitingFor(id)), ...(heard ? [" ", w.connectedText] : []))
 }
 
 // ---- Agents
 
-const secret = by("secret")
-function showSecret(id: string, text: string): void {
-  const shown = h("output", { className: "key" }, text)
-  secret.replaceChildren(h("h3", { tabIndex: -1 }, w.secret(id)), h("p", {}, w.secretText), shown, h("p", {}, w.secretUse(id)), h("div", { className: "buttons" },
-    button(w.copy, async () => { await navigator.clipboard.writeText(text); say("told", w.copied) }, "main"),
-    button(w.secretDone, async () => { secret.replaceChildren(); secret.hidden = true; say("told", ""); by("agent-id").focus() })))
-  secret.hidden = false
-  secret.querySelector<HTMLElement>("h3")!.focus()
-}
-
 const forms = new Map<string, { form: HTMLElement; made: string; dirty: boolean }>()
-function agentForm(a: Agent): HTMLElement {
+/** What is behind the fold: everything but whether it asks. */
+function rightsForm(a: Agent): HTMLElement {
   const form = h("form", { on: { input: () => dirty(true) } }), told = h("span", { className: "quiet", aria: { role: "status" } })
   const dirty = (yes: boolean) => { forms.get(a.id)!.dirty = yes; told.textContent = yes ? w.unsaved : "" }
   const level = pick("level", [["ReadWrite", w.readWrite], ["ReadOnly", w.readOnly]], a.level)
@@ -49,20 +81,15 @@ function agentForm(a: Agent): HTMLElement {
   only.hidden = a.scope === "Everywhere"
   // A date is the end of that day where the user is.
   const day = (ms: number) => { const d = new Date(ms - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
-  const date = h("input", { type: "date", name: "date", value: a.until === "Forever" ? "" : day(a.until.Time.ms) }), at = field(w.at, date)
+  const last = h("input", { type: "date", name: "date", value: a.until === "Forever" ? "" : day(a.until.Time.ms) }), at = field(w.at, last)
   const until = pick("until", [["Forever", w.forever], ["Time", w.at]], a.until === "Forever" ? "Forever" : "Time", (v) => { at.hidden = v !== "Time" })
   at.hidden = a.until === "Forever"
   const script = h("textarea", { name: "script", rows: 2, spellcheck: false, value: a.script.map((s) => s.site).join("\n") })
-  const finals = h("fieldset", {}, h("legend", {}, w.finals), ...(["AskFirst", "OnItsOwn"] as Finals[]).map((f) => h("label", { className: "choice" },
-    h("input", { type: "radio", name: `finals-${a.id}`, value: f, checked: a.finals === f, on: { change: (e) => { e.stopPropagation(); void moveTo(f) } } }), h("span", {}, h("strong", {}, words.finals[f].title), " ", words.finals[f].text))))
-  // It counts at once, and is no part of what is saved below.
-  finals.addEventListener("input", (e) => e.stopPropagation())
-  const moveTo = async (f: Finals) => { try { if (!(await ask("setFinals", { id: a.id, finals: f }))) fault(w.moved) } catch (e) { fault(String((e as Error).message)) } await showAgents() }
   const save = async () => {
-    const only_ = lines(sites.value).map(siteIn), code = lines(script.value).map(siteIn), end = new Date(`${date.value}T00:00:00`)
+    const only_ = lines(sites.value).map(siteIn), code = lines(script.value).map(siteIn), end = new Date(`${last.value}T00:00:00`)
     end.setDate(end.getDate() + 1)
     if (only_.includes("") || code.includes("") || (scope.value === "Only" && !only_.length)) return fault(w.bad)
-    if (until.value === "Time" && Number.isNaN(end.getTime())) { date.focus(); return fault(w.at) }
+    if (until.value === "Time" && Number.isNaN(end.getTime())) { last.focus(); return fault(w.noDate) }
     const now = (await ask("status")).agents.find((x) => x.id === a.id)
     const agent: Agent = {
       id: a.id, level: level.value as Agent["level"], finals: now?.finals ?? a.finals, scope: scope.value === "Only" ? { Only: { sites: only_ } } : "Everywhere",
@@ -75,28 +102,39 @@ function agentForm(a: Agent): HTMLElement {
     told.textContent = w.saved
   }
   form.addEventListener("submit", (e) => e.preventDefault())
-  form.append(finals, field(w.level, level), field(w.scope, scope), only, field(w.until, until), at, field(w.script, script, w.scriptHint),
+  form.append(h("div", { className: "columns" }, field(w.level, level), field(w.until, until), at, field(w.scope, scope), only), field(w.script, script, w.scriptHint),
     h("div", { className: "buttons" }, button(w.save, save, "main"), told),
     h("div", { className: "buttons apart" },
       h("button", { type: "button", on: { click: (e) => sure(w.newKeyAsk, w.newKeyYes, async () => showSecret(a.id, await ask("newKey", { id: a.id })), e.currentTarget as HTMLElement) } }, w.newKey),
       h("button", { type: "button", on: { click: (e) => sure(w.removeAsk(a.id), w.removeYes, async () => { await ask("removeAgent", { id: a.id }); await showAgents(); by("agent-id").focus() }, e.currentTarget as HTMLElement) } }, w.remove)))
   return form
 }
+const rightsOf = (a: Agent): string => {
+  const ended = a.until !== "Forever" && a.until.Time.ms <= Date.now()
+  return [a.level === "ReadOnly" ? w.readOnly : w.readWrite, a.scope === "Everywhere" ? w.everywhere : `${w.only}: ${a.scope.Only.sites.join(", ")}`, a.until === "Forever" ? "" : ended ? w.ended : w.ends(date(a.until.Time.ms - 1, { dateStyle: "medium" }))].filter(Boolean).join(". ")
+}
+const moveTo = async (id: string, f: Finals) => { try { if (!(await ask("setFinals", { id, finals: f }))) fault(w.moved) } catch (e) { fault((e as Error).message) } await showAgents() }
 
 async function showAgents(): Promise<void> {
-  const { agents, newAgents }: Status = await ask("status"), list = by("agent-list")
-  by("add-note").textContent = w.addNote(words.finals[newAgents ?? "AskFirst"].title)
+  const { agents, newAgents, stopped }: Status = await ask("status"), list = by("agent-list")
+  hear(agents)
+  by("add-note").textContent = newAgents ? w.newAgentsNow(words.finals[newAgents].title) : w.newAgentsNone
   for (const input of document.querySelectorAll<HTMLInputElement>("[name=new-agents]")) input.checked = input.value === newAgents
   for (const id of forms.keys()) if (!agents.some((a) => a.id === id)) forms.delete(id)
   const items = agents.map((a) => {
-    const { tabs, ...rights } = a, made = JSON.stringify(rights), known = forms.get(a.id), summary = [words.finals[a.finals].title, a.level === "ReadOnly" ? w.readOnly : w.readWrite, a.scope === "Everywhere" ? w.everywhere : a.scope.Only.sites.join(", "), a.until !== "Forever" && a.until.Time.ms <= Date.now() ? w.ended : ""].filter(Boolean).join(". ")
-    if (known && (known.dirty || known.made === made || !known.made)) { known.made ||= made; known.form.querySelector(".summary")!.textContent = summary; return known.form }
-    const wasOpen = known?.form.querySelector("details")!.open ?? false
-    const entry = { form: h("li", {}), made, dirty: false }
-    forms.set(a.id, entry)
-    const more = h("details", { open: wasOpen }, h("summary", {}, h("strong", {}, a.id), h("span", { className: "summary" }, summary)), agentForm(a))
-    entry.form.append(more)
-    return entry.form
+    const { tabs, doing, finals, ...rights } = a, made = JSON.stringify(rights)
+    let it = forms.get(a.id)
+    if (!it || !(it.dirty || it.made === made || !it.made)) {
+      const wasOpen = it?.form.querySelector("details")!.open ?? false, form = h("li", {})
+      forms.set(a.id, it = { form, made, dirty: false })
+      form.append(h("div", { className: "agent" }, h("span", { className: "who" }, h("strong", {}, a.id), h("span", { className: "seen quiet" })), finalsPills(`finals-${a.id}`, `${w.finals}, ${a.id}`, finals, (f) => void moveTo(a.id, f))),
+        h("details", { open: wasOpen }, h("summary", { ariaLabel: w.rightsOf(a.id) }, h("strong", {}, w.rights), " ", h("span", { className: "summary" })), rightsForm(a)))
+    }
+    it.made ||= made
+    it.form.querySelector(".summary")!.textContent = rightsOf(a)
+    it.form.querySelector(".seen")!.textContent = stopped ? words.state.stopped : !doing ? words.state.never : words.state.idle(dayOf(doing.at) === dayOf(Date.now()) ? clock(doing.at) : date(doing.at, { day: "numeric", month: "short" }))
+    for (const input of it.form.querySelectorAll<HTMLInputElement>(".agent input")) input.checked = input.value === finals
+    return it.form
   })
   // Moving an element takes the focus from what is in it.
   if (items.length !== list.children.length || items.some((x, i) => list.children[i] !== x)) list.replaceChildren(...items)
@@ -105,89 +143,56 @@ async function showAgents(): Promise<void> {
 
 // ---- Sites
 
-const group = (list: Sites, site: string) => list.groups.find((g) => g.sites.some((s) => site === s || site.endsWith(`.${s}`)))
-/** The nearest of the user's choices that covers it. */
-const own = (list: Sites, site: string): { closed: boolean; at: string } | undefined => {
-  const parts = site.split(".")
-  for (let i = 0; i < parts.length; i++) { const at = parts.slice(i).join("."); if (list.closed.includes(at)) return { closed: true, at }; if (list.opened.includes(at)) return { closed: false, at } }
-  return undefined
-}
-let looked = ""
+const title = (g: Sites["groups"][number]) => words.groups[g.id] ?? g.title
+const state = (closed: boolean) => h("span", { className: closed ? "closed" : "is-open" }, closed ? w.groupClosed : w.groupOpen)
+let sites: Sites | undefined
 async function showSites(): Promise<void> {
-  const list = await ask("sites"), change = (text: string, work: () => Promise<unknown>, key: string, label: string) => { const b = button(text, async () => { await work(); await showSites() }, "", key); b.setAttribute("aria-label", label); return b }
+  const list = sites = await ask("sites"), change = (text: string, work: () => Promise<unknown>, key: string, label: string) => { const b = button(text, async () => { await work(); await showSites() }, "", key); b.setAttribute("aria-label", label); return b }
   const had = (document.activeElement as HTMLElement | null)?.dataset.key
   by("groups").replaceChildren(...list.groups.map((g) => h("li", {}, h("details", { open: openGroups.has(g.id), on: { toggle: (e) => { if ((e.target as HTMLDetailsElement).open) openGroups.add(g.id); else openGroups.delete(g.id) } } },
-    h("summary", {}, h("strong", {}, g.title), h("span", {}, w.count(g.sites.length)), h("span", { className: g.closed ? "closed" : "is-open" }, g.closed ? w.groupClosed : w.groupOpen)), h("p", { className: "sites" }, g.sites.join(", "))),
-    change(g.closed ? w.openGroup : w.closeGroup, () => ask("setGroup", { id: g.id, closed: !g.closed }), `group-${g.id}`, `${g.closed ? w.openGroup : w.closeGroup}: ${g.title}`))))
-  const mine = [...list.closed.map((site) => ({ site, closed: true })), ...list.opened.map((site) => ({ site, closed: false }))].sort((a, b) => a.site.localeCompare(b.site))
-  by("mine").replaceChildren(...mine.map(({ site, closed }) => h("li", {}, h("strong", {}, site), h("span", { className: closed ? "closed" : "is-open" }, closed ? w.groupClosed : w.groupOpen), change(w.forget, () => ask("setSite", { site, closed: null }), `mine-${site}`, `${w.forget}: ${site}`))))
-  by("mine-none").hidden = mine.length > 0
-  const found = by("found")
-  if (looked) {
-    const chosen = own(list, looked), inGroup = group(list, looked), closed = chosen ? chosen.closed : !!inGroup?.closed
-    found.replaceChildren(h("p", {}, h("strong", {}, closed ? w.isClosed(looked) : w.isOpen(looked)), " ", chosen ? w.from.user : inGroup ? w.from.group(inGroup.title) : w.from.none),
-      button(closed ? w.open : w.close, async () => { if (!(await ask("setSite", { site: looked, closed: !closed }))) fault(w.findBad); await showSites() }, "", "found"))
-  }
+    h("summary", {}, h("strong", {}, title(g)), " ", state(g.closed), " ", h("span", {}, w.count(g.sites.length))), h("p", { className: "sites" }, g.sites.join(", "))),
+    change(g.closed ? w.openGroup : w.closeGroup, () => ask("setGroup", { id: g.id, closed: !g.closed }), `group-${g.id}`, `${g.closed ? w.openGroup : w.closeGroup}: ${title(g)}`))))
+  const closed = list.groups.filter((g) => g.closed).length
+  by("groups-now").textContent = w.groupsNow(closed, list.groups.length - closed)
+  const mine = [...list.closed, ...list.opened].sort((a, b) => a.localeCompare(b))
+  by("mine").replaceChildren(...mine.map((site) => h("li", {}, h("strong", {}, site), state(siteState(list, site).closed), change(w.forget, () => ask("setSite", { site, closed: null }), `mine-${site}`, `${w.forget}: ${site}`))))
+  by("mine-part").hidden = mine.length === 0
+  look()
   if (had) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(had)}"]`)?.focus()
+}
+/** Tells of the site as it is typed: open or closed, and why. */
+function look(): void {
+  const typed = by<HTMLInputElement>("find-site").value.trim(), site = siteIn(typed), found = by("found")
+  if (!typed || !sites) return found.replaceChildren()
+  if (!site) return found.replaceChildren(h("p", {}, w.findBad))
+  const { closed, at, by: who } = siteState(sites, site), inGroup = sites.groups.find((g) => g.sites.includes(at))
+  // What closes it may be a site above it. Then that is what has to be opened.
+  const which = closed ? at : site
+  found.replaceChildren(h("p", {}, h("strong", { className: closed ? "closed" : "is-open" }, ...fill(closed ? w.isClosed : w.isOpen, { site: host(site) })), " ", who === "user" ? (at === site ? w.from.user : w.from.under(at)) : inGroup ? w.from.group(title(inGroup)) : w.from.none),
+    button(!closed ? w.close : at === site ? w.open : w.openAt(at), async () => { if (!(await ask("setSite", { site: which, closed: !closed }))) fault(w.findBad); await showSites() }, "", "found"))
 }
 const openGroups = new Set<string>()
 
 async function showClicks(): Promise<void> {
-  const sites = await ask("realClicks")
-  by("clicks-list").replaceChildren(...sites.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
-  by("clicks-none").hidden = sites.length > 0
+  const on = await ask("realClicks")
+  by("clicks-list").replaceChildren(...on.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
+  by("clicks-now").textContent = on.length ? w.clicksOn(on) : w.clicksNone
   const asks = by("asks-where")
   asks.hidden = !(await ask("asksWhere"))
-  asks.replaceChildren(...(asks.hidden ? [] : [h("h3", {}, w.asksWhere), h("p", {}, w.asksWhereText), button(w.tryDownloads, async () => { await ask("tryDownloads"); await showClicks() })]))
-}
-
-// ---- History
-
-const x = words.history, PAGE = 100
-let shown: Entry[] = []
-const when = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" })
-const outcome = (e: Entry): string => (e.by === "user" ? "" : e.result === "unknown" ? x.unknown : x.results[e.result] ?? e.result.replaceAll("_", " "))
-const kinds: Record<string, (e: Entry) => boolean> = { all: () => true, final: (e) => e.decision === "final" || (e.decision === "asked"), refused: (e) => e.decision === "refused" || e.result === "denied" }
-function drawHistory(): void {
-  const wanted = shown.filter(kinds[by<HTMLSelectElement>("history-filter").value]!)
-  by("history-rows").replaceChildren(...wanted.map((e) => {
-    const what = x.actions[e.action] ?? e.action, extra = [e.decision === "final" || e.decision === "asked" ? x.final : "", e.length ? x.characters(e.length) : ""].filter(Boolean).join(", ")
-    return h("tr", { className: e.decision === "final" ? "final" : "" }, h("td", {}, h("time", { dateTime: new Date(e.time).toISOString() }, when.format(e.time))), h("td", {}, e.by === "user" ? x.you : e.agent),
-      h("td", {}, e.by === "user" ? `${what}${["approve", "deny"].includes(e.action) ? ` ${e.agent}` : ` ${e.agent || x.all}`}` : e.sent || e.result === "ok" ? what : x.tried(what), e.label && h("span", {}, " “", theirs(e.label, 80), "”"), extra && h("span", { className: "tag" }, extra)),
-      h("td", {}, theirs(e.site, 80)), h("td", {}, outcome(e)))
-  }))
-  const none = by("history-none")
-  none.hidden = wanted.length > 0
-  none.textContent = shown.length ? x.noMatch : x.none
-  by("history-table").hidden = !wanted.length
-}
-async function moreHistory(): Promise<void> {
-  const last = shown.at(-1)?.n, older = await ask("history", { limit: PAGE, ...(last !== undefined && { before: last }) })
-  shown.push(...older)
-  by("history-more").hidden = older.length < PAGE
-  drawHistory()
-}
-async function newHistory(): Promise<void> {
-  const newest = await ask("history", { limit: Math.max(PAGE, shown.length) })
-  if (JSON.stringify(newest) === JSON.stringify(shown)) return
-  shown = newest
-  by("history-more").hidden = newest.length < PAGE
-  drawHistory()
-}
-async function exportHistory(): Promise<void> {
-  const all = await ask("history", { limit: 10_000 }), url = URL.createObjectURL(new Blob([`${JSON.stringify(all.reverse(), null, 1)}\n`], { type: "application/json" }))
-  h("a", { href: url, download: `undertab-history-${new Date().toISOString().slice(0, 10)}.json` }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  asks.replaceChildren(...(asks.hidden ? [] : [h("h3", {}, w.asksWhere), h("p", {}, w.asksWhereText), button(w.tryDownloads, async () => { await ask("tryDownloads"); await showClicks(); by("language").focus() })]))
 }
 
 // ---- The page
 
-document.title = `${w.title} – ${words.name}`
+begin(w.title)
+pageHead("settings")
 for (const el of document.querySelectorAll<HTMLElement>("[data-word]")) {
   const text = el.dataset.word!.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], words)
   el.textContent = String(text)
 }
-by("new-agents").append(...(["OnItsOwn", "AskFirst"] as Finals[]).map((f) => h("label", { className: "choice" }, h("input", { type: "radio", name: "new-agents", value: f, on: { change: () => void ask("setNewAgents", { finals: f }).then(showAgents, (e: Error) => fault(e.message)) } }), h("span", {}, h("strong", {}, words.finals[f].title), " ", words.finals[f].text))))
+by<HTMLInputElement>("find-site").placeholder = w.findHint
+by("finals-mean").append(...FINALS.map((f) => h("div", {}, h("dt", {}, words.finals[f].title), h("dd", {}, words.finals[f].text))))
+by("new-agents").querySelector("fieldset")!.append(finalsPills("new-agents", w.newAgents, "", (finals) => void ask("setNewAgents", { finals }).then(showAgents, (e: Error) => fault(e.message))))
 by("add-form").addEventListener("submit", press(async () => {
   const input = by<HTMLInputElement>("agent-id"), id = input.value.trim(), problem = by("agent-id-problem")
   const { agents } = await ask("status")
@@ -200,22 +205,19 @@ by("add-form").addEventListener("submit", press(async () => {
   await showAgents()
   showSecret(id, text)
 }))
-by("find-form").addEventListener("submit", press(async () => {
-  const site = siteIn(by<HTMLInputElement>("find-site").value)
-  looked = site
-  if (!site) { by("found").replaceChildren(h("p", {}, w.findBad)); return }
-  await showSites()
-}))
+by("find-form").addEventListener("submit", (e) => e.preventDefault())
+by("find-site").addEventListener("input", look)
 by("clicks-form").addEventListener("submit", press(async () => {
   const input = by<HTMLInputElement>("clicks-site")
   if (!(await ask("setRealClicks", { site: input.value, on: true }))) { fault(w.findBad); return input.focus() }
   input.value = ""
   await showClicks()
 }))
-by("history-filter").append(h("option", { value: "all" }, x.filterAll), h("option", { value: "final" }, x.filterFinal), h("option", { value: "refused" }, x.filterRefused))
-by("history-filter").addEventListener("change", drawHistory)
-by("history-more").addEventListener("click", press(moreHistory))
-by("history-export").addEventListener("click", press(exportHistory))
+const language = by<HTMLSelectElement>("language")
+language.append(...Object.entries(w.languages).map(([value, text]) => h("option", { value }, text)))
+language.value = await ask("language").catch(() => "auto")
+language.addEventListener("change", () => void ask("setLanguage", { language: language.value as Language }).catch((e: Error) => fault(e.message)))
 void showSites().catch((e: Error) => fault(e.message))
 void showClicks().catch((e: Error) => fault(e.message))
-follow(async () => { await showAgents(); await newHistory() }, 3000)
+say("told", "")
+follow(showAgents, 2000)

@@ -1,4 +1,5 @@
 import type { Finals } from "./policy.js"
+import type { Language } from "./words.js"
 
 /** What the user has chosen. Changed by the extension's own pages alone: no call can lead here. */
 export interface Settings {
@@ -9,13 +10,15 @@ export interface Settings {
   realClicks: string[]
   /** What new agents get. Null until the user has chosen, and until then they ask first. */
   newAgents: Finals | null
+  /** Of the windows. `auto` is the browser's own, if there are texts in it. */
+  language: Language
 }
 
 /** Read for every call that needs it, so that a change counts at once. What cannot be read allows nothing. */
 export async function readSettings(): Promise<Settings> {
   const { settings } = await chrome.storage.local.get("settings") as { settings?: Partial<Settings> }
-  const sites = settings?.realClicks, chosen = settings?.newAgents
-  return { newAgents: chosen === "OnItsOwn" || chosen === "AskFirst" ? chosen : null, realClicks: Array.isArray(sites) ? sites.filter((s) => typeof s === "string" && s !== "") : [] }
+  const sites = settings?.realClicks, chosen = settings?.newAgents, language = settings?.language
+  return { language: language === "en" || language === "da" ? language : "auto", newAgents: chosen === "OnItsOwn" || chosen === "AskFirst" ? chosen : null, realClicks: Array.isArray(sites) ? sites.filter((s) => typeof s === "string" && s !== "") : [] }
 }
 export const saveSettings = (settings: Settings): Promise<void> => chrome.storage.local.set({ settings })
 

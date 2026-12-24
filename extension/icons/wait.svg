@@ -1,0 +1,2 @@
+<!-- Something waits for the user: the tab has come up over the edge. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#10262b"/><path fill="#fff" d="M0 11h16v2H0z"/><path fill="#ffc93c" d="M2 11V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v7z"/></svg>

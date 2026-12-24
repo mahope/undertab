@@ -1,9 +1,11 @@
 // What the user's windows build on, without a browser: who is heard, what a site is, and text from others.
 import assert from "node:assert/strict"
 import test from "node:test"
-import { plain } from "../extension/dist/plain.js"
+import { plain, siteText } from "../extension/dist/plain.js"
 import { readChoices } from "../extension/dist/rules.js"
-import { fromOurPage, siteIn } from "../extension/dist/windows.js"
+import { fromOurPage, siteIn, siteState } from "../extension/dist/windows.js"
+import { blockedSites } from "../extension/dist/policy.js"
+import { deed, withAgent } from "./core.mjs"
 
 test("only our own pages are heard, not our scripts beside a page and nobody else's", () => {
   const ours = "chrome-extension://own/"
@@ -27,6 +29,30 @@ test("text from others is shown plainly: one line, nothing hidden, nothing turne
   const { text, cut } = plain("🦊".repeat(300), 100)
   assert.deepEqual([[...text].length, text.endsWith("🦊…"), cut], [100, true, true])
   assert.equal(plain("👩‍👩‍👧 ok").hidden, false)
+})
+
+test("where there is little room, the end of a site's name is kept", () => {
+  assert.equal(siteText("shop.test"), "shop.test")
+  const text = siteText(`accounts.shop.test.${"a".repeat(60)}.attacker-site.test`)
+  assert.deepEqual([text.length, text[0], text.endsWith(".attacker-site.test")], [60, "…", true])
+})
+
+test("the window tells of a site what the core does, whatever has been opened and closed", () => {
+  const list = [{ id: "banks", title: "", sites: ["bank.test", "pay.shop.test"] }, { id: "mail", title: "", open: true, sites: ["mail.test"] }]
+  const names = ["shop.test", "sub.shop.test", "pay.shop.test", "a.pay.shop.test", "bank.test", "my.bank.test", "mail.test", "in.mail.test", "notshop.test", "test"], some = ["shop.test", "sub.shop.test", "pay.shop.test", "bank.test", "my.bank.test", "in.mail.test"]
+  // Each of them left alone, opened or closed, with each group open or closed.
+  for (let n = 0; n < 3 ** some.length; n++) for (const flipped of [[], ["banks"], ["mail"]]) {
+    const pick = (what) => some.filter((_, i) => Math.floor(n / 3 ** i) % 3 === what), opened = pick(1), closed = pick(2), openedGroups = flipped.filter((g) => g === "banks"), closedGroups = flipped.filter((g) => g === "mail")
+    const shut = blockedSites({ groups: list }, { opened, closed, openedGroups, closedGroups }), sites = { groups: list.map((g) => ({ ...g, open: !!g.open, closed: g.open ? closedGroups.includes(g.id) : !openedGroups.includes(g.id) })), opened, closed }
+    // The core itself for some of them: it takes longer.
+    const core = n % 37 === 0 && withAgent(shut)
+    for (const name of names) {
+      const told = siteState(sites, name), want = shut.some((s) => name === s || name.endsWith(`.${s}`)), say = JSON.stringify({ name, opened, closed, flipped, told })
+      assert.equal(told.closed, want, say)
+      if (core) assert.equal(JSON.stringify(core.call(deed({ touches: [`https://${name}/`] }), 0)).includes("BlockedSite"), want, say)
+      if (told.closed) assert.ok(shut.includes(told.at) && (told.by === "user" ? closed : list.flatMap((g) => g.sites)).includes(told.at), say)
+    }
+  }
 })
 
 test("choices that cannot be read are not taken for none", () => {
