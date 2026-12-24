@@ -155,7 +155,10 @@ const M = [
   ["a page with code in it handed over", "script", [], "rules.js", /return tabs\.length \? new Failure\("not_supported"/, 'return false ? new Failure("not_supported"'],
   ["code beside a tab that the user has", "script", ["handed"], "rules.js", /return theirs\.length \?/, "return false ?"],
   ["code that started during a handover forgotten", "script", ["handed"], "worker.js", /must\(\);(\s*begin\(\);[^;]*letFilesGo)/, (_, rest) => rest],
-  ["what code could reach forgotten", "script", ["handed"], "rules.js", /if \(n\.family === family\)/, "if (n.tab === tab)"],
+  ["what code could reach forgotten", "script", ["handed"], "rules.js", /\.\.\.\(from\?\.reached && \{ reached: true \}\)/, "...false"],
+  ["code beside a tab that came from its own", "script", ["handed"], "rules.js", /if \(from\)\s*delete from\.alone;/, ""],
+  ["code in a tab that the user has had", "script", ["handed"], "rules.js", /(since: Date\.now\(\) \};[^;]*)delete note\.alone;/, (_, before) => before],
+  ["code beside a tab that the user has opened", "script", ["handed"], "worker.js", /(await r\.parted\(opener\);)/, "return;"],
   ["the code in the history", "script", [], "worker.js", /label, ask, sent, ms, result,/, "label: String(work.fields.code ?? label), ask, sent, ms, result,"],
 ]
 const PARTS = 19

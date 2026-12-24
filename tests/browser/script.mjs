@@ -16,7 +16,8 @@ const site = await serve({
   "/next": () => "<title>next</title>next",
   "/beat": (u) => { beats.push(u.searchParams.get("id")); return { status: 204, headers: { "access-control-allow-origin": "*" } } },
 })
-const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
+// In that part a page may open a tab without a press, as it may after the user's own.
+const out = await withLab(kind, { args: [...DEVTOOLS, ...(part === "handed" ? ["--disable-popup-blocking"] : [])] }, async (lab) => {
   let a = await lab.agent()
   const b = await lab.agent(), us = await ours(lab), { agents } = await us.tell("status")
   const agent = (() => { const { tabs, ...x } = agents.find((x) => x.id === a.id); return x })(), may = (...sites) => us.tell("setAgent", { agent: { ...agent, script: sites.map((site) => (typeof site === "string" ? { site, until: "Forever" } : site)) } })
@@ -98,8 +99,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     await a.must({ do: "close", tab: login }); await a.must({ do: "close", tab })
 
     // The other way round: what code has put into the login stays there when its own tab is closed.
-    const second = await popup()
-    same("code reaches a tab that its page has opened", await run(`window.open("", "login").document.title`), "login")
+    const logins = async () => (await a.must({ do: "list" })).tabs.filter((t) => t.url.endsWith("/login")).map((t) => t.tab)
+    // From here tabs open without a press, which only this part allows, and come to the front for a moment.
+    const told = kind === "chrome" && await user()
+    tab = await open("/main")
+    same("code runs in a tab of its own", await run("window.w = window.open('/login', 'login'); 1"), 1)
+    const second = await until(async () => (await logins())[0], "the login that code has opened", 4000)
+    same("and no more once another has come from it", (await a.ask({ do: "script", tab, code: "1" })).error, "not_supported")
     await a.must({ do: "close", tab })
     const planted = await hand(second)
     same("a tab that code could reach is not handed over, also when the code's own is closed", [planted.error, planted.message.includes(String(second)), (await given()).length], ["not_supported", true, 0])
@@ -108,6 +114,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const clean = await open("/login")
     same("the same page in a new tab is", (await hand(clean)).error, "the user has it")
     await back(clean)
+    await a.must({ do: "close", tab: clean })
 
     // A page that hangs holds a handover up for two seconds, and code starts in another tab meanwhile.
     tab = await open("/main")
@@ -119,8 +126,33 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const between = await run("1")
     same("code that starts while a handover is on its way", [between, (await late).error, (await given()).length], [1, "not_supported", 0])
     await hangs
+    await a.must({ do: "close", tab }); await a.must({ do: "close", tab: slow })
+
+    // The login becomes the user's own, and code in the page beside it could still reach it.
+    const kept = await popup()
+    await hand(kept)
+    await us.tell("keep", { tab: kept, since: (await given())[0].since })
+    same("no code runs beside a login that the user has kept", [(await a.ask({ do: "read", tab: kept })).error, (await a.ask({ do: "script", tab, code: reach })).error], ["foreign_tab", "not_supported"])
+    await us.inHidden(`await chrome.tabs.remove(${kept})`); await a.must({ do: "close", tab })
+
+    const all = async () => us.inHidden(`return (await chrome.tabs.query({})).filter((t) => (t.pendingUrl || t.url).endsWith("/login")).map((t) => t.id)`)
+    const opens = (tab) => us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${tab}},world:"MAIN",func:()=>document.querySelector("#go").click()})`).then(() => until(async () => (await all())[0], "the user's login", 4000))
+    tab = await open("/main")
+    await hand(tab)
+    const own = await opens(tab)
+    await back(tab)
+    same("nor beside one that the user has opened from a tab they had", [(await a.ask({ do: "read", tab: own })).error, (await a.ask({ do: "script", tab, code: reach })).error], ["foreign_tab", "not_supported"])
+    await us.inHidden(`await chrome.tabs.remove(${own})`); await a.must({ do: "close", tab })
+
+    tab = await open("/main")
+    await run(`setInterval(() => ${beat("h1")}, 50); 1`)
+    await until(() => beats.includes("h1"), "the code", 4000)
+    await us.inHidden(`await chrome.tabs.update(${tab}, { active: true })`)
+    await sleep(300)
+    const theirs = await opens(tab)
+    same("code ends when the user opens a login from the tab it is in", [...await quiet("h1"), (await a.ask({ do: "read", tab: theirs })).error], [true, 0, "foreign_tab"])
     // In Vivaldi every real click takes the focus from the user, which is why they are off.
-    return { browser: lab.version, ...(kind === "chrome" && { user: await user() }), cases }
+    return { browser: lab.version, ...(told && { user: told }), cases }
   }
 
   same("without the right", (await a.ask({ do: "script", tab, code: "1" })).error, "script_off")

@@ -20,8 +20,13 @@ export interface Note {
   withUser?: { message: string; since: number; site: string }
   /** The tab that this one comes from, through any number of others. Pages of one site can reach each other in such tabs. */
   family: number
-  /** The agent's own code has run in the family, and may have left something in this page too. */
+  /** The agent's own code has run here, or in the tab that this one came from, and may have left something in this page. */
   reached?: true
+  /**
+   * No page in another tab can reach this one, or be reached from it: the agent opened it by itself, no tab has come from it,
+   * and the user has not had it. Said only where it is known, so a tab that nothing is known of is not alone.
+   */
+  alone?: true
 }
 /** A tab where an agent's own code has run, and the sites it ran on. What the code has left there lives as long as the document. */
 export interface Coded { tab: number; agent: string; document: string; touches: string[] }
@@ -67,6 +72,8 @@ export class Rules {
         : note.document !== "" && (await chrome.webNavigation.getFrame({ tabId: note.tab, frameId: 0 }).catch(() => null))?.documentId === note.document
       if (!same || !core.change({ TabOpened: { tab: note.tab, agent: note.agent } }, now)) continue
       if (note.withUser) core.change({ HandedOver: { tab: note.tab } }, now)
+      // Nobody saw what opened from it while the extension was gone.
+      if (!alive) delete note.alone
       rules.notes.set(note.tab, note)
       turns.set(note.tab, note.turns)
     }
@@ -105,7 +112,15 @@ export class Rules {
   async opened(tab: number, agent: string, opener?: number): Promise<void> {
     if (!this.core.change({ TabOpened: { tab, agent } }, Date.now())) return
     const from = opener === undefined ? undefined : this.notes.get(opener)
-    this.notes.set(tab, { tab, agent, document: "", turns: 0, family: from?.family ?? tab, ...(from?.reached && { reached: true }) })
+    if (from) delete from.alone
+    this.notes.set(tab, { tab, agent, document: "", turns: 0, family: from?.family ?? tab, ...(from?.reached && { reached: true }), ...(opener === undefined && { alone: true }) })
+    await this.save()
+  }
+  /** A tab has come from this one, whoever has it. */
+  async parted(tab: number): Promise<void> {
+    const note = this.notes.get(tab)
+    if (!note?.alone) return
+    delete note.alone
     await this.save()
   }
   /** The tab is closed. */
@@ -126,9 +141,10 @@ export class Rules {
     await this.save()
   }
   /** Why the agent may not run code now: it could reach into a page that the user has, and see what they type. */
-  codeRefused(agent: string): Failure | undefined {
+  codeRefused(agent: string, tab: number): Failure | undefined {
     const theirs = [...this.notes.values()].filter((n) => n.agent === agent && n.withUser).map((n) => n.tab)
-    return theirs.length ? new Failure("with_user", `the user has tab ${theirs.join(", ")}, and your code could see what they do there. Wait for it with {"for": "user"}`) : undefined
+    return theirs.length ? new Failure("with_user", `the user has tab ${theirs.join(", ")}, and your code could see what they do there. Wait for it with {"for": "user"}`)
+      : this.notes.get(tab)?.alone ? undefined : new Failure("not_supported", "code runs only in a tab that you have opened with `open`, that no other tab has come from, and that the user has not had: such pages can reach each other. Open the page in a new tab, and run it there")
   }
   /** Why the agent may not give the user a tab now: its code could see what they type, in that tab or in one it can reach. */
   handOverRefused(agent: string): Failure | undefined {
@@ -139,10 +155,9 @@ export class Rules {
   async runsCode(tab: number, agent: string, touches: string[]): Promise<void> {
     const document = (await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 }))?.documentId ?? ""
     // From here to the marks nothing else runs, so a handover sees them or is seen here.
-    const refused = this.codeRefused(agent)
+    const refused = this.codeRefused(agent, tab)
     if (refused) throw refused
-    const family = this.notes.get(tab)?.family
-    for (const n of this.notes.values()) if (n.family === family) n.reached = true
+    this.notes.get(tab)!.reached = true
     // Code from an earlier call may still be there, in another frame.
     const before = this.codedIn.find((c) => c.tab === tab && c.document === document)?.touches ?? []
     this.uncoded(tab)
@@ -156,6 +171,8 @@ export class Rules {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
     note.withUser = { message, site, since: Date.now() }
+    // What the user opens from it is theirs, and we are not told.
+    delete note.alone
     await this.save()
   }
   /** Continue. `since` says which handover the user was looking at. */

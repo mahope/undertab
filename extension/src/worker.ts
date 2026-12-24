@@ -284,7 +284,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     const frame = fields.frame === undefined ? frames.find((f) => f.path === "") : named(frames, fields.frame as string)
     if (!frame) throw new Failure("page_gone", "the page went away")
     if (frame.why) throw refused(frame.why)
-    const why = r.codeRefused(agent)
+    const why = r.codeRefused(agent, target.tab)
     if (why) throw why
     await noted(work)
     try { return await runCode(target, frame, fields.code as string, async () => { await r.runsCode(target.tab, agent, frame.touches); endsLater(r) }) } finally {
@@ -456,5 +456,17 @@ void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
-guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!, opener))
+guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!, opener), (opener) => void toUser(opener))
+/** The user has opened a tab from this one, which they were looking at. Code there could see what they type in theirs. */
+async function toUser(opener: number): Promise<void> {
+  const r = await rules
+  await r.parted(opener)
+  if (!r.coded.some((c) => c.tab === opener)) return
+  calls.endWhere((c) => c.tab === opener && c.agent === r.ownerOf(opener), "with_user", "the user has opened a tab from this one, and your code could see what they do there")
+  await endCode(opener)
+}
+// The event may be what wakes us. Then nobody takes the new tab for the agent, so it is the user's.
+const comesFrom = (tab: number) => { if (!ready) void toUser(tab) }
+chrome.tabs.onCreated.addListener(({ openerTabId }) => { if (openerTabId !== undefined) comesFrom(openerTabId) })
+chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId }) => comesFrom(sourceTabId))
 connection.open()

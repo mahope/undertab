@@ -1,6 +1,7 @@
 /**
  * Keeps the user's tab in front. A page can open a tab at any time after a click, and the browser shows
- * the new one. Whatever opens from an agent's tab is put behind again, and belongs to the same agent.
+ * the new one. Whatever opens from an agent's tab is put behind again, and belongs to the same agent,
+ * unless the user was looking at that tab. Then the new one is theirs, and `theirs` is told where it came from.
  */
 export interface Opened { tab: number; opener: number; at: number }
 const opened: Opened[] = []
@@ -11,7 +12,7 @@ const front = new Map<number, { now: number; before?: number }>()
 const fresh = new Map<number, number>(), FRESH_MS = 1000
 let window_: number = chrome.windows.WINDOW_ID_NONE
 
-export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number, opener: number) => void): void {
+export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number, opener: number) => void, theirs: (opener: number) => void): void {
   void chrome.tabs.query({ active: true }).then((tabs) => { for (const t of tabs) if (!front.has(t.windowId)) front.set(t.windowId, { now: t.id! }) })
   void chrome.windows.getLastFocused().then((w) => { if (w.focused) window_ = w.id! }).catch(() => {})
   chrome.windows.onFocusChanged.addListener((w) => { if (w !== chrome.windows.WINDOW_ID_NONE && !popups.has(w)) window_ = w })
@@ -34,7 +35,7 @@ export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number,
     handled.add(tab)
     const shown = front.get(window), user = shown?.now === tab ? shown.before : shown?.now
     // The user is looking at the agent's tab and may have opened this one.
-    if (user === opener) return
+    if (user === opener) return theirs(opener)
     adopt(tab, opener)
     opened.push({ tab, opener, at: Date.now() })
     if (opened.length > 100) opened.shift()
