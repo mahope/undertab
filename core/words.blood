@@ -988,6 +988,12 @@ print
 new message
 new email
 new mail
+text size
+track list
+enter full screen
+enter fullscreen
+exit full screen
+exit fullscreen
 recentre map
 recenter map
 directions
@@ -1478,6 +1484,19 @@ tekst
 stk
 sidste
 seneste
+"""
+
+/// Words that only fill in elsewhere, but say what is done when they come first: `Track price`, `File document`.
+const FIRST_IS_DEED: str = """
+track
+file
+link
+comment
+chat
+text
+enter
+exit
+svar
 """
 
 /// Harmless words that end or change something together with one of `WHOLE`: `Skip this week`, `Close all`, `List item`.

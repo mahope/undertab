@@ -54,12 +54,12 @@ test "a dialog about something final makes its buttons ask, except the one that 
 test "a word that also has a final meaning speaks for the button only when the rest settles it" {
     for text in [
         "Søg stillingen", "Søg om tilskud", "Hide this seller", "Skjul brugeren", "Copy to team folder", "Skip this week", "Spring denne uge over", "Pause all", "Luk måned", "List item"
-        "Show me as online and tell all", "Clear search history", "Stop", "Rotate key", "New key", "Next patient", "More time", "Play on the living room speaker", "Skip next month", "Pause 2 weeks", "Print 40 photos"
+        "Show me as online and tell all", "Clear search history", "Stop", "Rotate key", "New key", "Next patient", "More time", "Play on the living room speaker", "Skip next month", "Pause 2 weeks", "Print 40 photos", "Track price", "File document details", "Enter room"
         "Filter and send", "Show and then go"
     ] { expect(click_asks(plain(text)) is .Some(_), text) }
     for text in [
         "Søg", "Søg i arkivet", "Hide details", "Copy link to the article", "Kopiér link til opslaget", "Skip intro", "Pause", "Luk", "Clear search", "Show 24 more replies from Theo and others", "Vis flere anmeldelser og andre"
-        "Rediger gæster", "Beregn din pris", "Gittervisning", "Slå lyden fra", "Købsbetingelser", "14. maj", "Newest first", "Price: low to high", "Filter and sort", "Filtrér og sortér", "Copy code to clipboard", "Last 24 hours", "Skip back 10 seconds", "How to play"
+        "Rediger gæster", "Beregn din pris", "Gittervisning", "Slå lyden fra", "Købsbetingelser", "14. maj", "Newest first", "Price: low to high", "Filter and sort", "Filtrér og sortér", "Copy code to clipboard", "Last 24 hours", "Skip back 10 seconds", "How to play", "Exit full screen", "Next track"
     ] { expect(click_asks(plain(text)) is .None, text) }
 }
 

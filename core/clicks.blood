@@ -317,6 +317,6 @@ priv fn is_name(label: str) -> bool {
 priv fn is_harmless(label: str) -> bool {
     if is_any(label, HARMLESS_LABELS) || is_any(label, HARMLESS_WHEN_KEEPING) { return true }
     if only_looks(label) || is_name(label) { return true }
-    if has_any(label, HALTING) && has_any(label, WHOLE) { return false }
+    if (has_any(label, HALTING) && has_any(label, WHOLE)) || starts_with_any(label, FIRST_IS_DEED) { return false }
     has_any(label, HARMLESS) && is_blank(without(without(label, HARMLESS), FILLER))
 }
