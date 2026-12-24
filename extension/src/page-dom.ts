@@ -290,8 +290,15 @@ namespace Page {
     return yes
   }
 
+  /** Every element that fits, also in shadow roots. */
+  export function* every(css: string, root: Root | Element = document): Generator<Element> {
+    yield* all(root, css)
+    const own = root instanceof Element ? shadow(root) : null
+    if (own) yield* every(css, own)
+    for (const el of all(root, "*")) { const inside = shadow(el); if (inside) yield* every(css, inside) }
+  }
   /** Notes which fields hold secrets now, before the user can make the page show one of them as plain text. */
-  export const markSecrets = (): void => { for (const el of all(document, "input,textarea")) secret(el) }
+  export const markSecrets = (): void => { for (const el of every("input,textarea")) secret(el) }
 
   const CODE_NAME = /one.?time|\botp\b|engangs|verification.?code|bekræftelses.?kode|\b(2fa|mfa|totp)\b/i
   const ROBOT = /^https:\/\/([^/]+\.)?(recaptcha\.net|google\.com\/recaptcha|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//
@@ -378,7 +385,7 @@ namespace Page {
     textbox: "Field", searchbox: "Field", select: "Field", combobox: "Field", slider: "Field", spinbutton: "Field", file: "Field", "rich text": "Field",
   }
   /** Stays with the element for as long as the document lives, whatever happens to its text. */
-  const idOf = (el: Element): string => {
+  export const idOf = (el: Element): string => {
     if (!state.ids.has(el)) state.ids.set(el, `${state.nonce}/${++state.count}`)
     return state.ids.get(el)!
   }

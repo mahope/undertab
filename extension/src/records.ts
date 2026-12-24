@@ -24,7 +24,7 @@ export interface Entry {
   sent: boolean
   /** Number of the question, or 0. */
   ask: number
-  /** How long the text was, for `fill` and `handoff`. */
+  /** How long the text was, for `fill`, `handoff` and `script`. */
   length: number
   ms: number
 }

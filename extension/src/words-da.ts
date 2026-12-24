@@ -90,6 +90,7 @@ export const da: Words = {
     from: { user: "Det har du selv bestemt.", under: (site) => `Det har du bestemt for ${site}.`, group: (title) => `Det er i gruppen »${title}«.`, none: "Det er ikke på nogen liste." }, close: "Luk det", open: "Åbn det", openAt: (site) => `Åbn ${site}`, forget: "Fortryd mit valg",
     groups: "Grupper af websteder", groupClosed: "Lukket", groupOpen: "Åben", openGroup: "Åbn", closeGroup: "Luk", count: (n) => many(n, "websted", "websteder"), groupsNow: (closed, open) => `${closed} lukkede, ${open} åbne`, yours: "Dine egne valg",
     clicksText: "Nogle sider reagerer ikke på et klik fra en udvidelse. Et klik gennem browseren selv virker dér, men det kan tage tastaturet fra dig, mens du skriver. Derfor er det slået fra, til du slår det til for et websted. Uden det giver agenten dig fanen.",
+    asksWhere: "Agenter kan ikke hente filer", asksWhereText: "Browseren spørger, hvor hver fil skal gemmes, og den boks ville åbne oven på det, du laver. Slå først spørgsmålet fra i browserens egne indstillinger for downloads.", tryDownloads: "Lad agenter hente filer igen",
     clicksAdd: "Slå til for et websted", clicksNone: "Slået fra alle steder", clicksOn: (sites) => `Slået til for ${list(sites)}`, turnOn: "Slå til", turnOff: "Slå fra",
     languages: { auto: "Samme som browseren", en: "English", da: "Dansk" }, intro: "Se introduktionen igen", more: "Sjældent nødvendigt",
   },

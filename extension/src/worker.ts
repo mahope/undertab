@@ -1,24 +1,28 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
-import { carry, decide, refusal, refused, word, type Request } from "./acts.js"
+import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
 import { Calls, Failure, type Note, type Outcome, type Work } from "./calls.js"
 import { Connection } from "./connection.js"
+import { detachAll } from "./debugging.js"
+import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
-import { answerPages, framesOf, onlyUser, prepare, readPage, type Target } from "./page-access.js"
+import { answerPages, framesOf, onlyUser, prepare, readPage, type Frame, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
+import { picture } from "./picture.js"
 import type { Action, Deed } from "./policy.js"
 import { ASK_MS, Questions, type Question } from "./questions.js"
 import { entries, entry, keep } from "./records.js"
 import { Rules } from "./rules.js"
 import { readSettings } from "./settings.js"
 import type { Asked, Status } from "./status.js"
-import { appears, detachAll, inPage, loaded, locate, named, survey, type Where } from "./tabs.js"
+import { appears, inPage, loaded, locate, named, survey, type Where } from "./tabs.js"
 import { hearWindows } from "./windows.js"
 import { loadWords } from "./words.js"
 
 const started = Date.now()
-export const rules = Rules.load()
+/** Nothing is done before the browser knows what it must not open. */
+export const rules = Rules.load().then(async (r) => { r.guard = () => guardFiles(() => r.core.state); await r.guard(); return r })
 export const policy = rules.then(({ core }) => core)
 
 /** Once they are loaded, for events that cannot wait. Before that no agent has a tab. */
@@ -37,7 +41,7 @@ void entries(300).then((all) => doings.recall(all.reverse())).catch(() => {})
 
 /** Entries that were written before the call had its answer. */
 const begun = new WeakMap<Work, Promise<number>>()
-const sizes: Record<string, string> = { fill: "text", handoff: "message" }
+const sizes: Record<string, string> = { fill: "text", handoff: "message", script: "code" }
 const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
   const { site = "", label = "", decision, reason = "", ask = 0 } = work.note, { ok, code, sent = false, ms = 0 } = more
   const over = ok !== undefined, result = ok ? "ok" : over ? code! : "unknown"
@@ -50,6 +54,8 @@ const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
 }
 /** Written before anything is done, so that a crash leaves a trace of it. Nothing is done if it cannot be. */
 async function noted(work: Work): Promise<void> {
+  // A call that ended while it waited has its record already.
+  work.signal.throwIfAborted()
   const writing = keep(asEntry(work, {}))
   begun.set(work, writing)
   await writing
@@ -73,6 +79,8 @@ export async function allow({ agent, fields, note, begin, signal }: Work, action
   const judge = (touches: string[]) => refusal(core, deed(agent, action, tab, touches))
   const must = (touches: string[]) => { const why = judge(touches); if (why) throw refused(why) }
   must([page])
+  const file = action === "Close" || action === "Handoff" ? undefined : ledToFile(tab, (url) => judge([url]))
+  if (file) throw file
   // Judged once more as it happens: the user may have changed the rules since.
   return { tab, judge, signal, begin: (touches = [page]) => { must(touches); begin() } }
 }
@@ -84,15 +92,29 @@ const whereOf = ({ fields: { ref, selector, frame, position } }: Work) => ({ ref
 const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefined) ?? 20_000, 500), 1_000_000)
 
 /** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ click: Page.Click | undefined; at: number } | undefined> {
-  const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }
-  const allowed = await decide(work, target, await rules, questions!, whole, () => noted(work))
-  const at = Date.now()
-  return allowed && { click: await carry({ ...allowed, ...(token !== undefined && { token }) }, whole), at }
+export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean> } | undefined> {
+  const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
+  const allowed = await decide(work, target, r, questions!, lookAt(work, target, whole), () => noted(work))
+  if (!allowed) return undefined
+  // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
+  const kept = await keepFilesIn(target.tab), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
+  try { return { answer: await carry({ ...allowed, seen: { ...allowed.seen, ...(token !== undefined && { token }) } }, whole), at, kept } } finally { if (end) setTimeout(() => void end().catch(() => {}), 1000) }
 }
+/** What a click or a form that was sent came to. If it led to a file, the page is opened again. */
+async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click): Promise<{ sent: true; changed: boolean; changes: string[] }> {
+  const { core } = await rules, tab = work.fields.tab as number, file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
+  if (made) throw made
+  if (file) {
+    await chrome.tabs.update(tab, { url: page })
+    await loaded(tab, work.signal)
+    throw file
+  }
+  return { sent: true, changed: click.changed.length > 0, changes: click.changed }
+}
+const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
-  const { click, at } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!, { changed } = click!
-  return { sent: true, changed: changed.length > 0, changes: changed, opened: await openedFrom(work.fields.tab as number, at) }
+  const page = await addressOf(work), { answer, at, kept } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
+  return { ...(await outcome(work, page, at, await kept(), answer.click!)), opened: await openedFrom(work.fields.tab as number, at) }
 }
 
 // ---- Tabs that the user has
@@ -115,10 +137,13 @@ async function awaitUser(work: Work): Promise<{ back: boolean }> {
 /** Lets the page scripts into every frame that is not refused, so that they know a password field from before it is shown as text. */
 async function markSecrets(tab: number, agent: string): Promise<void> {
   const { core } = await rules
-  await Promise.all((await framesOf(tab)).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
+  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
     await prepare(tab, f)
     await chrome.scripting.executeScript({ target: { tabId: tab, documentIds: [f.document] }, injectImmediately: true, func: () => Page.markSecrets() })
   }).map((p) => p.catch(() => {})))
+  // Each by itself, so that one that hangs does not leave the others unmarked. All at once finds those the browser does not list.
+  const listed = await chrome.webNavigation.getAllFrames({ tabId: tab }).catch(() => null) ?? []
+  await Promise.all([framesOf(tab), ...listed.map((f) => framesOf(tab, f.documentId))].map((frames) => mark(frames).catch(() => {})))
 }
 
 const change = (action: Action, ask: (work: Work) => Omit<Page.Ask, "ref" | "selector" | "position">) => async (work: Work) => {
@@ -137,11 +162,17 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     must(deed(agent, "Open", 0, [href]))
     await noted(work)
     must(deed(agent, "Open", 0, [href]))
-    begin()
-    const tab = (await chrome.tabs.create({ url: href, active: false })).id!
+    const end = await guardNewTabs(() => r.core.state)
+    let tab: number
     try {
+      begin()
+      tab = (await chrome.tabs.create({ url: href, active: false })).id!
       await r.opened(tab, agent)
-      const loading = await loaded(tab, signal), { url, title } = await chrome.tabs.get(tab)
+    } finally { await end() }
+    try {
+      const loading = await loaded(tab, signal), file = ledToFile(tab, (url) => refusal(r.core, deed(agent, "Read", tab, [url])))
+      if (file) throw file
+      const { url, title } = await chrome.tabs.get(tab)
       // The page may have led somewhere else, and nothing from a refused one goes out.
       must(deed(agent, "Read", tab, [url ?? ""]))
       return { tab, url, title, loading }
@@ -171,6 +202,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
     begin()
+    // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
+    void letFilesGo(tab).catch(() => {})
     await r.handOver(tab, work.fields.message as string, work.note.site ?? "")
     calls.endWhere((c) => c.tab === tab && !(c.agent === work.agent && c.id === work.id), "with_user", "the tab was handed to the user")
     questions!.end((d) => d.tab === tab, "with_user", "the tab was handed to the user")
@@ -223,8 +256,34 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
   click: (work) => clickOn(work, { real: work.fields.real === true }),
   async submit(work) {
-    const { changed } = (await act(work, { action: "Submit", what: "submit" }))!.click!
-    return { sent: true, changed: changed.length > 0, changes: changed }
+    const page = await addressOf(work), { answer, at, kept } = (await act(work, { action: "Submit", what: "submit" }))!
+    return outcome(work, page, at, await kept(), answer.click!)
+  },
+  screenshot: async (work) => picture(await allow(work, "Screenshot"), work.fields.format as "png" | "jpeg"),
+  async upload(work) {
+    const files = work.fields.files as Page.Upload[], all = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(files)))
+    const detail = files.map(({ name, data }) => `${name} (${atob(data).length.toLocaleString("en")} bytes)`).join(", ")
+    const held = (await act(work, { action: "Upload", what: "upload", files, detail, value: Array.from(new Uint8Array(all), (b) => b.toString(16).padStart(2, "0")).join("") }))!.answer.files!
+    return { files: held, ...(!held.length && { emptied: true }) }
+  },
+  async download(work) {
+    const { agent, fields } = work, target = await allow(work, "Fill"), { core } = await rules, { tab } = target, url = fields.url as string | undefined
+    if (url !== undefined && !URL.canParse(url)) throw refused("malformed")
+    const byAddress = async (): Promise<Seen> => {
+      const [page, frame] = await Promise.all([addressOf(work), chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 })]), address = new URL(url!).href
+      return { place: [page], file: { address, name: "" }, deed: { ...deed(agent, "Download", tab, [page]), document: frame?.documentId ?? "", detail: address } }
+    }
+    const allowed = (await decide(work, target, await rules, questions!, url !== undefined ? byAddress : lookAt(work, target, { action: "Download", what: "download", where: whereOf(work) }), () => noted(work))) as Allowed
+    const { address, name } = allowed.seen.file!
+    return fetchFile(address, name, {
+      signal: work.signal, begin: () => allowed.target.begin(),
+      judge: (detail) => refusal(core, { ...allowed.seen.deed, action: "Receive", target: null, detail }),
+    })
+  },
+  async script(work) {
+    await allow(work, "Script")
+    // In reach of a page with such code in it could be one where the user types.
+    throw new Failure("not_supported", "this version cannot run code. Use the other tools, or handoff")
   },
 }
 
@@ -304,7 +363,8 @@ async function visit(tab: number): Promise<boolean> {
 }
 const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
-  status, stop, changed,
+  status, stop,
+  changed,
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
   answer({ ask, yes }) {
     const question = questions?.answer(ask, yes)
@@ -317,7 +377,10 @@ hearWindows(rules, {
   keep: ({ tab, since }) => handled("keep", tab, since),
   visit: ({ tab }) => visit(tab),
   history: ({ limit, before }) => entries(Math.min(limit, 10_000), before),
-  removed: (agent) => calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent"),
+  removed(agent, tabs) {
+    calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent")
+    for (const tab of tabs) void letFilesGo(tab).catch(() => {})
+  },
   renewed: (agent) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key"),
 })
 chrome.commands.onCommand.addListener((command) => { if (command === "stop") void stop() })
@@ -351,6 +414,8 @@ chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId }) => {
   if (ready?.isWithUser(tabId)) void markSecrets(tabId, ready.ownerOf(tabId)!).catch(() => {})
 })
 answerPages()
+watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
+void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.

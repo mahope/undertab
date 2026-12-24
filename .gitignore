@@ -6,3 +6,4 @@ extension/dist/
 *.exe
 *.obj
 *.o
+/trial-results-*/

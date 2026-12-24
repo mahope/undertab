@@ -84,14 +84,16 @@ test("fields nobody knows are refused, outside the signature and in it", async (
     { do: "close" }, { do: "close", tab: "1" }, { do: "close", tab: 0 }, { do: "close", tab: 1.5 }, { do: "handoff", tab: 1, message: "x".repeat(501) },
     { do: "click", tab: 1 }, { do: "click", ...at, selector: "#a" }, { do: "click", ...at, frame: "f1" }, { do: "click", ...at, ask: 1 }, { do: "click", ...at, position: { x: 1 } }, { do: "click", ...at, position: { x: 1, y: 1, z: 1 } },
     { do: "fill", ...at }, { do: "select", ...at, options: [] }, { do: "select", ...at, options: [1] }, { do: "check", ...at, checked: "true" }, { do: "wait", tab: 1 }, { do: "wait", tab: 1, for: "ever" }, { do: "wait", tab: 1, for: { selector: "#a", text: "b" } },
-    { do: "screenshot", tab: 1, format: "gif" }, { do: "upload", ...at, files: [{ name: "a", mime: "b" }] }, { do: "download", tab: 1 }, { do: "download", ...at, url: "https://shop.example/a" }, { do: "cancel" },
+    { do: "screenshot", tab: 1, format: "gif" }, { do: "upload", ...at, files: [{ name: "a", mime: "text/plain" }] },
+    ...[{ name: "../a" }, { name: "c:\\a" }, { name: "" }, { mime: "b" }, { data: "a" }, { data: "a b=" }].map((wrong) => ({ do: "upload", ...at, files: [{ name: "a", mime: "text/plain", data: "", ...wrong }] })),
+    { do: "download", tab: 1 }, { do: "download", ...at, url: "https://shop.example/a" }, { do: "cancel" },
   ]
   for (const [i, body] of bad.entries()) assert.equal(code(await send(typeof body === "string" ? body : { id: `b${i}`, ...body })), "bad_request", JSON.stringify(body))
   assert.deepEqual(s.done, [])
   const good = [
     { do: "list" }, { do: "list", timeoutMs: 1000 }, { do: "close", tab: 1 }, { do: "handoff", tab: 1, message: "x" }, { do: "read", tab: 1 }, { do: "read", tab: 1, frame: "f1" }, { do: "wait", tab: 1, for: "load" }, { do: "wait", tab: 1, for: { text: "b", frame: "f1" } },
     { do: "screenshot", tab: 1, format: "png" }, { do: "fill", ...at, text: "" }, { do: "select", ...at, options: ["a", ""] }, { do: "check", ...at, checked: false }, { do: "click", tab: 1, selector: "#a", frame: "f1", position: { x: 1, y: 2.5 } }, { do: "submit", ...at },
-    { do: "upload", ...at, files: [{ name: "a", mime: "b", data: "" }] }, { do: "download", ...at }, { do: "download", tab: 1, selector: "#a" }, { do: "download", tab: 1, url: "https://shop.example/a" }, { do: "script", tab: 1, code: "1" },
+    { do: "upload", ...at, files: [{ name: "a", mime: "text/plain", data: "YQ==" }] }, { do: "download", ...at }, { do: "download", tab: 1, selector: "#a" }, { do: "download", tab: 1, url: "https://shop.example/a" }, { do: "script", tab: 1, code: "1" },
   ]
   for (const [i, body] of good.entries()) assert.equal((await send({ id: `g${i}`, ...body })).ok, true, JSON.stringify(body))
   assert.equal(code(await send({ id: "g0", do: "list" })), "bad_request", "an id is used once")

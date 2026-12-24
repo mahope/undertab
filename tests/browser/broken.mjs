@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 13>: a part of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 18>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -76,7 +76,7 @@ const M = [
   ["clicks judged as filling", "chain", ["held-out"], "acts.js", /agent: work\.agent, action, tab: target\.tab, document: frame\.document, touches: all \? \[\.\.\.new Set\(all\)\] : frame\.touches, target: element/, "agent: work.agent, action: \"Fill\", tab: target.tab, document: frame.document, touches: frame.touches, target: null"],
   ["text from a page shown as it is", "ask", [], "ui.js", /const \{ text: shown, hidden, cut \} = plain\(text, limit\);/, "const shown = text, hidden = false, cut = false;"],
   ["a question outlasts its page", "ask", [], "worker.js", /questions\.end\(\(other\) => other\.document === d\.document,[^\n]*/, ";"],
-  ["the site taken from every frame of the tab", "ask", [], "acts.js", /questions\.join\(id, seen\.frame\.touches\)/, "questions.join(id, seen.deed.touches)"],
+  ["the site taken from every frame of the tab", "ask", [], "acts.js", /questions\.join\(id, seen\.place\)/, "questions.join(id, seen.deed.touches)"],
   ["no mark for the user", "ask", [], "notices.js", /void chrome\.action\.setBadgeText\([^\n]*/, ""],
   ["the window opens by itself", "handoff", [], "notices.js", /this\.shown\.add\(id\);/, "this.shown.add(id); void chrome.windows.create({ url: chrome.runtime.getURL(\"panel.html\"), type: \"popup\" });"],
   ["the button's own text taken for the dialog's", "chain", ["seen"], "page-dom.js", /textOf\(at, \[\], 1000, [^\n]*/, "textOf(at, [], 1000);"],
@@ -90,10 +90,14 @@ const M = [
   ["a handover forgotten at a restart", "stop", ["last"], "rules.js", /note\.withUser = \{ message, site, since: Date\.now\(\) \};\n\s*await this\.save\(\);/, "note.withUser = { message, site, since: Date.now() };"],
   ["handles live on after Continue", "handoff", [], "rules.js", /turns\.set\(tab, \+\+note\.turns\);/, ""],
   ["the core does not hear of a handover", "handoff", [], "rules.js", /!this\.change\(\{ HandedOver: \{ tab \} \}\)/, "false"],
-  ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);(\s*begin\(\);\s*await r\.handOver)/, "begin(); await r.handOver"],
+  ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);([^;]*letFilesGo[^;]*;)\s*await r\.handOver/, (_, files) => `begin(); ${files} await r.handOver`],
+  ["a handover that was given up noted twice", "handoff", [], "worker.js", /work\.signal\.throwIfAborted\(\);\s*const writing/, "const writing"],
+  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab)]"],
+  ["a page that hangs keeps the tab", "handoff", [], "worker.js", /void letFilesGo\(tab\)/, "await letFilesGo(tab)"],
+  ["the page's own files stopped for the user too", "handoff", [], "worker.js", /void letFilesGo\(tab\)[^\n]*/, ""],
   ["a closing before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);\s*await chrome\.tabs\.remove/, "begin(); await chrome.tabs.remove"],
   ["the user's page told in the list", "handoff", [], "worker.js", /if \(with_user\)/, "if (false)"],
-  ["an old press on Continue counts", "handoff", [], "rules.js", /note\.withUser\?\.since !== since\)\n\s*return false;\n\s*\/\/ Before/, "!note.withUser)\n return false;\n // Before"],
+  ["an old press on Continue counts", "handoff", [], "rules.js", /note\.withUser\?\.since !== since\)\n\s*return false;\n\s*\/\/ Before/, "!note.withUser)\n return false;\n // Before", "document.querySelector('[data-key$=continue]:not(:disabled)')&&document.querySelector('[data-key$=keep]:not(:disabled)')"],
   ["codes shown after Continue", "handoff", [], "page-dom.js", /Page\.secret = [^\n]*/, "Page.secret = () => false;"],
   ["Continue pressed while nobody listens is lost", "handoff", [], "worker.js", /return r\.isWithUser\(tab\) \? awaitUser\(work\) : \{ back: true \};/, "return awaitUser(work);"],
   ["errors do not tell of a login", "handoff", [], "worker.js", /const target = await allow\(work, "Read"\)\.catch\(\(\) => undefined\);/, "const target = undefined;"],
@@ -110,11 +114,43 @@ const M = [
   ["a font that is not there", "screens", ["panel"], "ui.css", /url\("schibsted-grotesk\.woff2"\)/, 'url("other.woff2")'],
   ["what was refused not marked in the history", "windows", [], "tasks.js", /return e\.decision === "refused"[^\n]*/, 'return "";'],
   ["links left out of the way with Tab", "screens", ["vivaldi", "pages"], "settings.html", /tabindex="0" href/g, "href"],
+  // The whole way through: a false host, a page, another agent, and what is kept.
+  ["a signature not checked", "attack-host", [], "keys.js", /!\(await crypto\.subtle\.verify\([^\n]*signedText\(call\)\)\)/, "false"],
+  ["a call counted twice", "attack-host", [], "keys.js", /seq <= this\.last/, "false"],
+  ["our files open to pages", "attack-page", ["reach"], "manifest.json", /"permissions": \[/, '"web_accessible_resources": [{ "resources": ["*"], "matches": ["<all_urls>"] }], "permissions": ['],
+  ["passwords in closed parts of a page not marked", "secrets", [], "page-dom.js", /Page\.markSecrets = \(\) => \{ for \(const el of every\("input,textarea"\)\)/, 'Page.markSecrets = () => { for (const el of Page.all(document, "input,textarea"))'],
+  ["the message of a handover in the history", "secrets", [], "worker.js", /label, ask, sent, ms, result,/, "label: String(work.fields.message ?? label), ask, sent, ms, result,"],
+  ["another's call cancelled", "attack-agents", [], "calls.js", /r\.agent === agent && r\.id === fields\.call/, "r.id === fields.call"],
+  // Pictures, files and code.
+  ["a secret left in a picture", "picture", [], "picture.js", /for \(const b of before\.boxes\)/, "for (const b of [])"],
+  ["a frame's place in the picture taken for the page's", "picture", [], "picture.js", /for \(const path = frame\.path \?[^\n]*/, "for (const path = []; path.length;) {"],
+  ["fields in closed parts of a page forgotten", "picture", [], "page-click.js", /Page\.every\("input,textarea,select/, 'Page.all(document, "input,textarea,select'],
+  ["a picture with a refused frame on it", "picture", [], "tabs.js", /const why = refusal\(frames\) \?\?/, "const why ="],
+  ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
+  ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],
+  ["any of several file fields taken", "upload", [], "page-files.js", /near\.length === 1/, "near.length"],
+  ["files on a field for one", "upload", [], "page-files.js", /count > 1 && !field\.multiple/, "false"],
+  ["a yes for files with other content", "upload", [], "page-files.js", /idOf\(field\), content\]/, "idOf(field)]"],
+  ["what the field holds not read back", "upload", [], "page-files.js", /if \(held\.length && !\([^\n]*/, "if (false)"],
+  ["a download's way not judged", "download", ["refuse"], "files.js", /if \(request === requestId\)\s*must\(url\);/, ""],
+  ["a closed site asked for a file", "download", ["refuse"], "files.js", /\{ requestDomains: blocked, initiator/, '{ requestDomains: ["nowhere.example"], initiator'],
+  ["a download not stopped", "download", ["refuse"], "files.js", /void starting\.catch\(\(\) => \{ \}\)\.then\(\(\) => discard\(id\)\);/, "void 0;"],
+  ["a page's path in a file's name", "download", ["get"], "files.js", /return \/\^\(con\|[^\n]*/, "return given;"],
+  ["a page opens a file", "download", ["led"], "files.js", /responseHeaders: \[\{ header: "content-disposition"[^\]]*\] \}\]/, 'responseHeaders: [{ header: "x-none" }]'],
+  ["types that the browser cannot show forgotten", "download", ["led"], "files.js", /values: FILES/, 'values: ["none/none"]'],
+  ["the address of a file on a closed site told", "download", ["led"], "files.js", /return why \? refused\(why\) : /, "return "],
+  ["a removed agent's tab still stops files", "download", ["led"], "worker.js", /for \(const tab of tabs\)\s*void letFilesGo\(tab\)[^\n]*/, ""],
+  ["a page's own file kept", "download", ["led"], "files.js", /if \(tabs\.length\)\s*await discard\(item\.id\);/, ""],
+  ["a page's own file kept with the user on the same site", "download", ["led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
+  ["no way back to downloads in the settings", "download", ["asks"], "settings-page.js", /part\.hidden = !asks;/, "", "the settings to tell of it"],
+  ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
+  ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
+  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, "", "the settings to tell of it"],
 ]
-const PARTS = 14
+const PARTS = 19
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
-if (!chosen.length) throw new Error("which part? 0 to 13, or words from a name")
+if (!chosen.length) throw new Error("which part? 0 to 18, or words from a name")
 for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
@@ -131,7 +167,7 @@ for (const [name, test, args, file, from, to, vain] of chosen) {
       verdict = r.status ? "caught" : "NOT CAUGHT"
     } catch {
       // An answer from the extension that stops the test counts. Trouble with the machine does not.
-      wrong = [r.stderr.match(/Error: .*/)?.[0] ?? "no result"]
+      wrong = [r.stderr.match(/Error: .*/)?.[0] ?? (r.stderr.trim().split("\n").at(-1) || "no result")]
       verdict = /^Error: [a-z_]+: /.test(wrong[0]) || (vain && wrong[0] === `Error: timed out waiting for ${vain}`) ? "caught" : "NO RESULT"
     }
   }

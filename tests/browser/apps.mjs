@@ -80,6 +80,24 @@ const q=new Quill("#root",{theme:"snow",modules:{toolbar:false}});q.root.id="edi
   stubborn: (n, p) => page(n, p, "<div id=edit contenteditable>old text</div>", `<script>model({text:"old text"});edit.addEventListener("beforeinput",e=>e.preventDefault());edit.addEventListener("paste",e=>e.preventDefault())
 new MutationObserver(()=>{if(edit.textContent!=="old text")edit.textContent="old text"}).observe(edit,{subtree:true,childList:true,characterData:true})</script>`),
 }
+/** An upload as people build it: the field is hidden, a button opens it, and the page shows what its model has. */
+const UPLOADS = {
+  react: (n, p) => page(n, p, "<div id=root></div>", `<script src=/react.js></script><script>const h=React.createElement
+function App(){const[f,set]=React.useState(null),field=React.useRef(null);return h("div",null,h("input",{id:"file",type:"file",ref:field,style:{display:"none"},onChange:e=>set(e.target.files[0])}),
+h("button",{id:"press",onClick:()=>field.current.click()},"Attach"),h("button",{id:"clear",onClick:()=>{set(null);field.current.value=""}},"Clear"),h("p",null,f?"model has "+f.name+" "+f.size:"empty"))}
+createRoot(root).render(h(App))</script>`),
+  vue: (n, p) => page(n, p, `<div id=root><input id=file type=file ref=field hidden @change="f=$event.target.files[0]"><button id=press @click="$refs.field.click()">Attach</button><button id=clear @click="f=null;$refs.field.value=''">Clear</button><p>{{f?'model has '+f.name+' '+f.size:'empty'}}</p></div>`,
+    `<script src=/lib/vue/dist/vue.global.prod.js></script><script>Vue.createApp({data:()=>({f:null})}).mount("#root")</script>`),
+  angularjs: (n, p) => page(n, p, `<div ng-app=a ng-controller=c><input id=file type=file style=display:none got=take><button id=press ng-click=open()>Attach</button><button id=clear ng-click="f=null">Clear</button><p>{{f?'model has '+f.name+' '+f.size:'empty'}}</p></div>`, `<script src=/lib/angular/angular.min.js></script><script>
+angular.module("a",[]).directive("got",()=>({link:(s,e,x)=>e.on("change",()=>s.$apply(()=>s[x.got](e[0].files[0])))})).controller("c",($scope)=>{$scope.f=null;$scope.take=f=>{$scope.f=f};$scope.open=()=>document.getElementById("file").click()})</script>`),
+  angular: (n, p) => page(n, p, "<app-root></app-root>", `<script type=module>
+import "@angular/compiler";import{Component,signal}from"@angular/core";import{bootstrapApplication}from"@angular/platform-browser"
+class App{f=signal(null);take(e){this.f.set(e.target.files[0])}}
+Component({selector:"app-root",template:\`<input #field id=file type=file hidden (change)="take($event)"><button id=press (click)="field.click()">Attach</button><button id=clear (click)="f.set(null);field.value=''">Clear</button><p>{{f()?'model has '+f().name+' '+f().size:'empty'}}</p>\`})(App)
+bootstrapApplication(App)</script>`),
+}
+export const uploadApp = (url, port) => { const lib = url.searchParams.get("lib"); return UPLOADS[lib](`upload ${lib}`, port) }
+
 export const appNames = Object.keys(APPS), editorNames = Object.keys(EDITORS)
 export const app = (url, port) => {
   const kind = url.searchParams.get("kind")

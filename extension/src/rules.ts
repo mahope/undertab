@@ -34,6 +34,8 @@ export function readChoices(kept: unknown): SiteChoices {
 export class Rules {
   readonly notes = new Map<number, Note>()
   private kept: Kept[] = []
+  /** Called with every change in whose the tabs are and which sites are closed, before anybody acts on it. */
+  guard: (() => Promise<void>) | undefined
   /** Goes up with everything the user changes. What was approved before that is void. */
   version = 0
   private stops = 0
@@ -68,7 +70,7 @@ export class Rules {
 
   /** Writes down which tabs are whose. Wait for it before doing what depends on it. */
   save(): Promise<void> {
-    const saved = this.saving.catch(() => {}).then(() => chrome.storage.local.set({ tabs: [...this.notes.values()], kept: this.kept }))
+    const saved = this.saving.catch(() => {}).then(() => Promise.all([chrome.storage.local.set({ tabs: [...this.notes.values()], kept: this.kept }), this.guard?.()])).then(() => {})
     this.saving = saved
     saved.catch(() => {})
     return saved
@@ -157,6 +159,7 @@ export class Rules {
     if (!this.change({ SetBlocked: { sites: blockedSites(this.list, choices) } })) return false
     try { await chrome.storage.local.set({ sites: choices }) } catch (e) { this.change({ SetBlocked: { sites: before } }); throw e }
     this.picked = choices
+    await this.guard?.()
     return true
   }
 
@@ -176,10 +179,12 @@ export class Rules {
     await saveAgent({ rights: { ...known.rights, finals }, key: known.key })
     return true
   }
-  /** Its tabs stay in the browser and are nobody's. */
-  async removeAgent(id: string): Promise<void> {
+  /** Its tabs stay in the browser and are the user's. Says which they are. */
+  async removeAgent(id: string): Promise<number[]> {
+    const tabs = [...this.notes.values()].filter((n) => n.agent === id).map((n) => n.tab)
     this.change({ RemoveAgent: { id } })
-    for (const [tab, note] of this.notes) if (note.agent === id) { this.notes.delete(tab); turns.delete(tab) }
+    for (const tab of tabs) { this.notes.delete(tab); turns.delete(tab) }
     await this.save()
+    return tabs
   }
 }

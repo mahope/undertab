@@ -9,17 +9,17 @@ export const DEVTOOLS = ["--remote-debugging-port=0"]
 async function devtools(lab) {
   const file = `${lab.profile}/DevToolsActivePort`
   const [port, path] = (await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("/") && fs.readFileSync(file, "utf8"), "devtools")).trim().split("\n")
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), waiting = new Map()
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), waiting = new Map(), events = []
   let ids = 0
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
-  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
+  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (m.method) events.push(m); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
   socket.onclose = () => { for (const { no } of waiting.values()) no(new Error("devtools has closed")) }
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
-  return { send, close: () => socket.close() }
+  return { send, events, close: () => socket.close() }
 }
 
 export async function ours(lab) {
-  let { send, close } = await devtools(lab), hidden
+  let { send, events, close } = await devtools(lab), hidden
   const attach = async (targetId) => {
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
     const run = async (code) => {
@@ -66,7 +66,16 @@ export async function ours(lab) {
       return r.value
     },
     /** After the browser or the extension has started again. */
-    again: async () => { close(); hidden = undefined; ({ send, close } = await devtools(lab)) },
+    again: async () => { close(); hidden = undefined; ({ send, events, close } = await devtools(lab)) },
+    /** Hears the consoles of the worker and of our pages, also what they threw and nobody caught. Gives what was said so far. */
+    listen: async () => {
+      for (const { targetId } of (await targets()).filter((t) => t.url.startsWith(lab.origin))) {
+        const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
+        for (const domain of ["Runtime", "Log"]) await send(`${domain}.enable`, {}, sessionId)
+        await send("Runtime.evaluate", { expression: "console.log(`heard ${location.pathname}`)" }, sessionId)
+      }
+      return () => events.filter((e) => ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"].includes(e.method)).map((e) => e.params)
+    },
     inHidden: async (code) => { hidden ??= await page("panel.html#test"); return hidden.run(code) },
   }
 }

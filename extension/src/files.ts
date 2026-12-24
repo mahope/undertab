@@ -1,0 +1,243 @@
+/**
+ * Files on their way to the user's disk. `download` fetches one, and every address it comes from is judged.
+ * Nothing else in an agent's tab becomes a file: the browser would ask where to put it, in front of the user.
+ */
+import { refused } from "./acts.js"
+import { Failure } from "./calls.js"
+import type { State } from "./policy.js"
+import { loaded } from "./tabs.js"
+
+const ours = () => `chrome-extension://${chrome.runtime.id}`
+
+// ---- What an agent's tab may not open
+
+/** Types that the browser shows. Everything else under `application/` is a file to it. */
+const SHOWN = ["application/json*", "application/*+json*", "application/xml*", "application/*+xml*", "application/pdf*", "application/*javascript*", "application/ecmascript*"]
+const FILES = ["application/*", "text/csv*", "text/calendar*", "text/*vcard*", "text/tab-separated-values*", "text/rtf*", "font/*", "model/*", "message/rfc822*", "image/tiff*", "image/heic*", "image/vnd.*", "audio/midi*", "video/x-msvideo*"]
+const BLOCKED = "net::ERR_BLOCKED_BY_CLIENT"
+
+type Rule = chrome.declarativeNetRequest.Rule
+type State_ = Pick<State, "tabs" | "blocked">
+/** How many new tabs are on their way that will be an agent's. Until then nobody knows their numbers. */
+let coming = 0
+let setting: Promise<unknown> = Promise.resolve()
+
+/**
+ * Tells the browser which tabs are agents', and which sites are closed. It holds these itself, so that a
+ * redirect to a closed site stops before anything is sent there. Vivaldi 8.3 has often sent the request by then.
+ * Its answer goes nowhere.
+ */
+export function guardFiles(state: () => State_): Promise<void> {
+  const set = setting.catch(() => {}).then(async () => {
+    const { tabs, blocked } = state(), agents = tabs.filter((t) => !t.with_user).map((t) => t.tab), type = "block" as chrome.declarativeNetRequest.RuleActionType
+    const others = coming ? (await chrome.tabs.query({})).map((t) => t.id!).filter((t) => !agents.includes(t)) : []
+    const where = coming ? { excludedTabIds: [-1, ...others] } : { tabIds: agents }, resourceTypes = ["main_frame", "sub_frame"] as chrome.declarativeNetRequest.ResourceType[]
+    const rules = [
+      ...(blocked.length ? [{ id: 1, action: { type }, condition: { requestDomains: blocked, initiatorDomains: [chrome.runtime.id] } }] : []),
+      ...(coming || agents.length ? [
+        { id: 2, action: { type }, condition: { ...where, resourceTypes, responseHeaders: [{ header: "content-disposition", values: ["attachment*"] }] } },
+        { id: 3, action: { type }, condition: { ...where, resourceTypes, responseHeaders: [{ header: "content-type", values: FILES }], excludedResponseHeaders: [{ header: "content-type", values: SHOWN }] } },
+      ] : []),
+    ] as Rule[]
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1, 2, 3], addRules: rules })
+  })
+  setting = set
+  set.catch(() => {})
+  return set
+}
+/** Guards tabs that do not exist yet: until the end is called, every new one. */
+export async function guardNewTabs(state: () => State_): Promise<() => Promise<void>> {
+  coming++
+  const end = async () => { coming--; await guardFiles(state) }
+  try { await guardFiles(state) } catch (e) { coming--; throw e }
+  return end
+}
+
+/** The address that was not opened, for each tab that shows the browser's own page about it instead. */
+const notOpened = new Map<number, string>()
+export function watchFiles(agents: () => number[]): void {
+  chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, url, error }) => { if (frameId === 0 && error === BLOCKED) notOpened.set(tabId, url) })
+  chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => { if (frameId === 0) notOpened.delete(tabId) })
+  chrome.tabs.onRemoved.addListener((tab) => { notOpened.delete(tab); made.delete(tab) })
+  // The browser says which page a file is from, not which tab. It holds the file until it has the name.
+  // There can be only one listener, so this one also tells the downloads that are ours.
+  chrome.downloads.onDeterminingFilename.addListener((item, go) => {
+    for (const tell of naming) { const filename = tell(item); if (filename) go({ filename, conflictAction: "uniquify" }) }
+    if (item.byExtensionId !== undefined || !agents().length) return
+    void whose(item, new Set(agents())).then(async (tabs) => {
+      for (const tab of tabs) made.set(tab, Date.now())
+      if (tabs.length) await discard(item.id)
+    }).catch(() => {}).finally(() => go())
+    return true
+  })
+}
+/** Our own downloads that wait for the browser to give their file a name. */
+const naming = new Set<(item: chrome.downloads.DownloadItem) => string | undefined>()
+/** When a page last made a file by itself, which was stopped. */
+const made = new Map<number, number>()
+export const madeFile = (tab: number, since: number, kept: boolean): Failure | undefined =>
+  (kept || (made.get(tab) ?? 0) >= since ? new Failure("not_supported", "the page made a file of its own, which was stopped: the browser could ask the user where to put it. Use handoff to let the user fetch it") : undefined)
+/** The agents' tabs that a file can be from. None if it can be from one of the user's, which is left alone. */
+async function whose({ url, referrer }: { url: string; referrer: string }, agents: Set<number>): Promise<number[]> {
+  const site = (address: string) => { const inner = address.replace(/^blob:/, ""); return URL.canParse(inner) ? new URL(inner).origin : "" }
+  const from = new Set([site(referrer), ...(url.startsWith("blob:") ? [site(url)] : [])].filter((s) => s && s !== "null")), out: number[] = []
+  for (const tab of await chrome.tabs.query({})) {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id! }) ?? []
+    if (!frames.some((f) => from.has(site(f.url)))) continue
+    if (!agents.has(tab.id!)) return []
+    out.push(tab.id!)
+  }
+  return out
+}
+/** Why there is no page in the tab, if that is because it led to a file. `judge` says why the agent may not hear of the address. */
+export function ledToFile(tab: number, judge: (url: string) => string | undefined): Failure | undefined {
+  const url = notOpened.get(tab)
+  if (url === undefined) return undefined
+  const why = judge(url)
+  return why ? refused(why) : new Failure("use_download", `this address was not opened, because it is a file or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
+}
+
+/** Vivaldi puts a box over the user's tab where Chrome only makes a note, and the browser does not say its name. It adds a field of its own to a window. */
+const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some((w) => "vivExtData" in w)
+
+/**
+ * A page can also make a file itself. Vivaldi asks the user about that before anybody can stop it, and Chrome does
+ * not say which tab it is from, so with the same site open in a tab of the user's it would be kept. The page does it
+ * by clicking a link that is on no page, so only its own world sees that. There the click is counted and goes
+ * nowhere, until the user has the tab. A page that knows can get around it. Then what is above is all there is.
+ */
+const keepIn = (what: "keep" | "let go" | "count"): number => {
+  const key = Symbol.for("undertab.files"), all = globalThis as unknown as Record<symbol, { on: boolean; count: number } | undefined>
+  if (!all[key] && what === "keep") {
+    const state = { on: true, count: 0 }, { click } = HTMLElement.prototype, { dispatchEvent } = EventTarget.prototype
+    const stops = (on: unknown) => state.on && on instanceof HTMLAnchorElement && (on.hasAttribute("download") || /^(blob|data):/.test(on.href)) && !!++state.count
+    HTMLElement.prototype.click = function (this: HTMLElement) { if (!stops(this)) click.call(this) }
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) { return event?.type === "click" && stops(this) ? false : dispatchEvent.call(this, event) }
+    Object.defineProperty(all, key, { value: state })
+  }
+  const state = all[key]
+  if (state && what !== "count") state.on = what === "keep"
+  return state?.count ?? 0
+}
+const inPageOf = async (tab: number, what: "keep" | "let go" | "count"): Promise<number> => {
+  const done = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, world: "MAIN", injectImmediately: true, func: keepIn, args: [what] }).catch(() => [])
+  return done.reduce((sum, { result }) => sum + (result ?? 0), 0)
+}
+/** Before a click in the tab. The answer says afterwards whether the page has made a file. */
+export async function keepFilesIn(tab: number): Promise<() => Promise<boolean>> {
+  const before = await inPageOf(tab, "keep")
+  return async () => (await inPageOf(tab, "count")) > before
+}
+/** When the user gets the tab. */
+export const letFilesGo = async (tab: number): Promise<void> => { await inPageOf(tab, "let go") }
+
+// ---- One download
+
+/** What browsers warn about: on Linux what goes into the browser itself, elsewhere programs too. */
+const WARNED = /\.crx$/i, WARNED_ELSEWHERE = /\.(crx|exe|msi|msix|appx|dll|bat|cmd|com|scr|pif|cpl|hta|ps1|psm1|vbs|vbe|jse?|wsf|wsh|jar|jnlp|reg|lnk|url|scf|msc|inf|ins|chm|application|gadget|iso|img|vhdx?|dmg|pkg|app|command)$/i
+const PROGRAM = "the browser would warn the user about this kind of file, in a box over their tab. Use handoff to let the user fetch it"
+
+const ASKS = "this browser asks the user where to save each file, over what they are doing, so nothing is downloaded. Use handoff to let the user fetch it"
+/** The browser does not say so. It shows when a file that has come gets no name. */
+export const asksWhere = async (): Promise<boolean> => (await chrome.storage.local.get("asksWhere")).asksWhere === true
+export const setAsksWhere = (yes: boolean): Promise<void> => chrome.storage.local.set({ asksWhere: yes })
+const UNNAMED_MS = 3000
+
+/** The page's name for a file, as one that lies in the download folder and nowhere else. */
+export function fileName(given: string): string {
+  const flat = given.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").replace(/[\\/:*?"<>|~%]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "")
+  const dot = flat.lastIndexOf("."), end = dot > 0 ? flat.slice(dot).slice(0, 20) : ""
+  const name = (end ? flat.slice(0, dot) : flat).slice(0, 120) + end
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name
+}
+
+/** Requests that a download has been found for. Two can be for the same address. */
+const claimed = new Set<string>()
+
+/** `judge` is asked about every address the file comes from, and says why it is refused. `begin` comes right before. */
+export async function fetchFile(address: string, name: string, { judge, begin, signal }: { judge: (address: string) => string | undefined; begin: () => void; signal: AbortSignal }): Promise<{ name: string; size: number }> {
+  if (await asksWhere()) throw new Failure("not_supported", ASKS)
+  const { promise: failed, reject } = Promise.withResolvers<never>(), { promise: done, resolve } = Promise.withResolvers<{ name: string; size: number }>()
+  const ended = () => reject(signal.reason), must = (url: string) => { const why = judge(url); if (why) reject(refused(why)) }
+  const filename = fileName(name), warned = !(await boxes()) ? undefined : (await chrome.runtime.getPlatformInfo()).os === "linux" ? WARNED : WARNED_ELSEWHERE
+  let id: number | undefined, request: string | undefined, unnamed: ReturnType<typeof setTimeout> | undefined, theirs = false
+  const asked = ({ initiator, requestId, url, type }: { initiator?: string; requestId: string; url: string; type: string }): undefined => {
+    if (initiator !== ours() || type !== "other") return
+    if (request === undefined && url === address.split("#")[0] && !claimed.has(requestId)) claimed.add(request = requestId)
+    if (request === requestId) must(url)
+  }
+  const look = async () => {
+    const [item] = await chrome.downloads.search({ id: id! })
+    if (!item) return reject(new Failure("failed", "the download was taken away before it was done"))
+    // Judged where it ended as well, and with what the rules are by then.
+    for (const url of [item.url, item.finalUrl]) must(url)
+    if (item.state === "interrupted") reject(new Failure("failed", `the browser could not fetch the file: ${item.error ?? "unknown"}`))
+    else if (item.state === "complete") resolve({ name: item.filename.split(/[\\/]/).at(-1)!, size: item.fileSize })
+    // Only the user can answer the browser's own warning.
+    else if (item.danger !== "safe" && item.danger !== "accepted") { theirs = true; reject(new Failure("not_supported", "the browser warns about this kind of file. It waits in the browser's list of downloads, where only the user can keep it")) }
+  }
+  const changed = (delta: { id: number }) => { if (delta.id === id) look().catch(reject) }
+  const named = (item: chrome.downloads.DownloadItem) => {
+    if (item.id !== id && !(id === undefined && item.byExtensionId === chrome.runtime.id && item.url === address)) return undefined
+    unnamed ??= setTimeout(async () => {
+      const [now] = await chrome.downloads.search({ id: item.id })
+      if (now?.state !== "in_progress" || now.filename) return
+      await setAsksWhere(true)
+      reject(new Failure("not_supported", ASKS))
+    }, UNNAMED_MS)
+    if (warned?.test(filename || item.filename)) { id ??= item.id; reject(new Failure("not_supported", PROGRAM)); return "stopped" }
+    // What is asked for with the download itself does not count when somebody listens.
+    return filename
+  }
+  signal.throwIfAborted()
+  signal.addEventListener("abort", ended)
+  chrome.webRequest.onBeforeRequest.addListener(asked, { urls: ["<all_urls>"] })
+  chrome.downloads.onChanged.addListener(changed)
+  naming.add(named)
+  try {
+    must(address)
+    await Promise.race([failed, Promise.resolve()])
+    begin()
+    const starting = start(address, signal).then((i) => { id = i; return look() })
+    starting.catch(reject)
+    try { return await Promise.race([done, failed]) } catch (e) {
+      // It may have been refused before the browser gave it a number.
+      await Promise.race([starting.catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
+      if (!theirs) void starting.catch(() => {}).then(() => discard(id))
+      throw e
+    }
+  } finally {
+    clearTimeout(unnamed)
+    if (request !== undefined) claimed.delete(request)
+    signal.removeEventListener("abort", ended)
+    chrome.webRequest.onBeforeRequest.removeListener(asked)
+    chrome.downloads.onChanged.removeListener(changed)
+    naming.delete(named)
+  }
+}
+
+/** The number that the browser gives the download. It comes when the file does. */
+async function start(address: string, signal: AbortSignal): Promise<number> {
+  const mine = crypto.randomUUID(), { id: tab } = await chrome.tabs.create({ url: chrome.runtime.getURL(`fetcher.html#${mine}`), active: false })
+  try {
+    await loaded(tab!, signal)
+    signal.throwIfAborted()
+    const { id, problem } = await chrome.runtime.sendMessage({ fetch: mine, address }) as { id?: number; problem?: string }
+    if (id === undefined) throw new Failure("failed", `the browser could not fetch the file: ${problem ?? "unknown"}`)
+    return id
+  } finally { await chrome.tabs.remove(tab!).catch(() => {}) }
+}
+
+/** Ends a download and leaves nothing of it. */
+async function discard(id: number | undefined): Promise<void> {
+  if (id === undefined) return
+  await chrome.downloads.cancel(id).catch(() => {})
+  const [item] = await chrome.downloads.search({ id })
+  if (item?.state === "complete") await chrome.downloads.removeFile(id).catch(() => {})
+  await chrome.downloads.erase({ id })
+}
+/** Downloads from before the worker started again. Nobody waits for them, and nobody would judge the rest of the way. */
+export async function discardOld(): Promise<void> {
+  for (const { id, byExtensionId, danger } of await chrome.downloads.search({ state: "in_progress" }))
+    if (byExtensionId === chrome.runtime.id && (danger === "safe" || danger === "accepted")) await discard(id)
+}

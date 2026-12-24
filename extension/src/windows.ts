@@ -2,6 +2,7 @@
  * The worker's side of the user's own windows. Only pages of the extension are heard: scripts that run
  * beside web pages have the extension's id too, but not its address.
  */
+import { asksWhere, setAsksWhere } from "./files.js"
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
 import { blockedSites, type Agent } from "./policy.js"
 import type { Rules } from "./rules.js"
@@ -33,7 +34,7 @@ export function siteState({ groups, opened, closed }: Sites, site: string): { cl
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
@@ -58,8 +59,7 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     async removeAgent({ id }) {
       // The key first, so that nothing new is let in.
       await removeAgent(id)
-      await (await rules).removeAgent(id)
-      own.removed(id)
+      own.removed(id, await (await rules).removeAgent(id))
       return true
     },
     async setAgent({ agent }) {
@@ -86,6 +86,8 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
       const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices
       return r.choose({ ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] })
     },
+    asksWhere,
+    async tryDownloads() { await setAsksWhere(false); return true },
     language: async () => (await readSettings()).language,
     async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
@@ -98,14 +100,14 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks", "language"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks", "language", "asksWhere"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
     const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
     const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
     if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
-    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "language"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "language", "asksWhere"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
     return true
   })
 }

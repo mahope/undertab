@@ -50,6 +50,9 @@ const whole: Check = (v) => Number.isSafeInteger(v) && (v as number) > 0
 const only = (v: unknown, names: string[]): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).every((k) => names.includes(k))
 const list = (v: unknown, each: (item: unknown) => boolean) => Array.isArray(v) && v.length > 0 && v.every(each)
 const optional = (check: Check): Check => (v, all) => v === undefined || check(v, all)
+/** A file's name alone, never a path. */
+const fileNamed = (v: unknown) => text(255)(v, {}) && !/[\p{Cc}/\\]/u.test(v as string)
+const isBase64 = (v: unknown) => typeof v === "string" && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v)
 /** One of the two names an element, and only a selector can come with a frame. */
 const element = {
   ref: optional((v, all) => text(200)(v, all) && all.selector === undefined && all.frame === undefined),
@@ -77,7 +80,7 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   check: { ...tab, ...element, checked: is("boolean") },
   click: { ...tab, ...element, position: optional((v) => only(v, ["x", "y"]) && Number.isFinite(v.x) && Number.isFinite(v.y)), real: optional(is("boolean")) },
   submit: { ...tab, ...element },
-  upload: { ...tab, ...element, files: (v) => list(v, (f) => only(f, ["name", "mime", "data"]) && [f.name, f.mime, f.data].every((x) => typeof x === "string")) },
+  upload: { ...tab, ...element, files: (v) => list(v, (f) => only(f, ["name", "mime", "data"]) && fileNamed(f.name) && typeof f.mime === "string" && /^([\w.+-]+\/[\w.+-]+)?$/.test(f.mime) && isBase64(f.data)) },
   download: { ...tab, ...element, selector: (v, all) => (all.url === undefined ? element.selector(v, all) : [v, all.ref, all.frame].every((x) => x === undefined)), url: optional(is("string")) },
   script: { ...tab, code: is("string"), frame: optional(text(200)) },
   cancel: { call: text(64) },
@@ -91,7 +94,7 @@ const ONLY_USER: Record<Needs, string> = {
 }
 
 /** Actions that leave a tab as it was. All others on one tab run one at a time. */
-const LEAVES_ALONE = new Set(["read", "wait", "screenshot"])
+const LEAVES_ALONE = new Set(["read", "wait"])
 
 interface Running { agent: string; id: string; tab: unknown; end(code: string, message: string): void }
 interface Client { session: Session; ids: Set<string>; running: Set<Running> }

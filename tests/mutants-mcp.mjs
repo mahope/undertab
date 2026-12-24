@@ -7,12 +7,14 @@ import os from "node:os"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, ".."), area = path.join(root, ".blood/mutants-mcp")
-// [name, file, text to replace, replacement, start of the test that must fail]
+// [name, file, text to replace, replacement, start of the test that must fail, and its file if it is another]
 const MUTANTS = [
   ["a page's words are not marked", "show.blood", "if is_from_page(keys[i], values[i]) { page.push", "if false { page.push", "a page's words"],
   ["only known fields are a page's words", "show.blood", "holds(PAGE_FIELDS, name) || (has_text(v) && !holds(OWN_FIELDS, name))", "holds(PAGE_FIELDS, name)", "a page's words"],
   ["a line break ends the mark", "show.blood", 'for line in clean(text).split("\\n") { lines.push(line.clone()) }', "lines.push(clean(text))", "a page's words"],
   ["what the extension says is ours", "tools.blood", 'out.push("| $line\\n")', 'out.push("$line\\n")', "a page's words"],
+  ["an error on the command line is ours", "show.blood", "\\n| ${clean_line(message)}", "\\n${clean_line(message)}", "nor in an error", "cli"],
+  ["a command line that is not text goes out", "main.blood", "if arg.contains(\"\\u{FFFD}\") {", "if false {", "a command that is written wrong", "cli"],
   ["a code can be any text", "tools.blood", 'if is_code(code) { code.clone() } else { "failed" }', "code.clone()", "a code or a reason"],
   ["a reason can be any text", "mcp.blood", "else if is_code(reason)", "else if true", "a code or a reason"],
   ["what is unknown is called undone", "tools.blood", "refusal(code, may_be_done(answer), ", "refusal(code, false, ", "a refusal is a result"],
@@ -40,7 +42,7 @@ const run = (command, args, options) => new Promise((done) => {
   p.on("close", (code) => done({ code, out }))
 })
 
-async function attempt([name, file, from, to, test], n) {
+async function attempt([name, file, from, to, test, by = "mcp"], n) {
   const dir = path.join(area, String(n)), program = path.join(dir, "undertab")
   fs.mkdirSync(path.join(dir, ".blood"), { recursive: true })
   fs.cpSync(path.join(root, "cli"), path.join(dir, "cli"), { recursive: true })
@@ -50,7 +52,7 @@ async function attempt([name, file, from, to, test], n) {
   fs.writeFileSync(target, source.replace(from, () => to))
   const built = await run("blood", ["build", "host.main", "-o", program], { cwd: dir })
   if (built.code !== 0) return `PROBLEM  ${name}: does not compile:\n${built.out.slice(0, 600)}`
-  const { out } = await run(process.execPath, ["--test", "--test-reporter=tap", "tests/mcp.test.mjs"], { cwd: root, timeout: 60_000, env: { ...process.env, HOST_PROGRAM: program } })
+  const { out } = await run(process.execPath, ["--test", "--test-reporter=tap", `tests/${by}.test.mjs`], { cwd: root, timeout: 60_000, env: { ...process.env, HOST_PROGRAM: program } })
   const failed = [...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])
   return failed.some((t) => t.startsWith(test)) ? `caught   ${name}: ${test}` : `PROBLEM  ${name}: ${failed.length ? `only ${failed.join("; ")}` : "survived"}`
 }

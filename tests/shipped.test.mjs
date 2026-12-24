@@ -1,0 +1,67 @@
+// What is shipped: nothing in the extension comes from elsewhere, nothing updates by itself, and what it is
+// built with has one version each. Every rule is also broken once here, so that the look itself is tried.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import test from "node:test"
+
+const root = path.resolve(import.meta.dirname, "..")
+
+/** What is wrong with a built extension. */
+function wrongIn(dir) {
+  const wrong = [], manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"))
+  const policy = Object.fromEntries(manifest.content_security_policy.extension_pages.split(";").map((p) => p.trim().split(/\s+/)).map(([name, ...from]) => [name, from.join(" ")]))
+  for (const [name, want] of Object.entries({ "default-src": "'none'", "script-src": "'self' 'wasm-unsafe-eval'", "connect-src": "'self'", "frame-ancestors": "'none'" }))
+    if (policy[name] !== want) wrong.push(`${name} is ${policy[name]}`)
+  for (const key of ["update_url", "externally_connectable", "web_accessible_resources", "content_scripts"]) if (key in manifest) wrong.push(`the manifest has ${key}`)
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith(".js")) {
+      const code = fs.readFileSync(path.join(dir, file), "utf8")
+      for (const [, line, call] of code.matchAll(/^(?:import\b[^"'`(\n]*|export\b[^"'`=\n]*\bfrom\s*)["']([^"']+)["']|\bimport\(\s*["'`]([^"'`]+)/gm)) if (!(line ?? call).startsWith("./")) wrong.push(`${file} takes code from ${line ?? call}`)
+      if (/\beval\(|\bnew Function\(|\bimportScripts\(/.test(code)) wrong.push(`${file} makes code from text`)
+      if (/Runtime\.(?:evaluate|callFunctionOn|compileScript)|createIsolatedWorld|addScriptToEvaluate|userScripts/.test(code)) wrong.push(`${file} can run an agent's code`)
+    }
+    if (file.endsWith(".html"))
+      for (const [, from] of fs.readFileSync(path.join(dir, file), "utf8").matchAll(/<(?:script|link|iframe|img)\b[^>]*\b(?:src|href)="([^"]*)"/g)) if (/^(?:[a-z]+:|\/\/)/i.test(from)) wrong.push(`${file} loads ${from}`)
+  }
+  return wrong
+}
+
+/** A copy of the built extension with one thing changed. */
+function broken(file, change) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "undertab-shipped-"))
+  try {
+    fs.cpSync(path.join(root, "extension/dist"), dir, { recursive: true })
+    const at = path.join(dir, file), was = fs.readFileSync(at, "utf8"), now = change(was)
+    assert.notEqual(now, was, `${file} looks different now`)
+    fs.writeFileSync(at, now)
+    return wrongIn(dir)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+test("the extension runs no code that did not come with it, and does not update by itself", () => {
+  assert.deepEqual(wrongIn(path.join(root, "extension/dist")), [])
+  for (const [file, change] of [
+    ["manifest.json", (t) => t.replace("script-src 'self'", "script-src 'self' https://cdn.example")],
+    ["manifest.json", (t) => t.replace("frame-ancestors 'none'", "frame-ancestors *")],
+    ["manifest.json", (t) => t.replace("{", '{ "update_url": "https://updates.example/x.xml",')],
+    ["manifest.json", (t) => t.replace("{", '{ "externally_connectable": { "matches": ["https://shop.example/*"] },')],
+    ["worker.js", (t) => `import { x } from "https://cdn.example/x.js"\n${t}`],
+    ["worker.js", (t) => `${t}\nvoid import("https://cdn.example/x.js")\n`],
+    ["worker.js", (t) => `${t}\nnew Function("return 1")()\n`],
+    ["worker.js", (t) => `${t}\nvoid chrome.debugger.sendCommand({}, "Runtime.evaluate", {})\n`],
+    ["panel.html", (t) => t.replace("</head>", '<script src="https://cdn.example/x.js"></script></head>')],
+  ]) assert.equal(broken(file, change).length, 1, `${file}: ${change}`)
+})
+
+test("everything it is built and tested with has one version, and a hash", () => {
+  const loose = (wants) => Object.entries(wants).filter(([, v]) => !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(v)).map(([k]) => k)
+  for (const at of ["extension", "tests"]) {
+    const wants = JSON.parse(fs.readFileSync(path.join(root, at, "package.json"), "utf8")), lock = JSON.parse(fs.readFileSync(path.join(root, at, "package-lock.json"), "utf8"))
+    assert.deepEqual(wants.dependencies ?? {}, {}, `${at} ships something from npm`)
+    assert.deepEqual(loose(wants.devDependencies), [])
+    assert.deepEqual(Object.entries(lock.packages).filter(([name, p]) => name && !p.integrity).map(([name]) => name), [])
+  }
+  assert.deepEqual(loose({ a: "1.2.3", b: "^1.2.3", c: "latest" }), ["b", "c"])
+})

@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** An agent can read, fill, click and send in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It cannot take a picture, upload, download or run code yet, and it has only been tried on test pages in empty profiles. Do not install this in your own browser.
+**Not ready to use.** An agent can read, fill, click, send, take pictures and move files in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It has only been tried on test pages in empty profiles, and in a browser only on Linux. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -11,6 +11,9 @@ A layer that lets AI agents work in background tabs of the browser you already u
 - [docs/research/measurements.md](docs/research/measurements.md): what we measured
 - [docs/research/phase-0.md](docs/research/phase-0.md): what the spike showed, and what it changes
 - [docs/research/phase-1-pages.md](docs/research/phase-1-pages.md): how agents read, fill and click, and what it costs the user
+- [docs/research/phase-1-actions.md](docs/research/phase-1-actions.md): pictures, files and code, and where they fall short
+- [docs/research/threats.md](docs/research/threats.md): every rule against a threat, its test, and the break that the test catches
+- [docs/install.md](docs/install.md): how to try it on an empty profile, and how to remove it again
 - [docs/research/own-browser-options.md](docs/research/own-browser-options.md): options for a browser of our own later
 - [prototype/](prototype): the scripts behind the measurements. Run them only on a disposable machine
 
@@ -107,9 +110,9 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows moments screens speed`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press hostile newtabs open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download through attack secrets`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
-`scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11.
+`scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. The browser tests have not been run there.
 
 ## Security
 

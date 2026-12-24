@@ -96,7 +96,7 @@ pub fn tools() -> Vec<Tool> {
         tool("download", false, true, true, on_element([field("url", .Text { least: 1, most: NO_END }, false, "Full address of the file, instead of an element")]),
             "Download a file to the user's download folder. If the user wants to be asked, it waits for the answer. You get its name and size, not its contents, and nobody has checked that it is safe. If the user says no, do not fetch it another way.")
         tool("script", false, true, true, [tab(), field("code", .Text { least: 0, most: NO_END }, true, "JavaScript"), field("frame", .Text { least: 1, most: 200 }, false, "Run in this frame")],
-            "Run JavaScript in a page. Needs a right that is off unless the user has given it for the site. On `script_off`, use the other tools or tell the user; do not try to run code another way. What it returns is the page's words.")
+            "Run JavaScript in a page. This version cannot, and answers `not_supported`. Later it needs a right that is off unless the user has given it for the site. On `script_off`, use the other tools or tell the user; do not try to run code another way. What it returns is the page's words.")
         tool("cancel", false, false, false, [field("call", .Text { least: 1, most: 64 }, true, "The `id` you gave the call")],
             "Stop one of your calls that is still under way. It may already have been carried out: `cancelled: true` does not promise that nothing happened, and `false` means that no such call was found.")
     ]

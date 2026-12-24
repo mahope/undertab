@@ -94,6 +94,7 @@ export const en = {
     from: { user: "You decided this.", under: (site: string) => `You decided this for ${site}.`, group: (title: string) => `It is in the group “${title}”.`, none: "It is on no list." }, close: "Close it", open: "Open it", openAt: (site: string) => `Open ${site}`, forget: "Undo my choice",
     groups: "Groups of sites", groupClosed: "Closed", groupOpen: "Open", openGroup: "Open", closeGroup: "Close", count: (n: number) => many(n, "site", "sites"), groupsNow: (closed: number, open: number) => `${closed} closed, ${open} open`, yours: "Your own choices",
     clicksText: "Some pages ignore a click from an extension. A click with the browser’s own input works there, but it can take the keyboard from you while you type, so it is off until you turn it on for a site. Without it, the agent hands you the tab.",
+    asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
     clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
     languages: { auto: "Same as the browser", en: "English", da: "Dansk" }, intro: "See the introduction again", more: "Seldom needed",
   },

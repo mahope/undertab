@@ -125,6 +125,21 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.tell("continue", { tab: moved, since: h4.since })
   same("a closed page can be given to the user, and is closed after it too", [...blocked, (await blockedCall).back, (await ask({ do: "read", tab: moved })).error], ["blocked_site", true, "blocked_site"])
 
+  // A page that hangs does not keep the tab from the user, and the call's own time is not used up on it.
+  const { tab: slow } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
+  const inSlow = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{${code}}}))[0].result`), stops = () => inSlow("return globalThis[Symbol.for('undertab.files')]?.on??null")
+  const pressed = said(await ask({ do: "click", tab: slow, selector: "#more" })), agents = await stops()
+  // Not with a timer: those run once a second in a tab behind.
+  void inSlow("const end=Date.now()+10000;while(Date.now()<end);")
+  await sleep(500)
+  const givenUp = await ask({ do: "handoff", tab: slow, message: "Too late", timeoutMs: 1000 })
+  const hung = Date.now(), slowCall = ask({ do: "handoff", tab: slow, message: "It hangs", timeoutMs: 4000 }), h7 = await handover(slow), took = Date.now() - hung
+  cases["a page that hangs does not keep the tab from the user"] = { pass: took > 1500 && took < 3500, ms: took }
+  same("the page's own files are stopped for the agent, and not for the user", [pressed, agents, await stops(), Date.now() - hung > 6000], ["ok", true, false, true])
+  await us.tell("continue", { tab: slow, since: h7.since })
+  same("and the agent gets it back", (await slowCall).back, true)
+  same("one that is given up on the way has one record", [givenUp.error, ...(await us.tell("history", { limit: 100 })).filter((e) => e.action === "handoff" && e.tab === slow).map((e) => e.result).sort()], ["timeout", "ok", "timeout"])
+
   const history = await us.tell("history", { limit: 500 }), told = JSON.stringify([all, history, a.notes])
   same("nothing the user typed while they had the tab is in an answer or in the history, but for what the page still shows", ["s3cret-word", "482913", "maria"].filter((t) => told.includes(t)), [])
   same("the history says when the tab changed hands", ["continue", "keep"].map((w) => history.some((e) => e.by === "user" && e.action === w && e.agent === a.id)), [true, true])

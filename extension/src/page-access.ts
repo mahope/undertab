@@ -12,7 +12,7 @@ export interface Target { tab: number; judge: (touches: string[]) => string | un
 export const turns = new Map<number, number>()
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
-const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page.js"]
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-read.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
 
 export interface Frame {
   document: string
@@ -47,10 +47,10 @@ const who = (times: number) => {
   return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
 }
 
-/** Every frame of a tab, the page itself first. */
-export async function framesOf(tab: number): Promise<Frame[]> {
+/** Every frame of a tab, the page itself first. It answers when all of them have. `only`: this document alone. */
+export async function framesOf(tab: number, only?: string): Promise<Frame[]> {
   // A frame that is still loading must not hold up the others.
-  const all = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
+  const all = await chrome.scripting.executeScript({ target: { tabId: tab, ...(only ? { documentIds: [only] } : { allFrames: true }) }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
   const order = (f: Frame) => (f.path === "" ? [] : (f.path ?? "9999").split(".").map(Number))
   return all.flatMap((f) => (f.result ? [{ document: f.documentId, ...f.result }] : [])).sort((a, b) => {
     const x = order(a), y = order(b)
@@ -101,7 +101,7 @@ async function limited<T>({ signal }: Target, limitMs: number, work: () => Promi
  */
 const GOOD_FOR_MS = 200
 const acting = new Map<string, { document: string; begin: () => void; why?: unknown }>()
-const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click", "submit"])
+const ACTS = new Set<Page.Ask["do"]>(["fill", "select", "check", "click", "submit", "upload"])
 
 /** Called once, as the worker starts. */
 export function answerPages(): void {

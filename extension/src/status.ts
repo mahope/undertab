@@ -68,6 +68,9 @@ export interface Messages {
   setGroup: [{ id: string; closed: boolean }, boolean]
   realClicks: [object, string[]]
   setRealClicks: [{ site: string; on: boolean }, boolean]
+  /** The browser asks where to save each file, so agents download nothing. `tryDownloads` takes that back. */
+  asksWhere: [object, boolean]
+  tryDownloads: [object, boolean]
   language: [object, Language]
   setLanguage: [{ language: Language }, boolean]
   history: [{ limit: number; before?: number }, Entry[]]

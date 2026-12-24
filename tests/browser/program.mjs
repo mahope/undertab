@@ -2,15 +2,17 @@
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import { HOST as program } from "../host.mjs"
+import { PLAIN } from "./lab.mjs"
 
-const program = path.resolve(import.meta.dirname, "../../build/undertab")
+const windows = process.platform === "win32"
 
 /** `agent` is one of the lab's. Its key is saved where the program looks for it. */
 export function asProgram(lab, agent) {
-  const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-")), folder = `${home}/.config/undertab`
+  const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-")), folder = path.join(home, windows ? "undertab" : ".config/undertab")
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(`${folder}/${agent.id}.key`, `${agent.secret}\n`, { mode: 0o600 })
-  const start = (args) => spawn(program, args, { env: { PATH: process.env.PATH, HOME: home, UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, stdio: ["pipe", "pipe", "inherit"] })
+  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", PLAIN ? "ignore" : "inherit"] }) // On somebody's computer it would ask them to answer.
   return {
     /** One command: its value, or `error` with the code. */
     cli: async (...args) => {
@@ -21,6 +23,15 @@ export function asProgram(lab, agent) {
       await new Promise((r) => child.on("close", r))
       const { ok, value, error } = JSON.parse(out)
       return ok ? value : { error: error.code, message: error.message }
+    },
+    /** What one command prints for a reader, answer or error. */
+    text: async (...args) => {
+      const child = spawn(program, args, { env })
+      let out = ""
+      for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", (d) => (out += d))
+      child.stdin.end()
+      await new Promise((r) => child.on("close", r))
+      return out
     },
     /** A server. `tool` gives the text that the model gets, and `error` with the code. */
     mcp: async () => {
@@ -39,7 +50,7 @@ export function asProgram(lab, agent) {
         const m = await ask("tools/call", { name, arguments: args })
         if (!m.result) throw new Error(`${name}: ${JSON.stringify(m.error)}`)
         const text = m.result.content.map((c) => c.text ?? "").join("\n"), error = m.result.isError ? /^error: (\w+)/m.exec(text)?.[1] ?? "unknown" : undefined
-        return { text, ...(error && { error }) }
+        return { text, content: m.result.content, ...(error && { error }) }
       }
       return { tool, stop: () => child.stdin.end() }
     },

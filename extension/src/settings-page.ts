@@ -178,6 +178,13 @@ async function showClicks(): Promise<void> {
   by("clicks-list").replaceChildren(...on.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
   by("clicks-now").textContent = on.length ? w.clicksOn(on) : w.clicksNone
 }
+/** Only when the browser has turned out to ask where to save each file. Here is the only way back. */
+async function showDownloads(): Promise<void> {
+  const part = by("asks-where"), asks = await ask("asksWhere")
+  if (asks === !part.hidden) return
+  part.hidden = !asks
+  part.replaceChildren(...(asks ? [h("h3", {}, w.asksWhere), h("p", {}, w.asksWhereText), button(w.tryDownloads, async () => { await ask("tryDownloads"); await showDownloads(); by("language").focus() })] : []))
+}
 
 // ---- The page
 
@@ -217,4 +224,4 @@ language.addEventListener("change", () => void ask("setLanguage", { language: la
 void showSites().catch((e: Error) => fault(e.message))
 void showClicks().catch((e: Error) => fault(e.message))
 say("told", "")
-follow(showAgents, 2000)
+follow(async () => { await showAgents(); await showDownloads() }, 2000)

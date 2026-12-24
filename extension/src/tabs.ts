@@ -1,5 +1,6 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
+import { attached, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, mustAsk, onlyUser, pause, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
 
@@ -84,11 +85,24 @@ export async function appears(target: Target, what: { selector?: string; text?: 
   }
 }
 
-/** Debugger input goes to a point or to the focus, not to a frame, so one refused frame refuses the tab. */
+/**
+ * Debugger input goes to a point or to the focus, not to a frame, and a picture shows them all, so one
+ * refused frame refuses the tab. So does one that our scripts cannot enter, such as another extension's:
+ * nobody can say what it shows.
+ */
 export async function refuseMixed(target: Target): Promise<Judged[]> {
-  const frames = await survey(target), why = refusal(frames)
-  if (why) throw why
-  return frames
+  for (let tries = 1; ; tries++) {
+    const frames = await survey(target), known = new Set(frames.map((f) => f.document))
+    const others = ((await chrome.webNavigation.getAllFrames({ tabId: target.tab })) ?? []).filter((f) => f.documentLifecycle === "active" && !known.has(f.documentId))
+    // The browser's own page about an address that did not load. It shows nothing but that address.
+    const failed = others.filter((f) => f.errorOccurred && /^https?:/.test(f.url))
+    const why = refusal(frames) ?? failed.map((f) => target.judge([f.url])).filter((w) => w !== undefined).map((w) => new Failure(w, "a page or frame here is off limits"))[0]
+    if (why) throw why
+    if (failed.length === others.length) return frames
+    // It may only have come since the scripts looked.
+    if (tries === 3) throw new Failure("not_supported", UNKNOWN)
+    await pause(100)
+  }
 }
 
 /**
@@ -128,26 +142,6 @@ export async function loaded(tab: number, signal: AbortSignal): Promise<boolean>
     signal.removeEventListener("abort", ended)
     chrome.tabs.onUpdated.removeListener(seen)
     chrome.tabs.onRemoved.removeListener(closed)
-  }
-}
-
-/** Tabs with a debugger from here. */
-const debugged = new Set<number>()
-/** Takes the debugger away from every tab, whatever it is in the middle of. */
-export const detachAll = (): Promise<unknown> => Promise.all([...debugged].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})))
-
-const attached = async <T>(tab: number, work: (send: (method: string, params: object) => Promise<unknown>) => Promise<T>): Promise<T> => {
-  const target = { tabId: tab }
-  debugged.add(tab)
-  await chrome.debugger.attach(target, "1.3")
-  try {
-    return await work((method, params) => Promise.race([
-      chrome.debugger.sendCommand(target, method, params as Record<string, unknown>),
-      new Promise((_, no) => setTimeout(() => no(new Error(`${method} ${(params as { type?: string }).type ?? ""} got no answer in 3 s`)), 3000)),
-    ]))
-  } finally {
-    await chrome.debugger.detach(target).catch(() => {})
-    debugged.delete(tab)
   }
 }
 

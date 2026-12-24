@@ -1,13 +1,13 @@
 /** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
 namespace Page {
   export interface Ask {
-    do: "find" | "text" | "read" | "inspect" | "look" | "user" | "mark" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "submit" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus"
+    do: "find" | "text" | "read" | "inspect" | "look" | "user" | "mark" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "submit" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus" | "masks" | "around" | "upload"
     /** From an outline, or a CSS selector that takes the first match. */
     ref?: string
     selector?: string
     value?: string
     /** For "look": what is to be done. "real" is a click with the browser's own input. */
-    what?: "click" | "real" | "check" | "submit"
+    what?: "click" | "real" | "check" | "submit" | "upload" | "download"
     from?: string
     limit?: number
     token?: string
@@ -15,6 +15,11 @@ namespace Page {
     position?: { x: number; y: number }
     /** Names the question whether the call still stands, for what changes the page. */
     permit?: string
+    /** For "upload". `count` is how many there will be, for the look before it; `value` then names their content. */
+    files?: Upload[]
+    count?: number
+    /** For "around": places in the window's frame with the number `index`. */
+    boxes?: Box[]
     /** For "outward": a point in the window's frame with this number. */
     index?: number
     at?: { x: number; y: number }
@@ -38,6 +43,13 @@ namespace Page {
     missed?: boolean
     /** For "disarm": the click reached the element. */
     came?: boolean
+    /** For "masks" and "around": what to cover in a picture, and how wide the window is. */
+    boxes?: Box[]
+    width?: number
+    /** For a look at a link that is to be downloaded. */
+    file?: { address: string; name: string }
+    /** For "upload": what the field holds now. */
+    files?: { name: string; size: number }[]
     /** The page has not shown the outcome yet. */
     later?: boolean
     point?: { x: number; y: number }
@@ -50,6 +62,8 @@ namespace Page {
     if (ask.do === "user") { const needs = onlyUser(); return needs ? { needs } : {} }
     if (ask.do === "mark") { markSecrets(); return {} }
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
+    if (ask.do === "masks") return masks()
+    if (ask.do === "around") return around(ask.index!, ask.boxes!)
     if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
     if (!(el instanceof Element)) return ask.do === "checked" ? no("failed", "the choice was made, but the page replaced the element, so the outcome is unknown; read it again") : el
@@ -75,6 +89,7 @@ namespace Page {
       case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
       case "click": { const click = await Page.click(el, go, ask.token, ask.position); return "problem" in click ? click : { click } }
       case "submit": { const click = await submit(el, go, ask.token); return "problem" in click ? click : { click } }
+      case "upload": return upload(el, ask.files!, ask.value!, go, ask.token)
       case "point": { const p = point(el, ask.position, true); return "problem" in p ? p : { point: { x: p.x, y: p.y } } }
       case "focus": focus(el); return activeElement() === el ? {} : no("not_supported", "the element does not take focus")
     }
@@ -85,6 +100,10 @@ namespace Page {
   if (!ready.listening) {
     ready.listening = true
     for (const type of PRESS) addEventListener(type, (e) => onPress(e as MouseEvent), true)
-    for (const type of ["input", "change"]) addEventListener(type, (e) => { const on = e.composedPath()[0]; if (on instanceof Element) { touch(on); secret(on) } }, true)
+    for (const type of ["input", "change"]) addEventListener(type, (e) => {
+      // A closed shadow root shows itself in place of the field in it, which then has the focus.
+      const seen = e.composedPath()[0], on = seen instanceof Element && shadow(seen) ? activeElement() ?? seen : seen
+      if (on instanceof Element) { touch(on); secret(on) }
+    }, true)
   }
 }
