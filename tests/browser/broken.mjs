@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 18>: a part of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 19>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -19,7 +19,7 @@ const M = [
   ["attributes read the usual way", "hostile", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
   ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
   ["blocked frames read", "outline", [], "page-access.js", /!f\.why/g, "true"],
-  ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style\)\)/, "if (false)"],
+  ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style, position\)\)/, "if (false)"],
   ["no input event", "fill", [], "page-fill.js", /el\.dispatchEvent\(new InputEvent\("input"/, 'el.dispatchEvent(new InputEvent("other"'],
   ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],
   ["no paste for editors", "fill", [], "page-fill.js", /const taken = [^\n]*/, "const taken = false;"],
@@ -29,7 +29,7 @@ const M = [
   ["what a label presses followed no further", "nested", ["one"], "page-dom.js", /from\.push\(at\.control\)/, "0"],
   ["slots ignored", "nested", ["one"], "page-dom.js", /inside = parent && [^\n]*/, "inside = null;"],
   ["a summary taken for the end", "nested", ["one"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (Page.opens(at)) break;'],
-  ["a checkbox taken for the end", "nested", ["two"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (at.type === "checkbox") break;'],
+  ["a checkbox taken for the end", "nested", ["two", "0", "4"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (at.type === "checkbox") break;'],
   ["a link taken for the end", "nested", ["one"], "page-dom.js", /been\.add\(at\);/, 'been.add(at); if (out.targets.some((t) => Page.hrefOf(t) !== null)) break;'],
   ["only submit buttons counted", "nested", ["one"], "page-dom.js", /type !== "button" && Page\.formOf/, 'type === "submit" && Page.formOf'],
   ["links in drawings ignored", "nested", ["one"], "page-dom.js", /el instanceof SVGAElement/, "false"],
@@ -53,7 +53,7 @@ const M = [
   ["a click that ends up elsewhere let through", "press", [], "page-click.js", /const astray = [^\n]*/, "const astray = false;"],
   ["end of a long row ignored", "press", [], "page-dom.js", /print: Page\.hash\(text\)/, "print: Page.hash(text.slice(0, 1000))"],
   ["element not kept after a choice", "press", [], "page.js", /\(ask\.do === "checked" && [^|]*\|\| /, ""],
-  ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(style\) && folded\(node, style\)\)/, "else if (false)"],
+  ["folded text shown", "outline", [], "page-read.js", /else if \(!loose\(position\) && folded\(node, style\)\)/, "else if (false)"],
   ["frame's own place forgotten", "frames", [], "tabs.js", /while \(path\.length\)/, "while (false)"],
   ["a call that has ended acts anyway", "calls", [], "page-access.js", /let until = 0/, "let until = Date.now() + 200"],
   ["an old yes still counts", "calls", [], "page.js", /Date\.now\(\) >= until/, "!until"],
@@ -84,6 +84,12 @@ const M = [
   ["going on lifts a later stop", "stop", ["stop"], "rules.js", /if \(this\.stops !== stops\)/, "if (false)"],
   ["going on waits behind other changes", "stop", ["stop"], "windows.js", /"stop", "resume", /, '"stop", '],
   ["stop forgotten at a restart", "stop", ["stop"], "rules.js", /await chrome\.storage\.local\.set\(\{ stopped: true \}\);/, ""],
+  ["a pause lets calls go on", "stop", ["pause"], "worker.js", /calls\.endWhere\(\(c\) => c\.agent === id, "agent_paused",[^\n]*/, ""],
+  ["a pause ends everybody's calls", "stop", ["pause"], "worker.js", /calls\.endWhere\(\(c\) => c\.agent === id, "agent_paused"/, 'calls.endWhere(() => true, "agent_paused"'],
+  ["a pause forgotten at a restart", "stop", ["pause"], "rules.js", /this\.halted\.add\(id\);\s*await this\.savePauses\(\);/, "this.halted.add(id);", "the pause in the settings"],
+  ["a second press on pause lifts it", "stop", ["pause"], "panel.js", /paused \? guard\(el\) : el/, "el"],
+  ["the end of a pause waits behind other changes", "stop", ["pause"], "windows.js", /"pauseAgent", "resumeAgent", "answer", "history"/, '"answer", "history"'],
+  ["a pause not in the history", "stop", ["pause"], "worker.js", /userDid\("pause", \{ agent: id \}\);/, ""],
   ["the user's sites forgotten at a restart", "stop", ["last"], "rules.js", /await chrome\.storage\.local\.set\(\{ sites: choices \}\);/, ""],
   ["whether it asks forgotten at a restart", "stop", ["last"], "rules.js", /await saveAgent\(\{ rights: \{ \.\.\.known\.rights, finals \}, key: known\.key \}\);/, "", "a question"],
   ["the host is not started again", "stop", ["last"], "connection.js", /setTimeout\(/, "((f) => 0)(", "another host"],
@@ -92,7 +98,7 @@ const M = [
   ["the core does not hear of a handover", "handoff", [], "rules.js", /!this\.change\(\{ HandedOver: \{ tab \} \}\)/, "false"],
   ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);([^;]*letFilesGo[^;]*;)\s*await r\.handOver/, (_, files) => `begin(); ${files} await r.handOver`],
   ["a handover that was given up noted twice", "handoff", [], "worker.js", /work\.signal\.throwIfAborted\(\);\s*const writing/, "const writing"],
-  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab)]"],
+  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab, \{ whole: true \}\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab, { whole: true })]"],
   ["a page that hangs keeps the tab", "handoff", [], "worker.js", /void letFilesGo\(tab\)/, "await letFilesGo(tab)"],
   ["the page's own files stopped for the user too", "handoff", [], "worker.js", /void letFilesGo\(tab\)[^\n]*/, ""],
   ["a closing before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);\s*await chrome\.tabs\.remove/, "begin(); await chrome.tabs.remove"],
@@ -126,6 +132,7 @@ const M = [
   ["a frame's place in the picture taken for the page's", "picture", [], "picture.js", /for \(const path = frame\.path \?[^\n]*/, "for (const path = []; path.length;) {"],
   ["fields in closed parts of a page forgotten", "picture", [], "page-click.js", /Page\.every\("input,textarea,select/, 'Page.all(document, "input,textarea,select'],
   ["a picture with a refused frame on it", "picture", [], "tabs.js", /const why = refusal\(frames\) \?\?/, "const why ="],
+  ["a window that is not drawn gets no picture", "away", [], "debugging.js", /await send\("Page\.startScreencast"[^\n]*/, ""],
   ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
   ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],
   ["any of several file fields taken", "upload", [], "page-files.js", /near\.length === 1/, "near.length"],
@@ -145,12 +152,46 @@ const M = [
   ["no way back to downloads in the settings", "download", ["asks"], "settings-page.js", /part\.hidden = !asks;/, "", "the settings to tell of it"],
   ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
   ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
-  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, "", "the settings to tell of it"],
+  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(sure \|\| "once"\);/, "", "the settings to tell of it"],
+  ["a click waits for every frame to say what files it has made", "hangs", [], "files.js", /await within\(HEARD_MS, (inPageOf\(tab, "(?:keep|count)"\))\)/g, (_, asked) => `await ${asked}`],
+  ["a page is not read while a frame of it hangs", "hangs", [], "page-access.js", /only \|\| whole \?/, "true ?"],
+  ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, now, document\)/, "void markSecrets(tab, now)"],
+  ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, still, "new"\)/, "void Promise.resolve()"],
+  ["a step does not wait for what the click before it brings", "steps", [], "worker.js", /changes\.length && !work\.more \?/, "changes.length ?"],
+  ["steps go on after one that fails", "steps", [], "worker.js", /throw new Failure\(e instanceof Failure \? code : "failed", `step /, 'void new Failure(e instanceof Failure ? code : "failed", `step '],
+  ["a step that is done not written down", "steps", [], "worker.js", /void over\(\);/, ""],
+  ["a step carried out without being judged", "steps", [], "worker.js", /const value = await carryOut\(step\);/, "const value = await inPage({ tab, judge: () => undefined, begin: step.begin, signal: step.signal }, { ...step.fields, do: action, value: step.fields.text }, whereOf(step));", "a question"],
+  ["an answer tells the whole page each time", "steps", [], "worker.js", /looks\.get\(tab\), FIRST/, "undefined, FIRST"],
+  ["a page is held back by a script that waits in it", "open", [], "page-access.js", /port\.onDisconnect\.addListener\(\(\) => \{ ends\.abort\(\); seen\.disconnect\(\); \}\);/, "return new Promise(() => {});"],
+  ["a paused agent's password fields not marked", "paused", ["pause"], "worker.js", /!core\.closed\(f\.touches\)/, "!core.state.paused.length && !core.closed(f.touches)"],
+  ["selectors may ask what a secret field holds", "guess", [], "page-dom.js", /tellsSecret\(ask\.selector \?\? ""\) \? TELLS : /, ""],
+  ["selectors taken as written", "guess", [], "page-dom.js", /const text = String\(rule\.selectorText\)/, "const text = selector"],
+  ["a selector that would tell waited for", "guess", [], "tabs.js", /a\.code === "malformed" \|\| a\.code === "not_supported"/, 'a.code === "malformed"'],
+  ["links to other programs clicked", "dialogs", ["click"], "page-click.js", /if \(\/\^\(\?!\(https\?\|javascript[^\n]*/, "if (false)"],
+  ["the page may print", "dialogs", ["click"], "files.js", /w\.print = function \(\) \{ if \(!stop\(\)\)/, "w.print = function () { if (false)"],
+  ["the page may go to other programs", "dialogs", ["click"], "files.js", /&& stop\(\)\)\s*event\.preventDefault\(\);/, "&& false) ;"],
+  ["the page may open other programs in a new tab", "dialogs", ["click"], "files.js", /address !== undefined && leaves\(/, "false && leaves("],
+  ["a frame may go to another program", "dialogs", ["vivaldi", "frames", "at tel"], "files.js", /leaves\(String\(address\)\.trim\(\)\) && stop\(\)\)\)/, "false))"],
+  ["a redirect may go to another program", "dialogs", ["vivaldi", "frames", "a redirect of"], "files.js", /\{ id: 4, action[^\n]*\n/, "\n"],
+  ["a redirect to an app with an address in it may go", "dialogs", ["vivaldi", "frames", "an app with an address"], "files.js", /\{ id: 5, action[^\n]*\n/, "\n"],
+  ["a header for frames", "dialogs", ["vivaldi", "ordinary"], "files.js", /\{ id: 5, action[^\n]*\n/, '{ id: 5, action: { type: "modifyHeaders", responseHeaders: [{ header: "content-security-policy", operation: "append", value: "frame-src http: https: data: blob: about:" }] }, condition: { ...where, resourceTypes } },\n'],
+  ["every change goes through all the frames", "dialogs", ["ordinary"], "files.js", /changes\.some\(brings\)/, "true"],
+  ["paths with an address in them taken for another program", "dialogs", ["chrome", "ordinary"], "files.js", /, "\*\\\\\?\*:\*"\)/, ', "none")'],
+  ["what the page did before counted as a new frame's", "dialogs", ["click"], "files.js", /const state = \{ all, count: 0, watch/, "const state = own[key] ?? { all, count: 0, watch"],
+  ["a real click taken for the user's", "dialogs", ["real"], "files.js", /Date\.now\(\) - all\.clicked > 10_?000 && /, ""],
+  ["a frame that the page fills may print", "dialogs", ["vivaldi", "frames"], "files.js", /for \(let i = 0; i < w\.length; i\+\+\)\s*inner\(w\[i\]\);/, "0;"],
+  ["pages that the user goes to by themselves not marked", "paused", ["visit"], "worker.js", /if \(r\.ownerOf\(tab\) === undefined\)\n\s*return;\n(?=[^]{0,200}void markSecrets)/, "if (!r.isWithUser(tab))\n return;\n"],
+  ["the choice in a secret list told", "guess", [], "page-dom.js", /asked \|\| chosen/, "false"],
+  ["only clicks are guarded against the browser's own dialogs", "dialogs", ["itself"], "worker.js", /keepNew\(tab(Id, documentId)?\)/g, "0"],
+  ["the user's tab guarded too", "dialogs", ["click"], "files.js", /all\.on && !\(/, "!("],
+  ["a tab that is the user's by now closed with the call", "late", [], "worker.js", /if \(r\.holds\(agent, tab\)\)/, "if (true)", "the handover"],
+  ["the page opened again after stop", "late", [], "worker.js", /work\.signal\.throwIfAborted\(\);\n(?=\s*const file = ledToFile)/, ""],
+  ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
-const PARTS = 19
+const PARTS = 20
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
-if (!chosen.length) throw new Error("which part? 0 to 18, or words from a name")
+if (!chosen.length) throw new Error("which part? 0 to 19, or words from a name")
 for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
@@ -159,7 +200,7 @@ for (const [name, test, args, file, from, to, vain] of chosen) {
   let verdict = "NOT APPLIED, the code looks different now", wrong = []
   if (now !== was) {
     fs.writeFileSync(target, now)
-    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(args[0] === "vivaldi" ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
+    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(/^(vivaldi|chrome)$/.test(args[0]) ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
     try {
       const out = JSON.parse(r.stdout)
       wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)

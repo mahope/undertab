@@ -46,7 +46,9 @@ const out = await withLab(kind, {}, async (lab) => {
   let tab = await open("/outline")
   const page = await a.must({ do: "read", tab })
   const [main, , other] = split(page)
-  same("the whole page", spaced(bare(main)), spaced(PAGE))
+  // Where a link leads is only told when it is asked for, or when its name does not settle it.
+  same("the whole page", spaced(bare(main)), spaced(PAGE.replace(/ -> \S+/g, "")))
+  same("the whole page in its long form", spaced(bare(split(await a.must({ do: "read", tab, full: true }))[0])), spaced(PAGE))
   const [, mine, theirs, bank] = page.frames
   same("frames, and none that is blocked", JSON.stringify(split(page).slice(1).map(bare)), JSON.stringify([["same", mine], ["other", theirs]].map(([n, f], i) => `[${f.frame}] frame ${i} "frame ${n}"\ntext in ${n} frame\n[*] textbox "Field in ${n}" = "${n}-value"`)))
   same("the frames by address, and only that one is refused", JSON.stringify([page.url, mine.url, theirs.url, bank]), JSON.stringify([`${site.url}/outline`, `${site.url}/outline-frame?n=same`, `http://127.0.0.1:${site.port}/outline-frame?n=other`, { frame: "", url: "", refused: true }]))

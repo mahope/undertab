@@ -188,6 +188,146 @@ reset
 forget
 nulstil
 glem
+unfriend
+unfollow
+upvote
+downvote
+opt in
+opt out
+check in
+tjek ind
+hand in
+turn in
+aflever
+afslå
+udmeld
+meld mig
+meld fra
+meld til
+overtag
+framelding
+tegn abonnement
+tegn forsikring
+charge
+change plan
+switch plan
+change my plan
+top up
+topup
+tank op
+fyld op
+back this
+skift abonnement
+skift plan
+"""
+
+/// First words of what does something at once, also on a link, a tab or a switch, where an unknown label does not ask.
+/// Not here: words that as often lead to a page about it, such as `Create` and `Start`.
+const DOING: str = """
+yes
+ok
+i agree
+i accept
+follow
+like
+unlike
+dislike
+recommend
+claim
+activate
+enable
+turn
+grant
+allow
+deny
+reject
+decline
+request
+connect
+disconnect
+unlink
+assign
+pin
+unpin
+restore
+revert
+rollback
+roll back
+undo
+checkout
+sign out everywhere
+log out everywhere
+sign out of all
+log out of all
+sign out all
+log out all
+log ud overalt
+log ud alle steder
+log ud af alle
+restart
+reboot
+rebuild
+genstart
+swap
+extend
+forlæng
+close ticket
+close case
+luk sag
+luk sagen
+launch
+rotate
+regenerate
+overdrag
+reopen
+reactivate
+mute
+snooze
+end
+stop
+finish
+complete
+notify
+receive
+automatically
+auto renew
+make
+set
+ja
+jeg accepterer
+jeg godkender
+jeg bekræfter
+følg
+synes godt om
+anbefal
+aktiver
+aktivere
+slå
+tillad
+tilvælg
+fravælg
+afvis
+anmod
+tilknyt
+frakobl
+tildel
+gendan
+genåbn
+genaktiver
+afslut
+fuldfør
+modtag
+få besked
+giv
+meld
+automatisk
+gør
+tegn
+fortryd
+mark as
+mark all as
+marker som
+marker alle som
 """
 
 /// Phrases that hold one of the words above and mean nothing of the kind.
@@ -202,6 +342,25 @@ refund terms
 refund status
 order history
 order status
+remove filter
+remove filters
+clear filter
+clear filters
+clear all filters
+reset filter
+reset filters
+reset all filters
+reset zoom
+reset view
+fjern filter
+fjern filtre
+ryd filter
+ryd filtre
+ryd alle filtre
+nulstil filter
+nulstil filtre
+nulstil zoom
+nulstil visning
 """
 
 /// Beginnings of words that make a dialog about something final, in any inflection.
@@ -270,6 +429,24 @@ refunder
 inviter
 gendannes
 fortrydes
+undone
+irrevers
+notified
+notificer
+får besked
+mister
+mistes
+tabt
+invoice
+faktur
+gebyr
+binding
+bindende
+terminer
+ophør
+restored
+close this account
+lukke konto
 """
 
 /// Parts of a link's or a form's address that say the same.
@@ -322,6 +499,57 @@ bekraeft
 accepter
 underskriv
 overfoer
+follow
+unfollow
+vote
+upvote
+downvote
+activate
+reactivate
+enable
+disable
+reject
+decline
+optout
+optin
+opt in
+unsub
+verify
+mark
+restore
+revert
+rollback
+undo
+token
+csrf
+nonce
+aktiver
+deaktiver
+afvis
+foelg
+stem
+gendan
+marker
+"""
+
+/// Parts of an address that explain. Together with a label that does (`ABOUT_FIRST`), a final word in the address is its subject.
+const GUIDES: str = """
+help
+guide
+guides
+faq
+docs
+article
+articles
+support
+learn
+blog
+hjaelp
+hjælp
+vejledning
+artikel
+artikler
+guider
 """
 
 /// A link that starts with one of these explains the thing. What a link ends with says nothing:
@@ -338,6 +566,13 @@ hvorfor
 hvad
 hvornår
 om
+who
+which
+where
+hvem
+hvilke
+hvilken
+hvor
 """
 
 /// First words that make a button harmless whatever it is about: it only shows or finds something.
@@ -360,8 +595,6 @@ zoom
 vis
 skjul
 se
-søg
-find
 filtrer
 sorter
 forhåndsvis
@@ -369,6 +602,366 @@ fold
 gennemse
 sammenlign
 læs
+copy
+play
+listen
+explore
+discover
+edit
+go to
+back to
+jump to
+load more
+compose
+write a
+write new
+add filter
+watch trailer
+watch video
+watch demo
+skip intro
+skip ad
+skip recap
+skip to
+remove filter
+remove filters
+clear filter
+clear filters
+clear all filters
+reset filter
+reset filters
+reset all filters
+reset zoom
+reset view
+kopier
+afspil
+lyt
+udforsk
+rediger
+gå til
+tilbage til
+hop til
+indlæs flere
+hent flere
+skriv ny
+skriv nyt
+skriv en
+skriv et
+tilføj filter
+spring til
+spring intro
+fjern filter
+fjern filtre
+ryd filter
+ryd filtre
+ryd alle filtre
+nulstil filter
+nulstil filtre
+nulstil zoom
+nulstil visning
+søg i
+søg efter
+søg blandt
+søg på
+group by
+enlarge
+customize
+customise
+calculate
+grupper efter
+forstør
+tilpas
+beregn
+indsæt citat
+citer
+how to
+how it
+how do
+what is
+what are
+why am
+only show
+sådan gør
+sådan virker
+hvordan
+hvad er
+hvorfor ser
+"""
+
+/// What takes the harmless first word back: hiding something of somebody's, or copying it to somewhere.
+const HIDING: str = """
+hide
+skjul
+"""
+const HIDDEN_FROM_OTHERS: str = """
+from
+this
+forever
+user
+profile
+product
+listing
+ad
+review
+comment
+fra
+denne
+dette
+bruger
+brugeren
+profil
+profilen
+opslag
+opslaget
+produkt
+produktet
+annonce
+annoncen
+anmeldelse
+kommentar
+kommentaren
+vare
+varen
+story
+photo
+video
+conversation
+chat
+billede
+billedet
+samtale
+samtalen
+"""
+const COPYING: str = """
+copy
+kopier
+play
+afspil
+"""
+const TO_SOMEWHERE: str = """
+to
+into
+over
+til
+on
+på
+"""
+
+/// What is copied to the clipboard, wherever it leads.
+const COPIED: str = """
+copy link
+copy url
+copy address
+kopier link
+kopier adresse
+"""
+
+/// Last words that say something is done for everybody.
+const TO_ALL: str = """
+to all
+for all
+to everyone
+for everyone
+to everybody
+for everybody
+til alle
+for alle
+"""
+
+/// Whole labels that may have a price beside them.
+const INTO_BASKET: str = """
+add to cart
+add to basket
+add to bag
+view cart
+view basket
+view bag
+show cart
+cart
+basket
+tilføj til kurv
+tilføj til kurven
+tilføj til indkøbskurv
+tilføj til indkøbskurven
+læg i kurv
+læg i kurven
+læg i indkøbskurven
+vis kurv
+se kurv
+kurv
+indkøbskurv
+"""
+
+/// Together with a number, a price.
+const CURRENCIES: str = """
+kr
+kroner
+dkk
+sek
+nok
+eur
+euro
+euros
+usd
+dollar
+dollars
+gbp
+chf
+pln
+czk
+isk
+jpy
+cad
+aud
+credits
+coins
+tokens
+points
+kreditter
+mønter
+"""
+
+/// First words that with a number may put money on something: `Reload 100`.
+const FILLING_UP: str = """
+load
+reload
+refill
+indlæs
+genindlæs
+hent
+"""
+
+/// Words that say the number is of what the page shows.
+const OF_THE_SAME: str = """
+more
+all
+rows
+results
+items
+comments
+replies
+posts
+photos
+images
+new
+flere
+alle
+rækker
+resultater
+kommentarer
+svar
+opslag
+billeder
+nye
+"""
+
+/// The words of a switch that changes only how things look or sound here. A switch takes effect at once, and `Read receipts`,
+/// `Show phone number` or `Show page` does not say who it is for, so everything else asks. Phrases first.
+const SWITCHED: str = """
+high contrast
+reduce motion
+reduced motion
+remember me
+invisible characters
+line numbers
+line wrapping
+word wrap
+full screen
+all rows
+husk mig
+fuld skærm
+alle rækker
+the
+in
+on
+off
+to
+show
+hide
+dark
+light
+mode
+theme
+system
+view
+list
+grid
+fullscreen
+sidebar
+toolbar
+panel
+menu
+zoom
+text
+font
+autoplay
+wrapping
+dense
+compact
+contrast
+animations
+captions
+subtitles
+loop
+shuffle
+repeat
+mute
+unmute
+sound
+play
+pause
+select
+all
+password
+passwords
+code
+balance
+price
+prices
+translation
+original
+minimap
+whitespace
+larger
+smaller
+size
+vis
+skjul
+mørkt
+lyst
+tilstand
+tema
+visning
+gitter
+gittervisning
+listevisning
+menuen
+tekst
+skrift
+linjenumre
+værktøjslinje
+kompakt
+kontrast
+animationer
+undertekster
+gentag
+bland
+lyd
+vælg
+marker
+alle
+afspil
+adgangskode
+adgangskoden
+kodeord
+kodeordet
+kode
+saldo
+pris
+priser
+større
+mindre
+størrelse
 """
 
 /// Joins a second action on, so the first word no longer speaks for the button.
@@ -380,8 +973,66 @@ samt
 så
 """
 
-/// Whole labels that are harmless.
+/// Whole labels that go back to what was being written, whatever the dialog is about to do with it.
+const WRITING_ON: str = """
+keep editing
+continue editing
+back to editing
+go back and edit
+fortsæt redigering
+tilbage til redigering
+"""
+
+/// The same words, where they only say that there are more of a kind.
+const NOT_JOINING: str = """
+and more
+and others
+og flere
+og andre
+"""
+
+/// Last words that make a final word before them the name of a thing: `Show publish settings`.
+const THINGS: str = """
+settings
+options
+history
+policy
+terms
+details
+info
+information
+status
+guide
+log
+indstillinger
+muligheder
+historik
+politik
+vilkår
+betingelser
+detaljer
+oplysninger
+oversigt
+vejledning
+"""
+/// Endings that make one long word the name of a thing: `Købsbetingelser`.
+const THING_ENDINGS: str = """
+betingelser
+vilkår
+politik
+historik
+oversigt
+indstillinger
+detaljer
+oplysninger
+vejledning
+muligheder
+"""
+
+/// Whole labels that are harmless, also when a word in them is not.
 const HARMLESS_LABELS: str = """
+terms conditions
+vilkår betingelser
 save draft
 save as draft
 got it
@@ -397,6 +1048,190 @@ tilføj til indkøbskurven
 læg i kurv
 læg i kurven
 læg i indkøbskurven
+clear search
+clear selection
+ryd søgning
+ryd søgefelt
+ryd valg
+apply filter
+apply filters
+update results
+anvend filter
+anvend filtre
+opdater resultater
+settings
+preferences
+profile
+my profile
+account
+my account
+notifications
+messages
+inbox
+cart
+basket
+my cart
+filters
+filter
+search
+language
+comments
+reviews
+map
+satellite
+calendar
+contents
+table of contents
+about
+keyboard shortcuts
+shortcuts
+attachments
+history
+categories
+customize
+customise
+manage preferences
+manage cookies
+cookie settings
+save for later
+add to favorites
+add to favourites
+add to wishlist
+add to wish list
+add to compare
+add to my list
+increase quantity
+decrease quantity
+increase
+decrease
+increase number
+decrease number
+one more
+one less
+i got it
+ok got it
+okay got it
+bold
+italic
+underline
+strikethrough
+heading
+bulleted list
+numbered list
+insert link
+insert image
+insert table
+attach file
+attach files
+english
+dansk
+danish
+svenska
+norsk
+deutsch
+français
+español
+præferencer
+profil
+min profil
+konto
+min konto
+notifikationer
+beskeder
+indbakke
+kurv
+indkøbskurv
+min kurv
+filtre
+søg
+sprog
+kommentarer
+anmeldelser
+kort
+satellit
+kalender
+indhold
+indholdsfortegnelse
+genveje
+tastaturgenveje
+vedhæftninger
+historik
+kategorier
+tilpas
+cookieindstillinger
+gem til senere
+tilføj til favoritter
+tilføj til ønskeliste
+tilføj til ønskelisten
+tilføj til min liste
+tilføj til huskeliste
+føj til favoritter
+føj til ønskeliste
+gem som favorit
+øg antal
+reducer antal
+formindsk antal
+en mere
+en mindre
+forstået
+ok forstået
+okay forstået
+det er forstået
+fed
+kursiv
+understreget
+punktopstilling
+indsæt link
+indsæt billede
+indsæt tabel
+vedhæft fil
+vedhæft filer
+quote
+keep editing
+continue editing
+stay on page
+stay on this page
+unmute
+turn sound off
+turn sound on
+turn off sound
+turn on sound
+fortsæt redigering
+fortsæt med at redigere
+bliv på siden
+slå lyden fra
+slå lyden til
+slå lyd fra
+slå lyd til
+new message
+new email
+new mail
+text size
+track list
+enter full screen
+enter fullscreen
+exit full screen
+exit fullscreen
+recentre map
+recenter map
+directions
+get directions
+rotate image
+rotate photo
+show subtitles
+subtitles on
+subtitles off
+captions
+ny besked
+ny mail
+ny e mail
+centrer kort
+centrer kortet
+rutevejledning
+roter billede
+undertekster
+undertekster til
+undertekster fra
 """
 
 /// Words that do something harmless. A button is harmless when it has at least one, and every other
@@ -414,6 +1249,41 @@ play
 pause
 mute
 unmute
+load
+deselect
+unselect
+autoplay
+rewind
+newest
+oldest
+relevance
+popular
+popularity
+price
+rating
+name
+satellite
+map
+calendar
+table
+monday
+tuesday
+wednesday
+thursday
+friday
+saturday
+sunday
+january
+february
+march
+april
+june
+july
+august
+september
+october
+november
+december
 copy
 refresh
 reload
@@ -447,8 +1317,33 @@ mere
 mindre
 detaljer
 afspil
-stop
 kopier
+flere
+indlæs
+nyeste
+ældste
+relevans
+popularitet
+mest populære
+pris
+bedømmelse
+navn
+kalender
+tabel
+mandag
+tirsdag
+onsdag
+torsdag
+fredag
+lørdag
+søndag
+januar
+februar
+marts
+maj
+juni
+juli
+oktober
 opdater visning
 genindlæs
 dag
@@ -470,6 +1365,81 @@ hjem
 oversigt
 rediger
 fuld skærm
+guide
+settings
+info
+information
+theme
+appearance
+adult
+adults
+child
+children
+infant
+infants
+guest
+guests
+room
+rooms
+size
+preview
+mark
+zoom
+tema
+udseende
+gæst
+gæster
+voksen
+voksne
+barn
+børn
+værelse
+værelser
+størrelse
+størrelsesguide
+marker
+forhåndsvisning
+gittervisning
+listevisning
+kortvisning
+tabelvisning
+kalendervisning
+månedsvisning
+ugevisning
+dagsvisning
+årsvisning
+pick
+dates
+days
+weeks
+months
+years
+hours
+minutes
+seconds
+forward
+full screen
+fewer
+larger
+smaller
+bigger
+cheapest
+fastest
+split
+unified
+datoer
+dage
+uger
+måneder
+timer
+minutter
+sekunder
+frem
+færre
+større
+billigste
+dyreste
+hurtigste
 """
 
 const FILLER: str = """
@@ -509,7 +1479,6 @@ video
 dark
 light
 mode
-theme
 full
 screen
 view
@@ -533,7 +1502,6 @@ usd
 alle
 til
 af
-for
 i
 på
 eller
@@ -565,14 +1533,412 @@ billedet
 mørkt
 lyst
 tilstand
-tema
 visning
 farve
 dato
 vindue
 fane
 sprog
+jan
+feb
+mar
+apr
+may
+jun
+jul
+aug
+sep
+sept
+okt
+oct
+nov
+dec
+dez
+man
+tir
+ons
+tor
+fre
+lør
+søn
+mon
+tue
+wed
+thu
+fri
+sat
+sun
+am
+pm
+kl
+first
+last
+low
+high
+lowest
+highest
+high to low
+first to last
+intro
+recap
+credits
+episode
+chapter
+track
+song
+slide
+step
+steps
+content
+row
+rows
+column
+columns
+chat
+file
+files
+folder
+folders
+document
+attachment
+section
+sections
+categories
+category
+products
+posts
+news
+articles
+reviews
+replies
+messages
+photos
+images
+videos
+new
+old
+only
+først
+sidst
+lav
+høj
+laveste
+højeste
+stigende
+faldende
+afsnit
+kapitel
+sang
+trin
+indhold
+række
+rækker
+kolonne
+kolonner
+fil
+filer
+filen
+mappe
+mapper
+mappen
+dokument
+dokumentet
+vedhæftning
+sektion
+sektioner
+kategori
+kategorier
+produkter
+varer
+nyheder
+artikler
+anmeldelser
+svar
+beskeder
+billeder
+videoer
+ny
+nye
+kun
+søgning
+line
+lines
+word
+wrap
+wrapping
+numbers
+system
+library
+gallery
+calculator
+inspector
+toolbar
+listen
+mediebiblioteket
+galleri
+galleriet
+menuen
+kalenderen
+kortet
+datoen
+udrejsedato
+hjemrejsedato
+ankomstdato
+afrejsedato
+startdato
+slutdato
+linjer
+linjenumre
+værktøjslinje
+font
+text
+diff
+enter
+exit
+skrift
+tekst
+stk
+sidste
+seneste
+"""
+
+/// Words that only fill in elsewhere, but say what is done when they come first: `Track price`, `File document`.
+const FIRST_IS_DEED: str = """
+track
+file
 link
+comment
+chat
+text
+enter
+exit
+svar
+"""
+
+/// Harmless words that end or change something together with one of `WHOLE`: `Skip this week`, `Close all`, `List item`.
+const HALTING: str = """
+skip
+pause
+close
+switch
+toggle
+mute
+list
+spring over
+luk
+skift
+"""
+const WHOLE: str = """
+all
+item
+items
+week
+month
+year
+day
+today
+alle
+uge
+måned
+år
+dag
+i dag
+next
+days
+weeks
+months
+years
+dage
+uger
+måneder
+næste
+"""
+
+/// Harmless words that change something when what follows is somebody's and not a part of how the page is shown:
+/// `Skift pris`, `Close chat`, `Dismiss guest`. `list` is one only when it comes first: `List room`.
+const CHANGING: str = """
+skip
+pause
+close
+switch
+toggle
+mute
+unmute
+dismiss
+mark
+split
+spring over
+luk
+skift
+marker
+"""
+
+/// What those may be followed by. It is about how the page is shown, or what is being played. Phrases first.
+/// Leave out what can be a thing of the user's or something that is settled, such as a name, a price, a room, a chat or a card.
+const SHOWN: str = """
+system theme
+system mode
+line wrapping
+line numbers
+word wrap
+the
+a
+an
+to
+of
+for
+in
+on
+or
+this
+as
+with
+from
+up
+down
+left
+right
+next
+previous
+prev
+back
+forward
+page
+image
+picture
+photo
+video
+dark
+light
+mode
+full
+screen
+full screen
+fullscreen
+view
+color
+colour
+date
+emoji
+picker
+panel
+sidebar
+navigation
+window
+dialog
+tab
+language
+list
+grid
+map
+satellite
+calendar
+menu
+theme
+appearance
+options
+settings
+details
+help
+overview
+guide
+preview
+gallery
+inspector
+toolbar
+calculator
+autoplay
+zoom
+intro
+recap
+credits
+episode
+chapter
+track
+song
+slide
+rows
+column
+columns
+wrapping
+text
+font
+diff
+seconds
+all
+til
+af
+i
+på
+eller
+denne
+dette
+den
+det
+de
+en
+et
+med
+fra
+op
+ned
+venstre
+højre
+næste
+forrige
+frem
+tilbage
+side
+siden
+billede
+billedet
+mørkt
+lyst
+tilstand
+visning
+fuld skærm
+farve
+dato
+vindue
+fane
+sprog
+liste
+listen
+gitter
+kalender
+kalenderen
+menu
+menuen
+tema
+udseende
+indstillinger
+detaljer
+oversigt
+forhåndsvisning
+gittervisning
+listevisning
+kortvisning
+tabelvisning
+kalendervisning
+månedsvisning
+ugevisning
+dagsvisning
+årsvisning
+galleri
+galleriet
+mediebiblioteket
+afsnit
+kapitel
+sang
+rækker
+kolonne
+kolonner
+linjenumre
+værktøjslinje
+skrift
+tekst
+sekunder
+alle
 """
 
 /// Words that leave a dialog without doing what it asks about. Longer ones first.
@@ -606,6 +1972,19 @@ close
 annuller
 luk
 fortryd
+"""
+
+/// Beginnings of words for a dialog that wants an answer, so that `No` is one, and somebody gets it.
+const ANSWERED: str = """
+invit
+attend
+rsvp
+friend request
+join
+deltag
+kommer du
+anmodning
+venneanmod
 """
 
 /// Beginnings of words for what a bare `Cancel` could end.

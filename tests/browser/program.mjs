@@ -1,27 +1,34 @@
 // The real program as an agent uses it, on the command line and as an MCP server, against the lab's browser.
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { HOST as program } from "../host.mjs"
-import { PLAIN } from "./lab.mjs"
 
 const windows = process.platform === "win32"
 
+/** Saves an agent's key the way a user does. */
+export function saveKey(env, agent) {
+  const r = spawnSync(program, ["key", agent.id, "--replace"], { env, input: agent.secret, encoding: "utf8", timeout: 30_000 })
+  if (r.status !== 0) throw new Error(`the key was not saved: ${`${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`.trim()}`)
+}
+
 /** `agent` is one of the lab's. Its key is saved where the program looks for it. */
 export function asProgram(lab, agent) {
-  const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-")), folder = path.join(home, windows ? "undertab" : ".config/undertab")
-  fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(`${folder}/${agent.id}.key`, `${agent.secret}\n`, { mode: 0o600 })
-  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", PLAIN ? "ignore" : "inherit"] }) // On somebody's computer it would ask them to answer.
+  const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))
+  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "pipe"] }) // On somebody's computer it would ask them to answer.
+  saveKey(env, agent)
   return {
     /** One command: its value, or `error` with the code. */
     cli: async (...args) => {
       const child = start(["--json", ...args])
-      let out = ""
+      let out = "", said = ""
+      child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
       child.stdout.setEncoding("utf8").on("data", (d) => (out += d))
       child.stdin.end()
-      await new Promise((r) => child.on("close", r))
-      const { ok, value, error } = JSON.parse(out)
+      const code = await new Promise((r) => child.on("close", r))
+      let answer
+      try { answer = JSON.parse(out) } catch { throw new Error(`undertab ${args[0]} ended with ${code} and no answer: ${`${said}${out}`.trim().slice(0, 500) || "nothing was said"}`) }
+      const { ok, value, error } = answer
       return ok ? value : { error: error.code, message: error.message }
     },
     /** What one command prints for a reader, answer or error. */
@@ -36,14 +43,17 @@ export function asProgram(lab, agent) {
     /** A server. `tool` gives the text that the model gets, and `error` with the code. */
     mcp: async () => {
       const child = start(["mcp"]), waiting = new Map()
-      let rest = "", ids = 0
+      let rest = "", ids = 0, said = ""
+      child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
+      const ended = new Promise((_, no) => child.on("close", (code) => no(new Error(`the server ended with ${code}: ${said.trim().slice(0, 500) || "nothing was said"}`))))
+      ended.catch(() => {})
       child.stdout.setEncoding("utf8").on("data", (d) => {
         const lines = (rest + d).split("\n")
         rest = lines.pop()
         for (const m of lines.map((l) => JSON.parse(l))) { waiting.get(m.id)?.(m); waiting.delete(m.id) }
       })
       const send = (m) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`)
-      const ask = (method, params) => new Promise((r) => { waiting.set(++ids, r); send({ id: ids, method, params }) })
+      const ask = (method, params) => Promise.race([ended, new Promise((r) => { waiting.set(++ids, r); send({ id: ids, method, params }) })])
       await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } })
       send({ method: "notifications/initialized" })
       const tool = async (name, args = {}) => {
@@ -52,7 +62,7 @@ export function asProgram(lab, agent) {
         const text = m.result.content.map((c) => c.text ?? "").join("\n"), error = m.result.isError ? /^error: (\w+)/m.exec(text)?.[1] ?? "unknown" : undefined
         return { text, content: m.result.content, ...(error && { error }) }
       }
-      return { tool, stop: () => child.stdin.end() }
+      return { tool, list: async () => (await ask("tools/list", {})).result.tools.map((t) => t.name), about: async () => JSON.stringify((await ask("tools/list", {})).result), stop: () => child.stdin.end() }
     },
   }
 }

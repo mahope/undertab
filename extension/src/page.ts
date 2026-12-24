@@ -10,6 +10,11 @@ namespace Page {
     what?: "click" | "real" | "check" | "submit" | "upload" | "download"
     from?: string
     limit?: number
+    /** For "read". */
+    find?: string
+    full?: boolean
+    since?: number
+    silent?: boolean
     token?: string
     /** For a click: a point from the element's corner. */
     position?: { x: number; y: number }
@@ -31,6 +36,8 @@ namespace Page {
     code?: string
     /** For "find" and "text": it is on the page. */
     there?: boolean
+    /** For "find": it is not there, and the page is still being written. */
+    early?: boolean
     part?: Part
     facts?: Facts
     /** For "look": the choice is already made, so there is nothing to do. */
@@ -66,6 +73,7 @@ namespace Page {
     if (ask.do === "around") return around(ask.index!, ask.boxes!)
     if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
+    if (!(el instanceof Element) && ask.do === "find" && document.readyState === "loading") return { ...el, early: true }
     if (!(el instanceof Element)) return ask.do === "checked" ? no("failed", "the choice was made, but the page replaced the element, so the outcome is unknown; read it again") : el
     const go: Go = async () => {
       for (let until = 0; Date.now() >= until; ) {

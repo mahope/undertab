@@ -35,6 +35,13 @@ export function guardFront(owned: (tab: number) => boolean, adopt: (tab: number,
     const shown = front.get(window), user = shown?.now === tab ? shown.before : shown?.now
     // The user is looking at the agent's tab and may have opened this one.
     if (user === opener) return
+    // Nothing was in front in a window that has just come. There it counts whether they are looking at the opener in its own.
+    if (user === undefined) return void chrome.tabs.get(opener).then((o) => o.active, () => false).then((looking) => { if (!looking && owned(opener)) take(tab, window, opener) })
+    take(tab, window, opener)
+  }
+  /** The tab is the agent's, and does not stay in front. */
+  const take = (tab: number, window: number, opener: number) => {
+    const shown = front.get(window), user = shown?.now === tab ? shown.before : shown?.now
     adopt(tab, opener)
     opened.push({ tab, opener, at: Date.now() })
     if (opened.length > 100) opened.shift()

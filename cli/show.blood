@@ -16,6 +16,9 @@ const PAGE_FIELDS: str = """
 url
 title
 outline
+now
+gone
+next
 frames
 tabs
 selected
@@ -143,7 +146,11 @@ pub fn as_json(answer: Answer) -> str {
             }
             "{\"ok\":true,\"value\":${to_json(v)},\"fromPage\":[${std.text.join(words, ",")}]}"
         }
-        .Refused { code, message, .. } => json_error(code, message, may_be_done(answer), true)
+        .Refused { code, message, steps, .. } => {
+            let plain = json_error(code, message, may_be_done(answer), true)
+            let error = if may_be_done(answer) { plain } else { "${plain[0..plain.len() - 1]},\"next\":${to_json(.Str(advice(code)))}}" }
+            if steps is .Some(s) { "${error[0..error.len() - 1]},\"steps\":{\"done\":${s.done},\"of\":${s.of},\"unsure\":${s.unsure}}}" } else { error }
+        }
         .Unreachable(why) => json_error("unreachable", why, false, false)
         .Lost(why) => json_error("lost", why, true, false)
     }
@@ -185,6 +192,14 @@ priv fn quote(name: str, v: std.json.Value) -> str {
     out
 }
 
+/// What was carried out of a call with several steps, when at least one was.
+pub fn how_far(s: Steps) -> str {
+    let first = if s.done == 1 { "Step 1 of ${s.of} was carried out." } else { "Steps 1 to ${s.done} of ${s.of} were carried out." }
+    if s.done == s.of { return first }
+    let next = s.done + 1
+    "$first ${if s.unsure { "Step $next may have been carried out: look at the page first." } else { "Step $next was not." }}${if next < s.of { " Nothing after it was tried." } else { "" }} Do not send the first ones again."
+}
+
 /// A failure for a reader: standard error.
 pub fn failure_text(answer: Answer) -> str {
     let unknown = "\nThe result is unknown: it may have been carried out. Look at the page before you try again."
@@ -192,8 +207,9 @@ pub fn failure_text(answer: Answer) -> str {
         .Value(_) => ""
         .Unreachable(why) => "$why\nNothing was done."
         .Lost(why) => "$why$unknown"
-        .Refused { code, message, .. } => {
-            "${clean_line(code)}${if message.is_empty() { "" } else { "\n| ${clean_line(message)}" }}${if may_be_done(answer) { unknown.clone() } else { "" }}"
+        .Refused { code, message, steps, .. } => {
+            let how = if steps is .Some(s) && s.done > 0 { "\n${how_far(s)}" } else if may_be_done(answer) { unknown.clone() } else { "\n${advice(code)}" }
+            "${clean_line(code)}${if message.is_empty() { "" } else { "\n| ${clean_line(message)}" }}$how"
         }
     }
 }

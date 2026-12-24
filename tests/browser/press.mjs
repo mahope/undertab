@@ -23,14 +23,14 @@ const out = await withLab(kind, {}, async (lab) => {
   await press("nothing", "ok", ["nothing"], [])
   await press("slow", "ok", [], ["content"])
   await press("route", "ok", [], ["address"])
-  await press("under", 'not_supported: the element is covered by div "Cookies"', [], [])
-  await press("disabled", "not_supported: the element is disabled", [], [])
+  await press("under", 'not_supported: the element is covered by div "Cookies". Use or close that first', [], [])
+  await press("disabled", "not_supported: the element is disabled. Something else on the page may have to be chosen or filled in first", [], [])
   await press("soft", "ok", ["soft"], [])
   same("soft: says it is disabled", (await a.must({ do: "inspect", tab, selector: "#soft" })).disabled, true)
   await press("file", "use_download: a download link is not clicked; use download", [], [])
   await press("choose", "not_supported: a click opens no file chooser here; use upload", [], [])
   await press("list", "not_supported: a click opens no list here; use select", [], [])
-  await press("empty", "not_supported: the element is covered by nothing: it has no size", [], [])
+  await press("empty", "not_supported: the element is not shown. It may lie in something that has to be opened first", [], [])
   await press("inner", "ok", ["inner"], [])
   same("inner: the button around the icon", await labels("inner svg"), ["Icon"])
   await press("card", "ok", ["card"], [])
@@ -45,10 +45,10 @@ const out = await withLab(kind, {}, async (lab) => {
   await press("bare", "ok", ["bare"], [])
   await press("part", "ok", ["part"], [])
   await press("viafile", "not_supported: a click opens no file chooser here; use upload", [], [])
-  const refTo = async (what) => (await a.must({ do: "read", tab })).outline.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
+  const refTo = async (what, more) => (await a.must({ do: "read", tab, ...more })).outline.match(new RegExp(`${what}.*?\\[(\\S+?)\\]|\\[(\\S+?)\\] ${what}`))
   const follow = (await refTo('switch "Follow"'))[2]
   await check("a switch that takes another name when it is on", tab, { do: "check", ref: follow, checked: true }, "ok", [])
-  const long = (await refTo("Invoice A"))[1]
+  const long = (await refTo("Invoice A", { full: true }))[1]
   await inPage("document.querySelector('#long span').textContent='Invoice B'")
   await check("a long row that differs at its end", tab, { do: "click", ref: long }, STALE, [])
 
@@ -89,7 +89,7 @@ const out = await withLab(kind, {}, async (lab) => {
     await inPage("amount.value=7000")
     await check("debugger_click: a form that changed after it was allowed", tab, { do: "debugger_click", selector: "#pay", token: pay.token }, "approval_void: the element or its form has changed since the click was allowed", [])
     await check("debugger_click: a download link", tab, { do: "debugger_click", selector: "#file" }, "use_download: a download link is not clicked; use download", [])
-    await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'not_supported: the element is covered by div "Cookies"', [])
+    await check("debugger_click: something on top", tab, { do: "debugger_click", selector: "#under" }, 'not_supported: the element is covered by div "Cookies". Use or close that first', [])
     same("debugger_click: says what changed", (await check("debugger_click: a button", tab, { do: "debugger_click", selector: "#plain" }, "ok", ["plain"])).changes?.includes("content"), true)
     let moving = await open("/swap?on=start")
     /** Luck decides whether the good one can be pressed at all, but never the other one. */

@@ -3,7 +3,7 @@
  * longer. Fields whose content is never shown are painted over here, before the picture leaves the extension.
  */
 import { Failure } from "./calls.js"
-import { attached, Silent } from "./debugging.js"
+import { attached, drawn, Silent, UNDRAWN } from "./debugging.js"
 import { mustAsk, type Target } from "./page-access.js"
 import { refuseMixed } from "./tabs.js"
 
@@ -38,7 +38,7 @@ const asText = (blob: Blob) => new Promise<string>((ok, no) => {
 })
 
 /** How long each try may take. Now and then the browser never draws a tab in the background, and does at once when it is asked anew. */
-const WAITS = [1500, 1500, 3000, 5000]
+const WAITS = [1500, 1500, 2000]
 
 export async function picture(target: Target, format: "png" | "jpeg"): Promise<Picture> {
   const { tab, signal } = target
@@ -50,12 +50,8 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
     for (let tries = 1; ; ) {
       moved = false
       const before = await cover(target)
-      const taken = await attached(tab, async (send) => {
-        // A tab in the background has drawn nothing yet. This makes it draw without coming to the front.
-        await send("Emulation.setFocusEmulationEnabled", { enabled: true })
-        return send<{ data: string }>("Page.captureScreenshot", { format: "png" })
-      }, { signal, limitMs: WAITS[silent]! }).catch((e: unknown) => { if (!(e instanceof Silent)) throw e
-        if (++silent === WAITS.length) throw new Failure("failed", "the browser does not draw this tab while it is in the background. Open the address again, or use read")
+      const taken = await attached(tab, (send) => drawn(send, { format: "png" }), { signal, limitMs: WAITS[silent]! }).catch((e: unknown) => { if (!(e instanceof Silent)) throw e
+        if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
         return undefined
       })
       if (!taken) continue
@@ -64,7 +60,7 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
         if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")
         continue
       }
-      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(taken.data), (c) => c.charCodeAt(0))]))
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(taken), (c) => c.charCodeAt(0))]))
       const { width, height } = bitmap, canvas = new OffscreenCanvas(width, height), on = canvas.getContext("2d")!, scale = width / before.width
       on.drawImage(bitmap, 0, 0)
       bitmap.close()

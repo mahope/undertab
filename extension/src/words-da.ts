@@ -27,6 +27,7 @@ export const da: Words = {
     button: "Stop alle agenter", hint: (key) => (key ? `Eller tryk ${key}` : "Du kan give den en tast i browserens indstillinger for udvidelsesgenveje"),
     stopped: "Alle agenter er stoppet", stoppedText: "De kan ikke gøre noget, før du lader dem fortsætte. Det gælder også efter en genstart.", resume: "Lad agenterne fortsætte",
   },
+  pause: { button: "Pause", of: (agent) => `Sæt ${agent} på pause`, resume: "Fortsæt", resumeOf: (agent) => `Fortsæt ${agent}` },
   panel: {
     settings: "Indstillinger", history: "Historik",
     waits: (n) => (n === 1 ? "1 ting venter på dig" : `${n} ting venter på dig`),
@@ -43,7 +44,7 @@ export const da: Words = {
     check: "Ændrer et kryds på {site}", click: "Klikker på {site}", submit: "Sender en formular på {site}", upload: "Uploader til {site}", download: "Downloader fra {site}", script: "Kører kode på {site}",
   },
   state: {
-    some: "Arbejder på {site}", none: "Arbejder", yours: "Venter, mens du har fanen", asks: "Venter på dit svar", refused: "Blev afvist på {site}: {why}", idle: (when) => `Sidst i gang ${when}`, never: "Har ikke været her endnu", stopped: "Stoppet",
+    some: "Arbejder på {site}", none: "Arbejder", yours: "Venter, mens du har fanen", asks: "Venter på dit svar", refused: "Blev afvist på {site}: {why}", idle: (when) => `Sidst i gang ${when}`, never: "Har ikke været her endnu", stopped: "Stoppet", paused: "Sat på pause af dig",
   },
   span: { now: "under 1 min.", minutes: (n) => `${n} min.`, hours: (h, m) => (m ? `${h} t. ${m} min.` : `${h} t.`), days: (n) => many(n, "dag", "dage") },
   ask: {
@@ -66,7 +67,7 @@ export const da: Words = {
     gone: "Fanen er allerede givet tilbage, beholdt eller lukket.",
   },
   finals: {
-    OnItsOwn: { title: "Selv", text: "Køber, sender, sletter og offentliggør uden at spørge. Historikken markerer det som endeligt." },
+    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Du hører kun fra den, når den ikke kan komme videre uden dig." },
     AskFirst: { title: "Spørg først", text: "Venter på dit ja, før den køber, sender, sletter eller offentliggør noget." },
   },
   settings: {
@@ -118,10 +119,10 @@ export const da: Words = {
       upload: "Prøvede at uploade", download: "Prøvede at downloade", script: "Prøvede at køre kode",
     },
     did: {
-      approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte",
+      approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte", pause: (agent) => `Du satte ${agent} på pause`, unpause: (agent) => `Du lod ${agent} fortsætte`,
     },
     results: {
-      ok: "Gjort", denied: "Du sagde nej", ask_expired: "Ingen svarede", approval_void: "Ændret imens, ikke gjort", blocked_site: "Lukket websted", outside_sites: "Uden for dens websteder", read_only: "Må kun læse", stopped: "Stoppet", timeout: "Tiden løb ud", cancelled: "Afbrudt",
+      ok: "Gjort", denied: "Du sagde nej", ask_expired: "Ingen svarede", approval_void: "Ændret imens, ikke gjort", blocked_site: "Lukket websted", outside_sites: "Uden for dens websteder", read_only: "Må kun læse", stopped: "Stoppet", agent_paused: "På pause", timeout: "Tiden løb ud", cancelled: "Afbrudt",
       with_user: "Du havde fanen", foreign_tab: "Ikke dens fane", not_found: "Ikke fundet på siden", not_supported: "Kunne ikke lade sig gøre", not_web: "Ikke en webside", page_gone: "Siden forsvandt", agent_expired: "Adgangen var slut", real_click_off: "Rigtige klik er slået fra",
       too_many_asks: "For mange spørgsmål på én gang", script_off: "Må ikke køre kode her", frame_gone: "Siden forsvandt", failed: "Noget gik galt", malformed: "Ikke en rigtig adresse", unknown_agent: "Agenten var fjernet", not_signed_in: "Nøglen var skiftet", use_download: "Skal være en download",
     },
@@ -130,7 +131,7 @@ export const da: Words = {
     steps: ["Dit valg", "Websteder", "Første agent"], step: (n, of) => `Trin ${n} af ${of}`,
     title: "Må agenter gøre ting færdige uden dig?", lead: "Agenter bruger denne browser med dine logins, i deres egne faner under dine. Køb, afsendelse, sletning og offentliggørelse kan ikke fortrydes.",
     finals: {
-      OnItsOwn: "Den gør hele opgaven færdig uden at vente på dig. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du ser det først bagefter.",
+      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du ser det først bagefter.",
       AskFirst: "Den venter hver gang, til du har sagt ja, så en fejl kan stoppes, før den sker. Men arbejdet står stille, til du svarer, og den spørger ikke om det, der ser harmløst ud.",
     },
     finalsNone: "Hvis du ikke vælger, spørger agenter først. Du kan ændre det for hver agent senere.",

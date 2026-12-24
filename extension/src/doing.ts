@@ -78,8 +78,8 @@ export class Doings {
   }
 }
 
-/** The agents that are at work now. One that waits for the user is not. */
+/** The agents that are at work now. One that waits for the user, or that the user has paused, is not. */
 export function atWork({ stopped, agents, questions, handovers }: Pick<Status, "stopped" | "agents" | "questions" | "handovers">, now = Date.now()): Status["agents"] {
   const waits = new Set([...questions, ...handovers].map((w) => w.agent))
-  return stopped ? [] : agents.filter(({ id, doing }) => doing && !waits.has(id) && (doing.running || now - doing.at < LATELY_MS))
+  return stopped ? [] : agents.filter(({ id, doing, paused }) => doing && !paused && !waits.has(id) && (doing.running || now - doing.at < LATELY_MS))
 }

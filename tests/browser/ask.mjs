@@ -59,7 +59,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   // More than one: the one on screen stays, whatever comes.
   const { tab: second } = await a.must({ do: "open", url: `${site.url}/shop?quiet` }), buy = a.ask({ do: "click", tab: second, selector: "#sure" }), more = await question(us, a.id, next.ask)
-  await panel.until("document.querySelector('.asks')")
+  await panel.until("document.querySelector('.asks')?.innerText.includes('more question')")
   same("questions stand in a queue, the oldest first", await panel.run("return [document.querySelectorAll('.asks').length,document.querySelector('.asks .subject').innerText,document.querySelector('.asks').innerText.includes('1 more question waits')]"), [1, "Delete order", true])
   await panel.run("document.querySelector('.asks').dataset.seen='1'")
   await panel.until("!document.querySelector('.asks .yes').disabled")

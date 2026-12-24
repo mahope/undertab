@@ -39,11 +39,12 @@ export interface Deed {
 }
 export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
-  | "Stopped" | "UnknownAgent" | "AgentExpired" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
+  | "Stopped" | "UnknownAgent" | "AgentExpired" | "AgentPaused" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
   | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid"
 export type Decision = "Allow" | { AllowFinal: { why: Why } } | { Ask: { id: number; why: Why } } | { Deny: { why: Refusal } }
 export type Change =
   | "Stop" | "Resume"
+  | { PauseAgent: { id: string } } | { ResumeAgent: { id: string } }
   | { Approve: { ask: number } } | { Reject: { ask: number } }
   | { SetBlocked: { sites: string[] } }
   | { SetAgent: { agent: Agent } } | { SetFinals: { id: string; finals: Finals } } | { RemoveAgent: { id: string } }
@@ -51,6 +52,7 @@ export type Change =
   | { HandedOver: { tab: number } } | { HandedBack: { tab: number } }
 export interface State {
   stopped: boolean
+  paused: string[]
   blocked: string[]
   agents: Agent[]
   tabs: { tab: number; agent: string; with_user: boolean }[]
@@ -85,7 +87,7 @@ export function blockedSites(list: SiteList, user: SiteChoices): string[] {
 }
 
 export function emptyState(blocked: string[]): State {
-  return { stopped: false, blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
+  return { stopped: false, paused: [], blocked, agents: [], tabs: [], asks: [], next_ask: 1 }
 }
 
 export class Policy {
@@ -122,7 +124,14 @@ export class Policy {
     return answer.done
   }
 
-  private run<T>(entry: "policy_call" | "policy_change", input: object): T | undefined {
+  /** Whether every agent is refused one of these addresses, by the closed sites alone and not by what any agent may do now. */
+  closed(touches: string[]): boolean {
+    const anyone: Agent = { id: "a", level: "ReadWrite", finals: "AskFirst", scope: "Everywhere", script: [], until: "Forever" }
+    const deed: Deed = { agent: anyone.id, action: "Open", tab: 0, document: "", touches, target: null, page: "", detail: "" }
+    return this.run<{ decision: Decision }>("policy_call", { deed, now: 0, ask: null }, { ...emptyState(this.current.blocked), agents: [anyone] })?.decision !== "Allow"
+  }
+
+  private run<T>(entry: "policy_call" | "policy_change", input: object, state = this.current): T | undefined {
     const held: [number, number][] = []
     const hold = (bytes: Uint8Array | number): [number, number] => {
       const size = typeof bytes === "number" ? bytes : bytes.length
@@ -133,7 +142,7 @@ export class Policy {
       return [at, size]
     }
     try {
-      const args = [...hold(encoder.encode(JSON.stringify(this.current))), ...hold(encoder.encode(JSON.stringify(input)))] as const
+      const args = [...hold(encoder.encode(JSON.stringify(state))), ...hold(encoder.encode(JSON.stringify(input)))] as const
       for (;;) {
         const [out, room] = hold(this.room)
         const size = this.core[entry](...args, out, room) >>> 0

@@ -15,7 +15,7 @@ function measure(entries) {
   return { final: count(true), harmless: count(false), slipped, asking }
 }
 
-for (const name of ["seen", "held-out"]) {
+for (const name of ["seen", "held-out", "round-2", "round-3", "round-4", "round-5"]) {
   test(`${name}: every final button asks`, (t) => {
     const r = measure(read(`tests/buttons/${name}.json`))
     t.diagnostic(`${name}: ${r.final - r.slipped.length} of ${r.final} final ones ask; ${r.asking.length} of ${r.harmless} harmless ones ask too (${Math.round((100 * r.asking.length) / r.harmless)} %)`)

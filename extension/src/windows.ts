@@ -34,7 +34,7 @@ export function siteState({ groups, opened, closed }: Sites, site: string): { cl
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
@@ -99,8 +99,8 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     },
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
-  // its end: held back, it would lift a stop that was pressed after it.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "answer", "history", "sites", "realClicks", "language", "asksWhere"])
+  // its end: held back, it would lift a stop that was pressed after it. A pause is the same for one agent.
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "history", "sites", "realClicks", "language", "asksWhere"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return

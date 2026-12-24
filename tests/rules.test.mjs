@@ -59,6 +59,29 @@ test("a stop that cannot be read is a stop, and what else cannot be read lets no
   }
   browser({}, { local: { sites: { opened: "all" } } })
   await assert.rejects(Rules.load(), /cannot be read/)
+  for (const paused of [null, "a", [1], { a: true }]) {
+    browser({}, { local: { paused } })
+    await assert.rejects(Rules.load(), /cannot be read/, JSON.stringify(paused))
+  }
+})
+
+test("a pause outlives the worker and ends with the agent, and one that comes while it is being lifted holds", async () => {
+  const b = browser({}, { agents: [agent("a"), agent("b")] }), list = (r, id) => r.core.call({ ...deed({ action: "List", tab: 0 }), agent: id }, Date.now())
+  let r = await Rules.load()
+  assert.deepEqual([await r.pause("nobody"), await r.pause("a"), await r.unpause("b")], [false, true, false])
+  r = await Rules.load()
+  assert.deepEqual([list(r, "a").Deny?.why, list(r, "b")], ["AgentPaused", "Allow"])
+  const lifting = r.unpause("a"), pausing = r.pause("a")
+  assert.deepEqual([await lifting, await pausing, list(r, "a").Deny?.why, b.storage.local.kept.paused], [false, true, "AgentPaused", ["a"]])
+  const { set } = b.storage.local
+  b.storage.local.set = async () => { throw new Error("the disk is full") }
+  await assert.rejects(r.unpause("a"), /full/)
+  assert.equal(list(r, "a").Deny?.why, "AgentPaused")
+  b.storage.local.set = set
+  assert.equal(await r.unpause("a"), true)
+  assert.deepEqual([list(r, "a"), list(await Rules.load(), "a")], ["Allow", "Allow"])
+  await r.pause("a"); await r.removeAgent("a")
+  assert.deepEqual(b.storage.local.kept.paused, [])
 })
 
 test("a stop that comes while the last one is being lifted holds", async () => {

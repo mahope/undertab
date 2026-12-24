@@ -140,6 +140,7 @@ namespace Page {
     state.nonce = random()
     state.refs.clear()
     state.known = new WeakMap()
+    forgetLooks()
   }
 
   // ---- What an element is
@@ -200,9 +201,11 @@ namespace Page {
   /** The text a user sees in it, with images by their names. `images` collects those names too. */
   export function textOf(el: Element, images: string[] = [], limit = 400, without?: Element): string {
     let out = ""
+    // Pages are written with much more space than text, and it must not use up the limit.
+    const put = (text: string) => { const t = text.replace(/\s+/g, " "); out += !out || out.endsWith(" ") ? t.trimStart() : t }
     const walk = (node: Node, shown: boolean): void => {
       if (out.length > limit) return
-      if (node instanceof Text) { if (shown) out += node.data; return }
+      if (node instanceof Text) { if (shown) put(node.data); return }
       if (!(node instanceof Element) || node === without) return
       const tag = get.tag(node)
       if (unread(tag)) return
@@ -212,15 +215,15 @@ namespace Page {
       if (tag === "img" || tag === "svg" || tag === "canvas" || (node instanceof HTMLInputElement && node.type === "image")) {
         const name = pictureName(node)
         images.push(name)
-        if (visible) out += ` ${name} `
+        if (visible) put(` ${name} `)
         return
       }
       const apart = !style.display.startsWith("inline") || (node !== el && kind(node) !== null)
-      if (apart) out += " "
-      if (visible) out += drawn(node, "::before")
+      if (apart) put(" ")
+      if (visible) put(drawn(node, "::before"))
       for (const child of children(node)) walk(child, visible)
-      if (visible) out += drawn(node, "::after")
-      if (apart) out += " "
+      if (visible) put(drawn(node, "::after"))
+      if (apart) put(" ")
     }
     walk(el, true)
     return clean(out, limit)
@@ -308,7 +311,9 @@ namespace Page {
     if ([...all(document, "iframe[src]")].some((f) => ROBOT.test((f as HTMLIFrameElement).src) && shown(f, 40)) || [...all(document, ".g-recaptcha,.h-captcha,.cf-turnstile")].some((f) => shown(f, 40))) return "robot"
     const fields = [...all(document, "input")].filter((f): f is HTMLInputElement => f instanceof HTMLInputElement && shown(f) && !matches(f, ":disabled"))
     if (fields.some((f) => attr(f, "autocomplete") === "one-time-code" || digitBox(f) || CODE_NAME.test([attr(f, "name"), attr(f, "id"), spoken(f), labelled(f)].join(" ").replace(/[_-]+/g, " ")))) return "code"
-    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password") ? "login" : undefined
+    // Beside many other fields it is a form to fill in, and not what stands in the way.
+    const beside = (f: HTMLInputElement) => fields.filter((x) => x.form === f.form && !/^(checkbox|radio|submit|button|image|reset)$/.test(x.type)).length
+    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password" && beside(f) <= 4) ? "login" : undefined
   }
 
   // ---- References
@@ -334,12 +339,13 @@ namespace Page {
     return { text: "", print: "" }
   }
   /** Everything that makes it this element and not another. If one part changes, the reference is dead. */
-  const print = (el: Element, seen?: WeakMap<Element, Row>): string => {
+  const print = (el: Element, seen?: WeakMap<Element, Row>, called = names(el)): string => {
     const button = el as HTMLButtonElement
-    return JSON.stringify([kind(el), names(el), attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
+    return JSON.stringify([kind(el), called, attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
   }
-  export function refer(el: Element, seen?: WeakMap<Element, Row>): string {
-    const now = print(el, seen), old = state.known.get(el)
+  /** `called`: its names, if they are known already. */
+  export function refer(el: Element, seen?: WeakMap<Element, Row>, called?: ReturnType<typeof names>): string {
+    const now = print(el, seen, called), old = state.known.get(el)
     if (old) { if (state.refs.get(old)?.print === now) return old; state.refs.delete(old) }
     const ref = `${state.nonce}-${++state.count}`
     state.known.set(el, ref)
@@ -350,6 +356,22 @@ namespace Page {
     for (const [ref, { el }] of state.refs) { const it = el.deref(); if (!it || !get.connected(it)) state.refs.delete(ref) }
   }
   export const STALE = no("not_found", "the page has changed since this reference was read; read it again")
+
+  /**
+   * Whether what a selector finds could tell what a secret field holds: `[value^="a"]` one letter at a time. Read as the
+   * browser has understood it, so that no other way to write the same slips by. Throws if it is no selector.
+   */
+  function tellsSecret(selector: string): boolean {
+    const sheet = new CSSStyleSheet()
+    sheet.insertRule(`${selector}{}`)
+    const rule = sheet.cssRules[0]
+    if (sheet.cssRules.length !== 1 || !rule || !("selectorText" in rule)) throw new Error("no selector")
+    // What a button or a radio button is worth is no secret, and it is how many pages tell them apart.
+    const text = String(rule.selectorText).replace(/(?<=^|[\s>+~,(])(button|input\[type="?(radio|checkbox|submit|button)"?\])\[value[~|^$*]?="[^"\\]*"( [is])?\]/gi, "$1")
+    const asked = /\[([^\]"'=]*\|)?value\s*[~|^$*]?=/i.test(text), chosen = /:checked|:default|\[([^\]"'=]*\|)?selected/i.test(text)
+    return (asked && [...every("input,textarea")].some(secret)) || ((asked || chosen) && [...every("select")].some(secret))
+  }
+  const TELLS = no("not_supported", "this page has a field whose content is hidden from you, so a selector here may not ask what a field holds or which choice is made. Name the element in another way, or read the page and use the handle it gives")
 
   export function find(ask: { ref?: string; selector?: string }): Element | Problem {
     if (ask.ref) {
@@ -362,7 +384,7 @@ namespace Page {
       for (const el of all(root, "*")) { const inside = shadow(el), inner = inside && search(inside); if (inner) return inner }
       return null
     }
-    try { return search(document) ?? no("not_found", "element not found") } catch { return no("malformed", "the selector cannot be read") }
+    try { return tellsSecret(ask.selector ?? "") ? TELLS : search(document) ?? no("not_found", "nothing on the page fits the selector now. Read the page, and use the handle it gives") } catch { return no("malformed", "the selector cannot be read") }
   }
 
   // ---- What the policy core is told before a click

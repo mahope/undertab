@@ -76,7 +76,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 
 **Final actions (decided 2026-12-23):** the user chooses per agent, in the extension only.
 
-- **On its own:** final actions are carried out without asking, and recorded as final.
+- **Never ask:** the agent works on its own. Final actions are carried out without asking, and recorded as final. The user hears from it only when it cannot go on without them.
 - **Ask first:** every final action waits for the user.
 
 The first-run page asks which one new agents get, and says what each means. Until the user has chosen, agents ask. The block list, the narrowing per agent, stop and the record are the same in both.
@@ -124,6 +124,7 @@ A window that comes up under the pointer must not decide anything by accident. S
 | Data taken from one site to another | Block list; no code from agents; sending asks, for an agent that asks first; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
 | Purchase, sending, deletion, publishing | For an agent that asks first, final actions wait for the user, and unknown submit buttons count as final. For one on its own: the record, stop, and narrowing it to the sites it needs | **On its own, a fooled agent can buy, send and delete on every open site.** With asking, word lists miss things, so the rule is "ask unless known harmless" |
 | Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
+| The browser's own windows take the user's keyboard | Links to other programs are not clicked. In agents' tabs the usual ways to print or call another program are stopped | A page that does so in its first line, or with a frame in its own text, gets through. In Vivaldi that takes the keyboard until the user answers |
 | Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
 | Passwords or cookies reach the model or the record | No cookie action. Vault login fills inside the extension. The record keeps lengths, never text | Page text and screenshots can show secrets the page itself displays |
 | Agent takes another agent's tab | Tabs belong to the key that opened them | Agents under the same user account can read each other's keys. This stops mistakes, not a hostile agent |

@@ -1,13 +1,13 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
 import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
-import { Calls, Failure, type Note, type Outcome, type Work } from "./calls.js"
+import { Calls, Failure, type Fields, type Note, type Outcome, type Work } from "./calls.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
-import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
+import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, keepNew, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Notices } from "./notices.js"
-import { answerPages, framesOf, onlyUser, prepare, readPage, type Frame, type Target } from "./page-access.js"
+import { answerPages, askPage, framesOf, onlyUser, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
 import { picture } from "./picture.js"
 import type { Action, Deed } from "./policy.js"
@@ -16,7 +16,7 @@ import { entries, entry, keep } from "./records.js"
 import { Rules } from "./rules.js"
 import { readSettings } from "./settings.js"
 import type { Asked, Status } from "./status.js"
-import { appears, inPage, loaded, locate, named, survey, type Where } from "./tabs.js"
+import { appears, inFrame, inPage, loaded, locate, named, survey, traffic, type Where } from "./tabs.js"
 import { hearWindows } from "./windows.js"
 import { loadWords } from "./words.js"
 
@@ -45,9 +45,11 @@ const sizes: Record<string, string> = { fill: "text", handoff: "message", script
 const asEntry = (work: Work, more: Partial<Note & Outcome>) => {
   const { site = "", label = "", decision, reason = "", ask = 0 } = work.note, { ok, code, sent = false, ms = 0 } = more
   const over = ok !== undefined, result = ok ? "ok" : over ? code! : "unknown"
+  // Steps that were never begun. Each that was has an entry of its own.
+  const action = work.action === "steps" ? (work.fields.steps as { do: string }[])[0]!.do : work.action
   return entry({
     // When it began, whether this is written then or at the end.
-    time: Date.now() - ms, agent: work.agent, action: work.action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
+    time: Date.now() - ms, agent: work.agent, action, site, tab: (work.fields.tab as number | undefined) ?? 0, label, ask, sent, ms, result,
     decision: decision ?? (over && !ok && !sent ? "refused" : "allowed"), reason: reason || (over && !ok ? code! : ""),
     length: sizes[work.action] ? String(work.fields[sizes[work.action]!]).length : 0,
   })
@@ -91,30 +93,96 @@ const whereOf = ({ fields: { ref, selector, frame, position } }: Work) => ({ ref
 /** Characters in one answer to `read`. */
 const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefined) ?? 20_000, 500), 1_000_000)
 
+/** After a click: how long what the page fetches because of it is waited for, and a page that it leads to. */
+const FETCHING_MS = 2000, LEADING_MS = 10_000
+/** A page that has shown something and then not changed for this long is not waited for, though something is still on its way. */
+const SHOWN_MS = 400
+/** A page is done with something when it has not changed for this long, and one that never rests is not waited for longer than the other. */
+const REST_MS = 20, RESTLESS_MS = 600
+
 /** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean> } | undefined> {
+export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
   const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
   const allowed = await decide(work, target, r, questions!, lookAt(work, target, whole), () => noted(work))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
-  const kept = await keepFilesIn(target.tab), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
-  try { return { answer: await carry({ ...allowed, seen: { ...allowed.seen, ...(token !== undefined && { token }) } }, whole), at, kept } } finally { if (end) setTimeout(() => void end().catch(() => {}), 1000) }
+  const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
+  /** What has changed since the click, asked once more. */
+  const look = async () => (await askPage(target, allowed.seen.frame!, { do: "seen" }, FETCHING_MS)).changed ?? []
+  try { return { answer: await carry({ ...allowed, seen: { ...allowed.seen, ...(token !== undefined && { token }) } }, whole), at, kept, look } } finally { if (end) setTimeout(() => void end().catch(() => {}), 1000) }
 }
 /** What a click or a form that was sent came to. If it led to a file, the page is opened again. */
-async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click): Promise<{ sent: true; changed: boolean; changes: string[] }> {
-  const { core } = await rules, tab = work.fields.tab as number, file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
+async function outcome(work: Work, page: string, since: number, kept: boolean, click: Page.Click, net: ReturnType<typeof traffic>, look: () => Promise<string[]>): Promise<{ sent: true; changed: boolean; changes: string[]; loading?: true }> {
+  const { core } = await rules, tab = work.fields.tab as number, changes = click.changed
+  // The next call is about the page that this one leads to, however slow its server is.
+  if (net.led() || changes.includes("left")) {
+    const there = await within(LEADING_MS, loaded(tab, work.signal)).catch(() => undefined)
+    work.signal.throwIfAborted()
+    if (there !== undefined && !changes.includes("left") && (await addressOf(work)) !== page && !changes.includes("address")) changes.push("left")
+  // What came is written on the page a moment later.
+  } else {
+    const over = net.over(FETCHING_MS)
+    // A step that follows may need what is still on its way, so that is not cut short by a page that says `Loading`.
+    if (await (changes.length && !work.more ? Promise.race([over, quiet(tab, work.signal, SHOWN_MS, FETCHING_MS)]) : over) && !work.more) await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
+    // Nothing had changed yet when it was still on its way.
+    if (!changes.length && net.heard()) changes.push(...await look().catch(() => []))
+  }
+  // The tab may be the user's by now, or everything stopped.
+  work.signal.throwIfAborted()
+  const file = ledToFile(tab, (url) => refusal(core, deed(work.agent, "Read", tab, [url]))), made = madeFile(tab, since, kept)
   if (made) throw made
   if (file) {
     await chrome.tabs.update(tab, { url: page })
     await loaded(tab, work.signal)
     throw file
   }
-  return { sent: true, changed: click.changed.length > 0, changes: click.changed }
+  return { sent: true, changed: changes.length > 0, changes, ...(net.busy() && { loading: true as const }) }
 }
 const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
-  const page = await addressOf(work), { answer, at, kept } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
-  return { ...(await outcome(work, page, at, await kept(), answer.click!)), opened: await openedFrom(work.fields.tab as number, at) }
+  const tab = work.fields.tab as number, page = await addressOf(work), net = traffic(tab)
+  try {
+    const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
+    return { ...(await outcome(work, page, at, await kept(), answer.click!, net, look)), opened: await openedFrom(tab, at) }
+  } finally { net.end() }
+}
+
+// ---- What an answer says of the page
+
+/** The pages as each agent last knew them. A page that is not here is told of from the start. */
+const looks = new Map<number, Looked>()
+const known = (tab: number, looked: Looked | undefined): void => { if (looked) looks.set(tab, looked); else looks.delete(tab) }
+/** Characters of a page in such an answer. */
+const FIRST = 5000
+const LOOK_MS = 3000
+/** What is on the page now. Judged like any `read`: undefined if it is refused. */
+async function around(work: Work, tab: number, silent = false): Promise<{ news: News; looked: Looked | undefined; site: string } | undefined> {
+  const asRead: Work = { ...work, action: "read", fields: { tab }, note: {}, begin: () => {} }, target = await allow(asRead, "Read"), frames = await survey(target), main = frames[0]
+  if (!main || main.why || main.path !== "") return undefined
+  const now = await readNews(target, frames, looks.get(tab), FIRST, silent)
+  for (const f of frames) if (!f.why) { const why = target.judge(f.touches); if (why) throw refused(why) }
+  return { ...now, site: asRead.note.site ?? "" }
+}
+/** Calls that may have changed what is on a page, or were made to see it. */
+const ACTS = new Set(["fill", "select", "check", "click", "submit", "upload", "steps"]), SHOWS = new Set([...ACTS, "open", "wait", "handoff"])
+async function withPage(work: Work): Promise<unknown> {
+  if (!SHOWS.has(work.action)) return carryOut(work)
+  const look = (tab: number, silent?: boolean) => within(LOOK_MS, around(work, tab, silent).catch(() => undefined))
+  // Of a page too long to be told at once, or after a restart, nobody knows what was on it.
+  if (ACTS.has(work.action) && !looks.has(work.fields.tab as number)) known(work.fields.tab as number, (await look(work.fields.tab as number, true))?.looked)
+  const value = await carryOut(work) as { tab?: number; back?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
+  // Nothing to tell: the user keeps the tab, or nothing came of the click.
+  if (value.back === false || value.changes?.length === 0) return value
+  if (work.action === "upload") await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
+  let now = await look(tab)
+  // A page that is drawn by a script can have nothing on it when it has loaded.
+  if (now && work.action === "open" && !now.news.outline?.includes("\n")) { await quiet(tab, work.signal, 500, 2000); now = await look(tab) }
+  if (!now) return value
+  const { news, looked, site } = now
+  // The history says of every site what was read there, also when a click led to it.
+  if (site && site !== work.note.site) void keep(asEntry({ ...work, action: "read", note: { site } }, { ok: true })).catch(() => {})
+  work.told = () => known(tab, looked)
+  return { ...value, ...news }
 }
 
 // ---- Tabs that the user has
@@ -134,16 +202,36 @@ async function awaitUser(work: Work): Promise<{ back: boolean }> {
     if (!all.size) waiting.delete(tab)
   }
 }
-/** Lets the page scripts into every frame that is not refused, so that they know a password field from before it is shown as text. */
-async function markSecrets(tab: number, agent: string): Promise<void> {
+/**
+ * Lets the page scripts into every frame that is not refused, so that they know a password field from before it is
+ * shown as text. `only`: into this document, or those that are "new" to them. Also when the agent is paused, stopped or
+ * out of time: it can go on later, and this tells nobody anything.
+ */
+async function markSecrets(tab: number, only?: string): Promise<void> {
   const { core } = await rules
-  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !refusal(core, deed(agent, "Open", 0, f.touches))).map(async (f) => {
+  const mark = async (frames: Promise<Frame[]>) => Promise.all((await frames).filter((f) => !core.closed(f.touches)).map(async (f) => {
     await prepare(tab, f)
     await chrome.scripting.executeScript({ target: { tabId: tab, documentIds: [f.document] }, injectImmediately: true, func: () => Page.markSecrets() })
   }).map((p) => p.catch(() => {})))
+  if (only === "new") return void (await mark(framesOf(tab).then((frames) => frames.filter((f) => !f.nonce))))
+  if (only) return void (await mark(framesOf(tab, { only })))
   // Each by itself, so that one that hangs does not leave the others unmarked. All at once finds those the browser does not list.
   const listed = await chrome.webNavigation.getAllFrames({ tabId: tab }).catch(() => null) ?? []
-  await Promise.all([framesOf(tab), ...listed.map((f) => framesOf(tab, f.documentId))].map((frames) => mark(frames).catch(() => {})))
+  await Promise.all([framesOf(tab, { whole: true }), ...listed.map((f) => framesOf(tab, { only: f.documentId }))].map((frames) => mark(frames).catch(() => {})))
+}
+/** The browser does not tell of every frame that a page fills itself, such as one with `javascript:` as its address. They are looked for once it has been quiet for a while. */
+const loading = new Map<number, ReturnType<typeof setTimeout>>(), QUIET_MS = 300
+async function markWhatLoads(tab: number, document: string): Promise<void> {
+  const r = await rules
+  // Every tab that agents have: the user can go to one and log in there without having been given it.
+  if (r.ownerOf(tab) === undefined) return
+  // Only the one that has loaded. All of them each time held up a page with 40 frames for seconds, in front of the user.
+  void markSecrets(tab, document).catch(() => {})
+  clearTimeout(loading.get(tab))
+  loading.set(tab, setTimeout(() => {
+    loading.delete(tab)
+    if (r.isWithUser(tab)) void markSecrets(tab, "new").catch(() => {})
+  }, QUIET_MS))
 }
 
 const change = (action: Action, ask: (work: Work) => Omit<Page.Ask, "ref" | "selector" | "position">) => async (work: Work) => {
@@ -167,7 +255,9 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     try {
       begin()
       tab = (await chrome.tabs.create({ url: href, active: false })).id!
+      work.took(tab)
       await r.opened(tab, agent)
+      keepNew(tab)
     } finally { await end() }
     try {
       const loading = await loaded(tab, signal), file = ledToFile(tab, (url) => refusal(r.core, deed(agent, "Read", tab, [url])))
@@ -176,7 +266,8 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
       // The page may have led somewhere else, and nothing from a refused one goes out.
       must(deed(agent, "Read", tab, [url ?? ""]))
       return { tab, url, title, loading }
-    } catch (e) { await chrome.tabs.remove(tab).catch(() => {}); throw e }
+    // Another call may have given it to the user meanwhile, and then it is theirs.
+    } catch (e) { if (r.holds(agent, tab)) await chrome.tabs.remove(tab).catch(() => {}); throw e }
   },
   async list({ agent }) {
     const { core } = await rules, why = refusal(core, deed(agent, "List", 0, []))
@@ -199,7 +290,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   async handoff(work) {
     const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
-    await Promise.race([markSecrets(tab, work.agent).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
+    await Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
     await noted(work)
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
@@ -212,14 +303,17 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     return awaitUser(work)
   },
   async read(work) {
-    const { fields } = work, target = await allow(work, "Read"), from = fields.from as string | undefined, limit = sizeOf(fields.limit)
+    const { fields } = work, target = await allow(work, "Read"), limit = sizeOf(fields.limit)
+    const how = { limit, ...(fields as { from?: string; find?: string; full?: boolean }) }, { from, find, full } = how, extra = { ...(from && { from }), ...(find && { find }), ...(full && { full }) }
     const parts = async () => {
       if (fields.ref === undefined && fields.selector === undefined) {
-        const frames = await survey(target)
-        return { touches: frames.filter((f) => !f.why).map((f) => f.touches), value: await readPage(target, frames, fields.frame === undefined ? undefined : named(frames, fields.frame as string), from, limit) }
+        const frames = await survey(target), numbers = new Map<string, number>(), page = frames[0]!
+        const value = await readPage(target, frames, fields.frame === undefined ? undefined : named(frames, fields.frame as string), { limit, ...extra }, numbers)
+        if (!value.next && fields.frame === undefined && numbers.has(page.nonce!)) work.told = () => known(target.tab, { page: page.document, url: page.address, numbers })
+        return { touches: frames.filter((f) => !f.why).map((f) => f.touches), value }
       }
-      const where = whereOf(work), { address, touches } = await locate(target, where), { title, text, ...more } = (await inPage(target, { do: "read", limit, ...(from && { from }) }, where)).part!
-      return { touches: [touches], value: { url: address, title, outline: text, frames: [], ...more } }
+      const where = whereOf(work), frame = await locate(target, where), { title, text, ...more } = (await inFrame(target, frame, { do: "read", limit, ...extra }, where)).part!
+      return { touches: [frame.touches], value: { url: frame.address, title, outline: text, frames: [], ...more } }
     }
     const { touches, value } = await parts()
     // What was read before the user closed the site does not go out after it.
@@ -256,8 +350,11 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
   click: (work) => clickOn(work, { real: work.fields.real === true }),
   async submit(work) {
-    const page = await addressOf(work), { answer, at, kept } = (await act(work, { action: "Submit", what: "submit" }))!
-    return outcome(work, page, at, await kept(), answer.click!)
+    const page = await addressOf(work), net = traffic(work.fields.tab as number)
+    try {
+      const { answer, at, kept, look } = (await act(work, { action: "Submit", what: "submit" }))!
+      return await outcome(work, page, at, await kept(), answer.click!, net, look)
+    } finally { net.end() }
   },
   screenshot: async (work) => picture(await allow(work, "Screenshot"), work.fields.format as "png" | "jpeg"),
   async upload(work) {
@@ -287,7 +384,46 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
 }
 
+/** One after another, each judged and noted as a call of its own. The first that fails is the last. */
+async function steps(work: Work): Promise<unknown> {
+  const all = work.fields.steps as ({ do: string } & Fields)[], { tab } = work.fields, progress: NonNullable<Work["progress"]> = { done: 0, of: all.length, unsure: false }
+  work.progress = progress
+  /** Clicks after which nothing was seen to change, and tabs that opened. */
+  const unchanged: number[] = [], opened: number[] = []
+  let changes: string[] | undefined, loading = false
+  for (const { do: action, ...fields } of all) {
+    work.signal.throwIfAborted()
+    // What only the user can do was seen while the step before waited, and that is over.
+    work.needs = undefined
+    const from = Date.now()
+    let sent = false
+    const step: Work = { ...work, action, more: progress.done + 1 < progress.of, fields: { ...fields, tab }, note: {}, release: () => {}, begin: () => { work.begin(); sent = progress.unsure = true } }
+    // The time limit is that of the whole call, and it says what is needed when a step runs into it.
+    Object.defineProperty(step, "needs", { get: () => work.needs, set: (needs: Work["needs"]) => { work.needs = needs } })
+    const over = (outcome: Partial<Outcome> = {}) => finished(step, { ok: true as boolean, sent, ms: Date.now() - from, ...outcome }).catch((e) => console.error("the history cannot be written:", e))
+    try {
+      const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[]; loading?: boolean }
+      void over()
+      work.note.site = step.note.site ?? ""
+      progress.done++
+      progress.unsure = false
+      if (value.changed === false) unchanged.push(progress.done)
+      // Something else was done after the click, so what came of it is not all there is to tell.
+      const last = progress.done === progress.of
+      changes = last && value.changes?.length ? value.changes : undefined
+      loading = last && !!value.loading
+      opened.push(...value.opened ?? [])
+    } catch (e) {
+      const { code = "failed", message = String(e), needs } = e as Partial<Failure>
+      void over({ ok: false, code: e instanceof Failure ? code : "failed" })
+      throw new Failure(e instanceof Failure ? code : "failed", `step ${progress.done + 1} of ${progress.of}, ${action}: ${message}`, needs ?? step.needs)
+    }
+  }
+  return { done: progress.done, ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(opened.length && { opened }) }
+}
+
 async function carryOut(work: Work): Promise<unknown> {
+  if (work.action === "steps") return steps(work)
   const handler = handlers[work.action]
   if (!handler) throw new Failure("not_supported", `this build cannot do ${work.action} yet`)
   doings.began(work)
@@ -306,8 +442,9 @@ async function carryOut(work: Work): Promise<unknown> {
 }
 
 const connection = new Connection((message) => void calls.receive(message), () => calls.end(), () => changed())
-const calls = new Calls((client, response) => connection.send({ client, response }), keyOf, carryOut,
-  (work, outcome) => void finished(work, outcome).catch((e) => console.error("the history cannot be written:", e)))
+const calls = new Calls((client, response) => connection.send({ client, response }), keyOf, withPage,
+  // Of steps, each has been noted by itself.
+  (work, outcome) => void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e)))
 
 // ---- The user
 
@@ -320,12 +457,12 @@ function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, 
   }
 }
 async function status(): Promise<Status> {
-  const r = await rules, { stopped, agents, tabs } = r.core.state, { newAgents } = await readSettings()
+  const r = await rules, { stopped, paused, agents, tabs } = r.core.state, { newAgents } = await readSettings()
   return {
     started, stopped, connected: connection.on, problem: connection.problem, newAgents,
     agents: agents.map((a) => {
       const own = tabs.filter((t) => t.agent === a.id), doing = doings.of(a.id)
-      return { ...a, tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
+      return { ...a, paused: paused.includes(a.id), tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
     }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
@@ -346,9 +483,22 @@ export async function stop(): Promise<boolean> {
   await saved
   return true
 }
+/** The same for one agent. The others go on. */
+async function pause(id: string): Promise<boolean> {
+  const r = await rules, saved = r.pause(id)
+  if (!r.core.state.paused.includes(id)) return saved
+  calls.endWhere((c) => c.agent === id, "agent_paused", "the user has paused you")
+  void detachAll((tab) => r.ownerOf(tab) === id)
+  changed()
+  userDid("pause", { agent: id })
+  return saved
+}
 async function handled(what: "continue" | "keep", tab: number, since: number): Promise<boolean> {
   const r = await rules, note = r.notes.get(tab), agent = note?.agent ?? "", site = note?.withUser?.site ?? ""
   if (!(await (what === "continue" ? r.handBack(tab, since) : r.keep(tab, since)))) return false
+  // Every handle from before is dead.
+  looks.delete(tab)
+  if (what === "continue") keepNew(tab)
   gaveBack(tab, what === "continue")
   userDid(what, { agent, tab, site })
   changed()
@@ -366,6 +516,8 @@ hearWindows(rules, {
   status, stop,
   changed,
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
+  pauseAgent: ({ id }) => pause(id),
+  async resumeAgent({ id }) { const done = await (await rules).unpause(id); if (done) userDid("unpause", { agent: id }); return done },
   answer({ ask, yes }) {
     const question = questions?.answer(ask, yes)
     if (!question) return false
@@ -395,6 +547,7 @@ export async function addAgent(agent: Known): Promise<void> {
 
 chrome.tabs.onRemoved.addListener(async (tab) => {
   const r = await rules, had = r.isWithUser(tab)
+  looks.delete(tab)
   await r.gone(tab)
   gaveBack(tab, false)
   questions?.end((d) => d.tab === tab, "page_gone", "the tab was closed")
@@ -403,6 +556,7 @@ chrome.tabs.onRemoved.addListener(async (tab) => {
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId }) => {
   const r = await rules
   if (r.ownerOf(tabId) === undefined) return
+  if (!r.isWithUser(tabId)) keepNew(tabId, documentId)
   if (frameId === 0 && documentId) await r.moved(tabId, documentId)
   // A question about a page that is gone has no answer.
   for (const { deed: d } of questions?.list() ?? []) {
@@ -410,14 +564,12 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId
       questions!.end((other) => other.document === d.document, "approval_void", "the page went on to another address before the user answered")
   }
 })
-chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId }) => {
-  if (ready?.isWithUser(tabId)) void markSecrets(tabId, ready.ownerOf(tabId)!).catch(() => {})
-})
+chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId, documentId }) => void markWhatLoads(tabId, documentId))
 answerPages()
 watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
 void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
-guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => void ready!.opened(tab, ready!.ownerOf(opener)!))
+guardFront((tab) => ready?.ownerOf(tab) !== undefined && !ready.isWithUser(tab), (tab, opener) => { void ready!.opened(tab, ready!.ownerOf(opener)!); keepNew(tab) })
 connection.open()

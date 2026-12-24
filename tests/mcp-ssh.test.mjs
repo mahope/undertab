@@ -47,7 +47,7 @@ test("a key with a fixed command starts the MCP server and nothing else", { skip
   const client = new Client({ name: "test", version: "1" }, { versionNegotiation: { mode: "auto" } })
   await client.connect(new StdioClientTransport({ command: "ssh", args: [...ssh, "-T", who], stderr: "ignore" }))
   assert.equal(client.getNegotiatedProtocolVersion(), "2026-07-28")
-  assert.equal((await client.listTools()).tools.length, 16)
+  assert.equal((await client.listTools()).tools.length, 17)
   assert.ok(!(await client.callTool({ name: "list", arguments: {} })).isError)
   assert.equal(words(await client.callTool({ name: "close", arguments: { tab: 1 } })).code, undefined)
   // The connection goes while a call is under way.

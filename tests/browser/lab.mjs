@@ -118,7 +118,7 @@ function agentsOn(portNow) {
     const c = await connect(await portNow()), id = as ?? `agent-${agents++}`, secret = given ?? createHash("sha256").update(`undertab browser test ${id}`).digest("base64url")
     const a = await new Agent(id, secret, (m) => c.send(JSON.stringify(m)), async () => { const m = await c.replies.next(); return m && JSON.parse(m) }).hello()
     const { notes } = a
-    const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, message: r.error.message, sent: r.error.sent, ...(r.error.needs && { needs: r.error.needs }) } }
+    const ask = async ({ do: action, timeoutMs, id, ...fields }) => { const r = await a.call(action, JSON.parse(JSON.stringify(fields)), { timeoutMs, ...(id && { id }) }); return r.ok ? r.value : { error: r.error.code, ...(r.error.steps && { steps: r.error.steps }), message: r.error.message, sent: r.error.sent, ...(r.error.needs && { needs: r.error.needs }) } }
     const must = async (request) => { const r = await ask(request); if (r.error) throw new Error(`${request.do}: ${r.error}: ${r.message}`); return r }
     // The extension adds the agents while the browser starts.
     await until(async () => !["not_signed_in", "unknown_agent"].includes((await ask({ do: "list" })).error), "the agent's key")
@@ -272,6 +272,6 @@ export function share(lab) { shared = lab; lab.shared = true; lab.reports = [] }
 export async function withLab(kind, options, body) {
   if (shared) return body(shared)
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, 100_000)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, options.limitMs ?? 100_000)
   try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

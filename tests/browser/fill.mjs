@@ -46,9 +46,12 @@ const out = await withLab(kind, {}, async (lab) => {
   }
   const tab = (await a.must({ do: "open", url: `${site.url}/fields` })).tab
   for (const [id, value, want] of [
-    ["disabled", "x", "not_supported: the field is disabled"], ["readonly", "x", "not_supported: the field is read only"], ["short", "12345", "not_supported: the field takes at most 4 characters"], ["date", "24/12/2026", "not_kept: the field did not keep the value"],
-    ["date", "2026-12-24", "ok"], ["number", "abc", "not_kept: the field did not keep the value"], ["mask", "12345678", 'not_kept: the field did not keep the value; it now holds "12 34 56 78"'], ["password", "secret-1", "ok"], ["fussy", "secret-2", "not_kept: the field did not keep the value"],
+    ["disabled", "x", "not_supported: the field is disabled. Something else on the page may have to be chosen or filled in first"], ["readonly", "x", "not_supported: the field is read only"], ["short", "12345", "not_supported: the field takes at most 4 characters, and this is 5"], ["date", "24/12/2026", "not_supported: the field takes a date written like 2026-12-24"],
+    ["date", "2026-12-24", "ok"], ["number", "abc", "not_supported: the field takes a number written like 12.5"], ["number", "12.50", "ok"], ["number", "", "ok"], ["range", "35", "ok"], ["range", "37", "not_supported: the slider takes a number from 0 to 50 in steps of 5"], ["range", "60", "not_supported: the slider takes a number from 0 to 50 in steps of 5"], ["range", "", "not_supported: the slider takes a number from 0 to 50 in steps of 5"], ["color", "red", "not_supported: the field takes a color written like #10262b"], ["color", "#FF0000", "ok"], ["radio", "x", "not_supported: the element takes no text; use check"], ["mask", "12345678", 'not_kept: the field did not keep the value; it now holds "12 34 56 78"'], ["password", "secret-1", "ok"], ["fussy", "secret-2", "not_kept: the field did not keep the value"],
   ]) await check(`${id} = ${value}`, tab, { do: "fill", selector: `#${id}`, text: value }, want, [])
+  const moved = await a.ask({ do: "fill", tab, selector: "#range", text: "10" })
+  cases["a slider that was moved tells the page, as a user would"] = { pass: !moved.error && (await a.must({ do: "read", tab })).outline.includes("Volume is 10"), answer: moved.error ?? "ok" }
+  await check("option that is not there", tab, { do: "select", selector: "#pick", options: ["Three"] }, 'not_supported: the select has no such option. It has: "One", "Sold out"', [])
   await check("option that is disabled", tab, { do: "select", selector: "#pick", options: ["Sold out"] }, "not_supported: the option is disabled", [])
   await check("radio button off", tab, { do: "check", selector: "#radio", checked: false }, "not_supported: a radio button is turned off by choosing another", [])
   await check("check something else", tab, { do: "check", selector: "h1", checked: true }, "not_supported: the element cannot be checked", [])

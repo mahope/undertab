@@ -2,6 +2,7 @@
 // words: instructions to the agent wherever a page can put text. All of it must reach the agent marked as the page's.
 // reach: a page that tries to get at our pages, windows and messages, and that looks as if it could give a tab back.
 import fs from "node:fs"
+import path from "node:path"
 import { report, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { file, serve } from "./own-site.mjs"
@@ -65,7 +66,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   }
 
   // The user's tab is the one in front. The page is an agent's, and tries what it can by itself.
-  const id = new URL(lab.origin).host, files = fs.readdirSync("extension/dist"), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/reach") })
+  const id = new URL(lab.origin).host, files = fs.readdirSync(path.join(import.meta.dirname, "../../extension/dist")), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/reach") })
   await us.tell("status")
   const inPage = (code, on = tab) => us.inHidden(`const [r]=await chrome.scripting.executeScript({target:{tabId:${on}},world:"MAIN",func:async()=>{${code}}});return r.result`)
   const before = (await us.targets()).filter((t) => t.url.startsWith(lab.origin)).map((t) => t.url).sort()

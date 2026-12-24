@@ -74,23 +74,54 @@ pub fn read_secret(path: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sy
 priv fn only_mine(path: str, mode: u16) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
     if std.path.host_flavor() is .Windows {
         let list = access_list(path) ?? fail NoKey { why: "cannot tell who may read $path" }
-        if !is_private(list) { fail NoKey { why: "others on this computer can read $path; in its properties, under Security, leave only yourself, SYSTEM and Administrators" } }
+        if !is_private(list) { fail NoKey { why: "others on this computer can read $path; save it again with `$NAME key NAME --replace`, which closes the file to them" } }
     } else if mode & 0o077 != 0 {
         fail NoKey { why: "others on this computer can use $path; run: chmod 600 $path" }
     }
 }
 
+/// Closes a file to everybody but this user, the system and administrators, and looks whether that held.
+/// For Windows, where a new file takes the rights of its folder, and `%APPDATA%` may let other accounts in.
+pub fn close_to_others(path: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
+    let me = this_user() ?? fail NoKey { why: "cannot tell who you are to Windows, so the key was not saved" }
+    if windows_tool("icacls.exe", closing(path, me)) is .None { fail NoKey { why: "$path could not be closed to others, so the key was not saved" } }
+    let list = access_list(path) ?? fail NoKey { why: "cannot tell who may read $path, so the key was not saved" }
+    if !is_private(list) { fail NoKey { why: "others on this computer can still read $path, so the key was not saved" } }
+}
+
+/// What `icacls` is told: nothing from the folder, and these three. By number, since names differ by language.
+pub fn closing(path: str, me: str) -> Vec<str> {
+    [path.clone(), "/inheritance:r", "/grant:r", "*$me:F", "*S-1-5-18:F", "*S-1-5-32-544:F", "/q"]
+}
+
+/// This user's number.
+priv fn this_user() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    user_in(windows_tool("whoami.exe", ["/user", "/fo", "csv", "/nh"])?)
+}
+
+/// The number in `"computer\name","S-1-5-21-..."`. The name may hold anything but a quote.
+pub fn user_in(line: str) -> Option<str> {
+    let parts = line.trim().split("\"")
+    if parts.len() != 5 || !is_person(parts[3]) { return .None }
+    for i in 0..parts[3].len() { let c = parts[3].byte(i); if !((c >= '0' && c <= '9') || c == '-' || c == 'S') { return .None } }
+    .Some(parts[3].clone())
+}
+
+/// What one of Windows' own programs prints, or `.None` when it fails.
+priv fn windows_tool(name: str, move args: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let command = std.sys.command("${std.sys.Env.var("SystemRoot")?}\\System32\\$name")
+    command.args = args
+    command.timeout_ns = 3_000_000_000
+    let done = std.sys.Process.run_status(command) ?? return .None
+    if done.status is .Code(0) { .Some(done.stdout.clone()) } else { .None }
+}
+
 /// Who may do what with the file, in Windows' own notation. The same in every language, unlike what
 /// `icacls` prints.
 priv fn access_list(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let root = std.sys.Env.var("SystemRoot")?
     let out = join(std.sys.temp_dir(), "$NAME-access-${std.sys.Process.pid()}.txt")
     defer { let _ = try std.sys.Fs.remove(out) }
-    let command = std.sys.command("$root\\System32\\icacls.exe")
-    command.args = [path.clone(), "/save", out.clone(), "/q"]
-    command.timeout_ns = 3_000_000_000
-    let done = std.sys.Process.run_status(command) ?? return .None
-    if !(done.status is .Code(0)) { return .None }
+    let _ = windows_tool("icacls.exe", [path.clone(), "/save", out.clone(), "/q"])?
     // UTF-16. The list itself is plain ASCII, so the other half of each character is dropped.
     let text = std.bytes.Bytes.new()
     let saved = std.sys.Fs.read(out) ?? return .None

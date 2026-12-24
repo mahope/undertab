@@ -8,6 +8,7 @@ import path from "node:path"
 import { HOST } from "../host.mjs"
 import { share, sleep, startLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
+import { saveKey } from "./program.mjs"
 
 const TESTS = ["through", "fill", "upload", "picture", "download get", "download refuse", "download led", "press", "frames", "hostile", "open", "outline", "attack-agents", "attack-page words", "attack-page reach"]
 const [kind, ...only] = process.argv.slice(2), windows = process.platform === "win32", dir = process.env.LAB_DIR
@@ -31,9 +32,8 @@ try {
   lab = await startLab(kind, { args: DEVTOOLS })
   print(`       ${lab.version}`)
   share(lab)
-  const a = await lab.agent(), us = await ours(lab), keys = path.join(home, windows ? "undertab" : ".config/undertab")
-  fs.mkdirSync(keys, { recursive: true })
-  fs.writeFileSync(path.join(keys, `${a.id}.key`), `${a.secret}\n`, { mode: 0o600 })
+  const a = await lab.agent(), us = await ours(lab)
+  try { saveKey(env, a); tell(true, "key") } catch (e) { tell(false, "key", e.message) }
   const looked = run("doctor", "--agent", a.id)
   tell(looked.code === 0, "doctor", looked.code === 0 ? "" : looked.text)
 

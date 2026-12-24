@@ -110,6 +110,18 @@ function handover(it: Handover, here: boolean): HTMLElement {
 const goTo = (name: string, hash: string, label: string, className = "") => h("a", { className, tabIndex: 0, href: page(name, hash), data: { key: `to-${name}` }, on: { click: (e) => { e.preventDefault(); void visit(name, hash).then(close) } } }, label)
 const notice = (title: string, text: string, ...more: (HTMLElement | false)[]) => h("section", { className: "empty" }, h("h2", {}, title), h("p", {}, text), ...more)
 
+/** Kept from one time to the next, so that the guard on the way back can run out. */
+const pauses = new Map<string, { paused: boolean; el: HTMLButtonElement }>()
+function pauseButton({ id, paused }: Status["agents"][number]): HTMLButtonElement {
+  const known = pauses.get(id)
+  if (known?.paused === paused) return known.el
+  const el = button(paused ? words.pause.resume : words.pause.button, async () => { await ask(paused ? "resumeAgent" : "pauseAgent", { id }); await show() }, "", `pause-${id}`)
+  el.setAttribute("aria-label", paused ? words.pause.resumeOf(id) : words.pause.of(id))
+  // It comes where pause was, and the second press of two may not undo the first.
+  pauses.set(id, { paused, el: paused ? guard(el) : el })
+  return el
+}
+
 /** One line for each agent: what it does, in plain words, and for how long. Pressing it shows the tab. */
 function agentRow(s: Status, a: Status["agents"][number], now: number): HTMLElement {
   const w = words.state, { doing } = a, site = doing?.site ? host(doing.site) : ""
@@ -117,10 +129,10 @@ function agentRow(s: Status, a: Status["agents"][number], now: number): HTMLElem
   // The end of the last call that did not go well says more than what was tried.
   const refused = works && doing && !doing.running && site && ["blocked_site", "outside_sites", "read_only", "agent_expired"].includes(doing.result)
   const last = doing && (dayOf(doing.at) === dayOf(now) ? clock(doing.at) : date(doing.at, { day: "numeric", month: "short" }))
-  const text = s.stopped ? [w.stopped] : asks ? [w.asks] : yours ? [w.yours] : refused ? fill(w.refused, { site, why: words.history.results[doing.result]!.toLowerCase() })
+  const text = s.stopped ? [w.stopped] : a.paused ? [w.paused] : asks ? [w.asks] : yours ? [w.yours] : refused ? fill(w.refused, { site, why: words.history.results[doing.result]!.toLowerCase() })
     : works ? (site ? fill(words.doing[doing!.action] ?? w.some, { site }) : [w.none]) : last ? [w.idle(last)] : [w.never]
-  const what = [mark(s.stopped ? "stop" : asks || yours ? "wait" : works ? "work" : "rest"), h("span", { className: "what" }, h("strong", {}, a.id), h("span", {}, ...text)), works && h("time", {}, span(now - doing!.since))]
-  return h("li", {}, doing?.tab ? h("button", { type: "button", title: words.panel.see(a.id), data: { key: `agent-${a.id}`, tab: String(doing.tab) }, on: { click: press(async () => { await ask("visit", { tab: doing.tab }); close() }) } }, ...what) : h("div", {}, ...what))
+  const what = [mark(s.stopped || a.paused ? "stop" : asks || yours ? "wait" : works ? "work" : "rest"), h("span", { className: "what" }, h("strong", {}, a.id), h("span", {}, ...text)), works && h("time", {}, span(now - doing!.since))]
+  return h("li", {}, doing?.tab ? h("button", { type: "button", title: words.panel.see(a.id), data: { key: `agent-${a.id}`, tab: String(doing.tab) }, on: { click: press(async () => { await ask("visit", { tab: doing.tab }); close() }) } }, ...what) : h("div", {}, ...what), !s.stopped && pauseButton(a))
 }
 
 /** Those that wait for the user first, then those at work. */

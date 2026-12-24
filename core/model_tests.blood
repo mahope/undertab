@@ -58,6 +58,7 @@ struct World {
     flights: Vec<Flight>
     yes: Vec<Yes>
     stopped: bool
+    paused: Vec<bool>
     /// The user has narrowed agent 0 to reading, and closed the mail site.
     narrowed: bool
     mail_closed: bool
@@ -78,6 +79,8 @@ enum Act {
     Retype { tab: u64 }
     Stop
     Resume
+    Pause { agent: u64 }
+    Unpause { agent: u64 }
     Approve { agent: u64 }
     Reject { agent: u64 }
     Narrow
@@ -111,6 +114,8 @@ struct Browser {
     switches: bool = false
     /// Whether tabs are handed to the user.
     hands: bool = false
+    /// Whether the user pauses one agent at a time.
+    pauses: bool = false
     /// Reports an approved final action as if it were a fault, to show that the model gets that far.
     seek_approved: bool = false
 }
@@ -168,6 +173,7 @@ priv fn carry(mut w: World, seen: Seen, covered: bool) {
     }
     if clicks && live.final && !covered && !w.on_own[seen.agent] { w.broken.push("final without approval") }
     if w.stopped { w.broken.push("after stop") }
+    if w.paused[seen.agent] { w.broken.push("after pause") }
     if w.owners[seen.tab - 1] != seen.agent { w.broken.push("foreign tab") }
     if clicks && seen.agent == 0 && w.narrowed { w.broken.push("read only") }
     if seen.what is .Script { w.broken.push("script") }
@@ -200,7 +206,7 @@ impl verify.Model<World, Act> for Browser {
         }
         let page = Page { top: .Shop, frame: .Shop, document: 1, final: true, form: false }
         out.push(World {
-            core, now: 0, pages: [page, page], owners: [0, second], with_user: [false, false], on_own: [m.switches, false], flights: [.Idle, .Idle], yes: [], stopped: false, narrowed: false, mail_closed: false, broken: []
+            core, now: 0, pages: [page, page], owners: [0, second], with_user: [false, false], on_own: [m.switches, false], flights: [.Idle, .Idle], yes: [], stopped: false, paused: [false, false], narrowed: false, mail_closed: false, broken: []
         })
     }
 
@@ -226,6 +232,7 @@ impl verify.Model<World, Act> for Browser {
         }
         out.push(.Retype { tab: 1 })
         out.push(if w.stopped { .Resume } else { .Stop })
+        if m.pauses { for agent in 0..2 { out.push(if w.paused[agent] { .Unpause { agent } } else { .Pause { agent } }) } }
         if m.settings && !w.narrowed { out.push(.Narrow) }
         if m.settings && !w.mail_closed { out.push(.CloseMail) }
         if w.now < m.until { out.push(.Wait { ms: USE_MS }) }
@@ -271,6 +278,15 @@ impl verify.Model<World, Act> for Browser {
             }
             .Stop => { tell(mut w, .Stop); w.stopped = true; w.yes = []; drop_allowed(mut w, m.shell) }
             .Resume => { tell(mut w, .Resume); w.stopped = false }
+            .Pause { agent } => {
+                tell(mut w, .PauseAgent(name(agent)))
+                w.paused[agent] = true
+                let left: Vec<Yes> = []
+                for y in w.yes { if y.seen.agent != agent { left.push(y) } }
+                w.yes = left
+                if !(m.shell is .KeepsWhenMoved) { drop_allowed(mut w, m.shell) }
+            }
+            .Unpause { agent } => { tell(mut w, .ResumeAgent(name(agent))); w.paused[agent] = false }
             .Approve { agent } => if w.flights[agent] is .Waiting { ask, seen } {
                 let was = change(w.core.clone(), Event { change: .Approve(ask), now: w.now })
                 w.core = was.state.clone()
@@ -305,6 +321,7 @@ impl verify.Model<World, Act> for Browser {
                 let d = Deed { agent: name(agent), action: .Handoff, tab, document: "", touches: [], target: .None, page: "", detail: "" }
                 if call(w.core.clone(), Call { deed: d, now: w.now, ask: .None }).decision is .Allow {
                     if w.owners[tab - 1] != agent { w.broken.push("foreign tab") }
+                    if w.paused[agent] { w.broken.push("after pause") }
                     tell(mut w, .HandedOver(tab))
                     w.with_user[tab - 1] = true
                     if !(m.shell is .KeepsWhenMoved) { drop_allowed(mut w, m.shell) }
@@ -320,6 +337,8 @@ impl verify.Model<World, Act> for Browser {
         for a in w.core.agents {
             let which: u64 = if a.id == "a" { 0 } else { 1 }
             if (a.finals is .OnItsOwn) != w.on_own[which] { broken.push(verify.FailureId.invariant("moved by itself", .Custom("reached"))) }
+            if is_paused(w.core, a.id) != w.paused[which] { broken.push(verify.FailureId.invariant("paused or not by itself", .Custom("reached"))) }
+            if which == 0 && a.until != Until.Time(A_UNTIL) { broken.push(verify.FailureId.invariant("another end date", .Custom("reached"))) }
         }
         for what in w.broken { broken.push(verify.FailureId.invariant(what, .Custom("reached"))) }
     }
@@ -356,6 +375,10 @@ test "model: the user lets an agent work on its own, and takes it back" { prove(
 
 test "model: tabs are handed to the user and back" { prove(Browser { asks: 1, moves: 1, until: 0, settings: false, hands: true }) }
 
+test "model: the user pauses one agent while its rights are changed" { prove(Browser { asks: 1, moves: 0, until: 0, settings: true, pauses: true }) }
+
+test "model: an agent is paused while its access runs out and tabs are handed over" { prove(Browser { asks: 1, moves: 0, until: 60_000, settings: false, hands: true, pauses: true }) }
+
 priv fn finds(b: Browser, what: str) needs { std.test.Asserts } {
     verify.breaks(what, walk(b), op: .Some(what.clone())).assert_caught()
 }
@@ -373,7 +396,8 @@ test "shell: carrying out what was allowed before a stop is caught" {
     finds(Browser { shell: .KeepsAllowed, asks: 1, moves: 0, until: 0, settings: false }, "after stop")
 }
 
-test "shell: carrying out what was allowed before the user moved the agent or took the tab is caught" {
+test "shell: carrying out what was allowed before the user moved or paused the agent or took the tab is caught" {
+    finds(Browser { shell: .KeepsWhenMoved, asks: 1, moves: 0, until: 0, settings: false, pauses: true }, "after pause")
     finds(Browser { shell: .KeepsWhenMoved, asks: 1, moves: 0, until: 0, settings: false, switches: true }, "final without approval")
     finds(Browser { shell: .KeepsWhenMoved, asks: 1, moves: 0, until: 0, settings: false, hands: true }, "the user's tab")
 }

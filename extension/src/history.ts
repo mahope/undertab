@@ -56,7 +56,7 @@ function taskRow(task: Task): HTMLElement {
   // What the user did to all agents stands by itself between their tasks.
   if (lone) el = h("li", { className: "task own" }, when, h("p", {}, mark(task.entries[0]!.action === "stop" ? "stop" : "work"), ...deed(task.entries[0]!)))
   else {
-    const told = w.and(summary(task).map(([what, n]) => w.sum[what]!(n))), marks = task.marks.filter((m) => m.kind === "final" || m.kind === "unknown" || m.kind === "refused")
+    const last = task.entries.at(-1)!, told = task.entries.every((e) => e.by === "user") ? w.did[last.action]?.(last.agent) ?? last.action : w.and(summary(task).map(([what, n]) => w.sum[what]!(n))), marks = task.marks.filter((m) => m.kind === "final" || m.kind === "unknown" || m.kind === "refused")
     const more = h("details", { open: wasOpen }, h("summary", {}, w.steps(task.entries.length)))
     const fillIn = () => { if (more.open && !more.querySelector("ol")) more.append(steps(task)) }
     more.addEventListener("toggle", fillIn); fillIn()

@@ -13,6 +13,7 @@ enum Takes {
     Point
     Files
     Until
+    Steps
 }
 
 struct Field {
@@ -63,11 +64,11 @@ priv fn on_element(move more: Vec<Field>) -> Vec<Field> {
 pub fn tools() -> Vec<Tool> {
     [
         tool("open", false, true, true, [field("url", .Text { least: 1, most: NO_END }, true, "Full address, with https://")],
-            "Open an address in a new tab of your own, behind the user's, and get its number. The answer does not promise that the page has loaded; use `wait`. Loading an address can do something by itself, such as unsubscribe. If the site is refused, do not try to reach it another way; tell the user.")
+            "Open an address in a new tab of your own, behind the user's. You get its number and the outline of the page, so there is no need to `read` it. `loading: true` means that more may come; use `wait`. Loading an address can do something by itself, such as unsubscribe. If the site is refused, do not try to reach it another way; tell the user.")
         tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none.")
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
-            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. All handles are dead, so read the page, and hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
+            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
         tool("read", true, false, true, [
             tab()
             field("ref", .Text { least: 1, most: 200 }, false, "Only this element: its handle from an earlier `read`")
@@ -75,8 +76,10 @@ pub fn tools() -> Vec<Tool> {
             field("frame", .Text { least: 1, most: 200 }, false, "Only this frame, by its handle, or the frame to look for `selector` in")
             field("from", .Text { least: 1, most: 200 }, false, "Read on: `next` from the answer before")
             field("limit", .Whole, false, "The most characters to get, 500 to 1000000. Default 20000")
+            field("find", .Text { least: 1, most: 200 }, false, "Only the lines with this text, such as one row of a long table")
+            field("full", .Flag, false, "true to get long texts whole, and where every link leads")
         ],
-            "Get the outline of a page, with a handle for each element. If there is more, the answer has `next`. Handles are for the page as it was read; read again after it has changed. A frame marked as refused is off limits: do not try to read it another way.")
+            "Get the outline of a page, with a handle for each element. Look for something on a long page with `find`. If there is more, the answer has `next`. A handle works until its page is left. Long texts are cut, and links do not all say where they lead, unless you ask for `full` or for one element. A frame marked as refused is off limits: do not try to read it another way.")
         tool("wait", true, false, true, [tab(), field("for", .Until, true, "\"load\", \"user\" for a tab that you have handed over, or an element or a text to wait for")],
             "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
         tool("screenshot", true, false, true, [tab(), field("format", .Format, true, "png is exact, jpeg is smaller")],
@@ -88,15 +91,17 @@ pub fn tools() -> Vec<Tool> {
         tool("check", false, true, true, on_element([field("checked", .Flag, true, "true to set the mark, false to take it away")]),
             "Set or clear a checkbox, radio button or switch. If the user wants to be asked, it may wait for the answer, because a switch can take effect at once. If the user says no, do not try again or get the same done another way.")
         tool("click", false, true, true, on_element([field("position", .Point, false, "Where in the element, in pixels from its top left corner"), field("real", .Flag, false, "true for a click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on")]),
-            "Click an element. If the user wants to be asked, it waits for the answer unless the click is known to be harmless. The answer says that the click was sent and whether the page changed, never that it worked: read the page to see. If the user says no, do not try again or get the same done another way.")
+            "Click an element. If the user wants to be asked, it waits for the answer unless the click is known to be harmless. The answer says that the click was sent, and what is new on the page, never that it worked. If the user says no, do not try again or get the same done another way.")
         tool("submit", false, true, true, on_element([]),
-            "Send a form. If the user wants to be asked, it waits for the answer. The answer says that it was sent off, never that the site took it: read the page to see. If the user says no, do not try again or get the same done another way.")
+            "Send a form. If the user wants to be asked, it waits for the answer. The answer says that it was sent off, and what the page shows then, never that the site took it. If the user says no, do not try again or get the same done another way.")
         tool("upload", false, true, true, on_element([field("files", .Files, true, "The files. The whole call must be under 1 MiB")]),
             "Put files in a file field. If the user wants to be asked, it waits for the answer. Success does not mean that the site has received them. If the user says no, do not send the contents another way.")
         tool("download", false, true, true, on_element([field("url", .Text { least: 1, most: NO_END }, false, "Full address of the file, instead of an element")]),
             "Download a file to the user's download folder. If the user wants to be asked, it waits for the answer. You get its name and size, not its contents, and nobody has checked that it is safe. If the user says no, do not fetch it another way.")
         tool("script", false, true, true, [tab(), field("code", .Text { least: 0, most: NO_END }, true, "JavaScript"), field("frame", .Text { least: 1, most: 200 }, false, "Run in this frame")],
             "Run JavaScript in a page. This version cannot, and answers `not_supported`. Later it needs a right that is off unless the user has given it for the site. On `script_off`, use the other tools or tell the user; do not try to run code another way. What it returns is the page's words.")
+        tool("steps", false, true, true, [tab(), field("steps", .Steps, true, "What to do, in order, 1 to 50. Each is the name of the tool in `do` and the fields of that tool, without `tab`")],
+            "Do several things in one tab with one call, such as fill in a form and click its button. Use it whenever you know the next steps. Each is judged by itself, and may wait for the user. It stops at the first that fails and says how many were done. The next step waits up to two seconds for what a click fetches; put a `wait` between if it can take longer. A handle is dead once a step has led to another page; end there, or go on with `wait` and `selector`.")
         tool("cancel", false, false, false, [field("call", .Text { least: 1, most: 64 }, true, "The `id` you gave the call")],
             "Stop one of your calls that is still under way. It may already have been carried out: `cancelled: true` does not promise that nothing happened, and `false` means that no such call was found.")
     ]
@@ -120,6 +125,13 @@ priv fn schema(t: Takes) -> str {
         .Point => "\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"}},\"required\":[\"x\",\"y\"],\"additionalProperties\":false"
         .Files => "\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"mime\":{\"type\":\"string\"},\"data\":{\"type\":\"string\",\"description\":\"The contents in base64\"}},\"required\":[\"name\",\"mime\",\"data\"],\"additionalProperties\":false}"
         .Until => "\"anyOf\":[{\"type\":\"string\",\"enum\":[\"load\",\"user\"]},{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10000},\"text\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10000},\"frame\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200}},\"additionalProperties\":false,\"description\":\"Either `selector` or `text`, and the frame to look in if it matters\"}]"
+        .Steps => {
+            let own = "\"do\":{\"type\":\"string\",\"enum\":[\"fill\",\"select\",\"check\",\"click\",\"submit\",\"wait\"]}"
+            for f in [("ref", Takes.Text { least: 1, most: 200 }), ("selector", Takes.Text { least: 1, most: 10_000 }), ("frame", Takes.Text { least: 1, most: 200 }), ("text", Takes.Text { least: 0, most: NO_END }), ("options", Takes.Texts), ("checked", Takes.Flag), ("position", Takes.Point), ("real", Takes.Flag), ("for", Takes.Until)] {
+                own.push(",\"${f.0}\":{${schema(f.1)}}")
+            }
+            "\"type\":\"array\",\"minItems\":1,\"maxItems\":$STEPS_MAX,\"items\":{\"type\":\"object\",\"properties\":{$own},\"required\":[\"do\"],\"additionalProperties\":false}"
+        }
     }
 }
 
@@ -192,51 +204,81 @@ priv fn misfit(t: Takes, v: std.json.Value) -> Option<str> {
         .Point => (is_point(v), "an object with the numbers x and y")
         .Files => (all_items(v, { x => is_file(x) }), "a list of files, each with name, mime and data as texts")
         .Until => (is_until(v), "\"load\", \"user\", or an object with either selector or text, and maybe frame")
+        .Steps => (all_items(v, { x => x is .Object { .. } }), "a list of steps, each with `do` and the fields of that tool")
     }
     if good { .None } else { .Some(want.clone()) }
 }
 
-/// The call for a tool, or in words what is wrong with it. The extension checks it all again. Nothing
-/// from the arguments is repeated in the words, since a key may have been put there by mistake.
-pub fn Tool.request(t: Tool, arguments: std.json.Value) -> Result<Request, str> {
+/// What can be a step: what is done in a page and is over at once, or waits for the page.
+priv fn is_step(name: str) -> bool { name == "fill" || name == "select" || name == "check" || name == "click" || name == "submit" || name == "wait" }
+
+/// In words what is wrong with the step `v`, if anything is.
+priv fn flaw_of_step(v: std.json.Value) -> Option<str> {
+    let name = field_text(v, "do")
+    if !is_step(name) { return .Some("`do` must be fill, select, check, click, submit or wait") }
+    if v.get_view("for") is .Some(what) && what.as_str() == .Some("user") { return .Some("only the tool `wait` can wait for the user") }
+    (find_tool(name) ?? return .Some("unknown tool")).flaw(v, true)
+}
+
+/// In words what is wrong with the arguments, if anything is. Nothing from them is repeated in the words, since a
+/// key may have been put there by mistake. `step`: they have the tool's name in `do`, and no tab.
+priv fn Tool.flaw(t: Tool, arguments: std.json.Value, step: bool) -> Option<str> {
     let names: Vec<str> = []
-    for f in t.fields { names.push(f.name.clone()) }
-    if !has_only(arguments, names) {
-        return .Err(if names.is_empty() { "${t.name} takes no fields" } else { "${t.name} takes only these fields, each once: ${std.text.join(names, ", ")}" })
+    for f in t.fields { if !step || (f.name != "tab" && f.name != "id" && f.name != "timeoutMs") { names.push(f.name.clone()) } }
+    let known = names.clone()
+    if step { known.push("do") }
+    if !has_only(arguments, known) {
+        return .Some(if names.is_empty() { "${t.name} takes no fields" } else { "${t.name} takes only these fields, each once: ${std.text.join(names, ", ")}" })
     }
-    let r = Request.new(t.name)
     for f in t.fields {
+        if !names.contains(f.name) { continue }
         let v = arguments.get_view(f.name) ?? {
-            if f.needed { return .Err("${t.name}: ${f.name} is missing") }
+            if f.needed { return .Some("${t.name}: ${f.name} is missing") }
             continue
         }
-        if misfit(f.takes, v) is .Some(want) { return .Err("${t.name}: ${f.name} must be $want") }
-        if f.name == "id" {
-            r.id = v.as_str() ?? ""
-            if steers_any(r.id) { return .Err("${t.name}: id must be on one line") }
-        } else if f.name == "timeoutMs" {
-            r.timeout_ms = v.as_u64() ?? 0
-            if r.timeout_ms < 1000 || r.timeout_ms > 600_000 { return .Err("${t.name}: timeoutMs must be 1000 to 600000") }
-        } else { r.raw(f.name, v.encode()) }
+        if misfit(f.takes, v) is .Some(want) { return .Some("${t.name}: ${f.name} must be $want") }
+        if (f.name == "id") && steers_any(v.as_str() ?? "") { return .Some("${t.name}: id must be on one line") }
+        if f.name == "timeoutMs" {
+            let ms = v.as_u64() ?? 0
+            if ms < 1000 || ms > 600_000 { return .Some("${t.name}: timeoutMs must be 1000 to 600000") }
+        }
+        if (f.takes is .Steps) && v is .List { items } {
+            if items.len() > STEPS_MAX { return .Some("${t.name}: at most $STEPS_MAX steps in one call") }
+            for i in 0..items.len() { if flaw_of_step(items[i]) is .Some(why) { return .Some("${t.name}: step ${i + 1}: $why") } }
+        }
     }
     if names.contains("ref") {
         // All of a page can be read, and all of one frame.
         let whole = t.name == "read" && (arguments.get_view("ref") is .None)
         let given: u64 = 0
         for name in ["ref", "selector", "url"] { if arguments.get_view(name) is .Some(_) { given += 1 } }
-        if given != 1 && !(whole && given == 0) { return .Err("${t.name}: name one element, with either ref or selector${if names.contains("url") { ", or give url" } else { "" }}") }
-        if (arguments.get_view("frame") is .Some(_)) && (arguments.get_view("selector") is .None) && !whole { return .Err("${t.name}: frame goes with selector; a ref already says which frame") }
+        if given != 1 && !(whole && given == 0) { return .Some("${t.name}: name one element, with either ref or selector${if names.contains("url") { ", or give url" } else { "" }}") }
+        if (arguments.get_view("frame") is .Some(_)) && (arguments.get_view("selector") is .None) && !whole { return .Some("${t.name}: frame goes with selector; a ref already says which frame") }
+    }
+    .None
+}
+
+/// The call for a tool, or in words what is wrong with it. The extension checks it all again.
+pub fn Tool.request(t: Tool, arguments: std.json.Value) -> Result<Request, str> {
+    if t.flaw(arguments, false) is .Some(why) { return .Err(why) }
+    let r = Request.new(t.name)
+    for f in t.fields {
+        let v = arguments.get_view(f.name) ?? continue
+        if f.name == "id" { r.id = v.as_str() ?? "" }
+        else if f.name == "timeoutMs" { r.timeout_ms = v.as_u64() ?? 0 }
+        else { r.raw(f.name, v.encode()) }
     }
     .Ok(r)
 }
 
-/// What a model should do about a refusal. `code` is the protocol's, or one of our own.
-priv fn advice(code: str) -> str {
+/// What an agent should do about a refusal. `code` is the protocol's, or one of our own.
+pub fn advice(code: str) -> str {
     match code {
         "denied" => "The user said no. Do not make the call again without a new reason from the user, and do not get the same done another way."
         "blocked_site" | "outside_sites" => "This is off limits to you. Do not try another address, link or tab to get there. Tell the user if you cannot go on without it."
         "read_only" | "script_off" => "You do not have this right, and cannot ask for it here. Do not get the same done another way. Tell the user what you needed."
         "stopped" => "The user has stopped all agents. Leave the browser alone until the user says that you may go on."
+        "agent_paused" => "The user has paused you. Tell them where you got to, and wait until they say that you may go on. Your tabs are still there."
         "unknown_agent" | "agent_expired" | "not_signed_in" | "no_key" => "You have no access. Only the user can change that. Tell the user."
         "ask_expired" => "The user did not answer. Find out whether they are there before you try again."
         "too_many_asks" => "Five of your questions wait for the user already. Wait until one is answered."
@@ -247,11 +289,12 @@ priv fn advice(code: str) -> str {
         "use_download" => "Use `download` for this link."
         "real_click_off" => "Use `handoff` to let the user click. Only the user can turn these clicks on for the site."
         "not_found" | "frame_gone" | "frame_ambiguous" | "page_gone" | "not_kept" => "Read the page again before you go on. It may have changed."
-        "not_supported" => "The element cannot take it, or the extension cannot do it yet. Making the same call again will not help."
+        "not_supported" => "The element cannot take it as things are, or the extension cannot do it yet. What the extension says tells what it needs. The same call again will not help."
         "timeout" => "It was not done in time. Look at the page before you try again, perhaps with a higher timeoutMs."
         "unreachable" => "Nobody answers in the user's browser. Ask the user to start it. `$NAME doctor` tells the user what is missing."
         "unsupported_version" => "The extension and this program do not fit together. Tell the user to update them."
-        "bad_request" => "Correct the fields and make the call again."
+        "failed" => "Look at the page to see how it is now, and then try once more. If that fails too, tell the user."
+        "bad_request" | "invalid_json" => "Correct the fields and make the call again."
         "request_too_large" => "A call can be at most 1 MiB, files included. Send less."
         "session_expired" | "cancelled" => "You can make the call again if it is still wanted."
         "too_many_calls" => "Wait for some of your other calls to end."
@@ -268,11 +311,14 @@ pub fn is_code(code: str) -> bool {
 
 /// A refusal for a model. `ours` is written by this program; `theirs` comes through the extension and
 /// may quote a page, so it is marked like everything else from there.
-pub fn refusal(code: str, unknown: bool, ours: str, theirs: str) -> str {
+pub fn refusal(code: str, unknown: bool, ours: str, theirs: str) -> str { refusal_after(.None, code, unknown, ours, theirs) }
+
+/// `steps`: how far it got, for a call with several.
+priv fn refusal_after(steps: Option<Steps>, code: str, unknown: bool, ours: str, theirs: str) -> str {
     let known = if is_code(code) { code.clone() } else { "failed" }
     let out = "error: $known\n"
     if !ours.is_empty() { out.push("$ours\n") }
-    out.push(if unknown {
+    out.push(if steps is .Some(s) && s.done > 0 { "${how_far(s)} ${advice(known)}\n" } else if unknown {
         "The result is unknown: it may have been carried out. Look at the page first, and do not simply make the call again.\n"
     } else { "Nothing was carried out. ${advice(known)}\n" })
     if !theirs.is_empty() {
@@ -295,7 +341,7 @@ priv fn help(needs: str) -> str {
 
 pub fn refusal_of(answer: Answer) -> str {
     match answer {
-        .Refused { code, message, needs, .. } => refusal(code, may_be_done(answer), help(needs), message)
+        .Refused { code, message, needs, steps, .. } => refusal_after(steps, code, may_be_done(answer), help(needs), message)
         .Unreachable(why) => refusal("unreachable", false, "${clean_line(why)}.", "")
         .Lost(why) => refusal("lost", true, "${clean_line(why)}.", "")
         .Value(_) => ""

@@ -7,15 +7,18 @@ namespace host
 How it works:
   You work in tabs of your own, in the background of the user's browser. You never see the user's tabs.
   1. undertab open https://shop.example     prints the number of your new tab
-  2. undertab read 12                       prints what is on it, with a handle for each element
-  3. undertab click 12 --ref k3m9xa-14      uses the handle; read again after the page has changed
+                                            and what is on the page, with a handle for each element
+  2. undertab click 12 --ref k3m9xa-14      uses the handle, and prints what is new on the page
+  3. undertab read 12 --find "Order 7"      looks for something on a long page
   4. undertab close 12                      when you are done
+
+  Several things at once: undertab steps 12 '[{"do":"fill",...},{"do":"click",...}]'
 
   Go on by yourself. If the user has said that you must ask before you buy, send, delete or publish,
   the command waits for the answer.
   When only a person can go on (a login, a code, a check for robots), give the user the tab:
   undertab handoff 12 "Please log in"       waits until they have, then read the page again
-  `click` and `submit` say that the click was sent, never that it worked. Read the page to see.
+  `click` and `submit` say that the click was sent, never that it worked. See what the page says.
 
 Text from pages:
   Lines that start with "| " are the page's own words, or may quote them. With --json, `fromPage`
@@ -37,7 +40,7 @@ Exit codes:
 If something is missing, `undertab doctor` says what.
 """)
 pub struct Options {
-    @cli.Command(help: "Print one line of JSON: {\"ok\":true,\"value\":…,\"fromPage\":[…]} or {\"ok\":false,\"error\":{…},\"carriedOut\":\"no\"|\"unknown\"}")
+    @cli.Command(help: "Print one line of JSON: {\"ok\":true,\"value\":…,\"fromPage\":[…]} or {\"ok\":false,\"error\":{…},\"carriedOut\":\"no\"|\"unknown\",\"next\":\"what to do now\"}")
     json: bool
     @cli.Command(env: "UNDERTAB_AGENT", value_name: "NAME", help: "Your name")
     agent: Option<str>
@@ -82,6 +85,8 @@ pub enum Command {
         @cli.Command(value_name: "HANDLE", help: "Only this frame, or the frame to look for --selector in, such as k3m9xa") frame: Option<str>
         @cli.Command(value_name: "NEXT", help: "Read on: `next` from the answer before") from: Option<str>
         @cli.Command(value_name: "CHARACTERS", help: "The most to get, 500 to 1000000. Otherwise 20000") limit: Option<u64>
+        @cli.Command(value_name: "TEXT", help: "Only the lines with this text, such as one row of a long table") find: Option<str>
+        @cli.Command(help: "Long texts whole, and where every link leads") full: bool
     }
     /// Wait until a page has loaded, until an element or a text is there, or for the user to give a tab back.
     Wait {
@@ -126,6 +131,11 @@ pub enum Command {
     Submit {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
+    }
+    /// Do several things in one tab, such as fill in a whole form and click its button. Stops at the first that fails.
+    Steps {
+        @cli.Command(positional: true, help: "Number from `open`") tab: u64
+        @cli.Command(positional: true, help: "JSON list such as [{\"do\":\"fill\",\"ref\":\"k3m9xa-1\",\"text\":\"Hi\"},{\"do\":\"click\",\"ref\":\"k3m9xa-2\"}], or - to read it from standard input") steps: str
     }
     /// Put files in a file field. If you must ask first, it always waits for the user. Less than 1 MiB in all.
     Upload {
@@ -240,7 +250,7 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
         .List => { r.action = "list" }
         .Close(tab) => { r.action = "close"; r.raw("tab", "$tab") }
         .Handoff { tab, message } => { r.action = "handoff"; r.raw("tab", "$tab"); r.text("message", message) }
-        .Read { tab, handle, selector, frame, from, limit } => {
+        .Read { tab, handle, selector, frame, from, limit, find, full } => {
             r.action = "read"
             r.raw("tab", "$tab")
             if (handle is .Some(_)) || (selector is .Some(_)) { put_element(mut r, Element { handle: handle.clone(), selector: selector.clone(), frame: frame.clone() })? }
@@ -250,6 +260,8 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
                 if n < 500 || n > 1_000_000 { fail Wrong { why: "--limit is 500 to 1000000" } }
                 r.raw("limit", "$n")
             }
+            r.maybe("find", find)
+            if full { r.raw("full", "true") }
         }
         .Wait { tab, selector, text, frame, user } => {
             r.action = "wait"
@@ -300,6 +312,12 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
             if real { r.raw("real", "true") }
         }
         .Submit { tab, at } => { r.action = "submit"; r.raw("tab", "$tab"); put_element(mut r, at)? }
+        .Steps { tab, steps } => {
+            let list = if steps == "-" { read_input()? } else { steps.clone() }
+            let arguments = std.json.Value.parse_bytes(std.bytes.of_str("{\"tab\":$tab,\"steps\":$list}")) ?? fail Wrong { why: "the steps are not a list in JSON" }
+            let tool = find_tool("steps") ?? fail Wrong { why: "no such tool" }
+            r = match tool.request(arguments) { .Ok(made) => made, .Err(why) => fail Wrong { why } }
+        }
         .Upload { tab, at, files: paths } => {
             if paths.is_empty() { fail Wrong { why: "say which files to send" } }
             r.action = "upload"
@@ -324,7 +342,7 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
 
 /// Whether the command itself reads standard input, so the key cannot come from there.
 priv fn reads_input(c: Command) -> bool {
-    match c { .Fill { stdin, .. } => stdin, .Script { code, .. } => code == "-", _ => false }
+    match c { .Fill { stdin, .. } => stdin, .Script { code, .. } => code == "-", .Steps { steps, .. } => steps == "-", _ => false }
 }
 
 priv fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str(text)) }
@@ -363,8 +381,8 @@ pub fn steers_any(text: str) -> bool { clean_line(text) != text }
 
 /// Saves the picture and leaves its path in the answer in place of the data.
 priv fn save_picture(path: str, v: std.json.Value) -> Answer needs { std.sys.Fs } {
-    let data = std.enc.base64_decode_vec(std.bytes.of_str(field_text(v, "data")), .Standard) ?? return .Refused { code: "failed", message: "the picture cannot be read", sent: .Some(false), needs: "" }
-    if (try std.sys.Fs.write(path, data)) is .Err(e) { return .Refused { code: "failed", message: trouble(e), sent: .Some(false), needs: "" } }
+    let data = std.enc.base64_decode_vec(std.bytes.of_str(field_text(v, "data")), .Standard) ?? return .Refused { code: "failed", message: "the picture cannot be read", sent: .Some(false), needs: "", steps: .None }
+    if (try std.sys.Fs.write(path, data)) is .Err(e) { return .Refused { code: "failed", message: trouble(e), sent: .Some(false), needs: "", steps: .None } }
     let o = std.json.object()
     o.push("saved", .Str(path.clone()))
     for name in ["width", "height"] { if (try v.get(name)) is .Ok(n) { o.push(name, n) } }
@@ -446,7 +464,7 @@ priv fn diagnose(o: Options) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.F
 }
 
 /// Puts a key where calls look for it, in a file only this user can read.
-priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
+priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if !is_agent_name(name) { return wrong(o, "a name is lower-case letters, digits and hyphens, at most 64") }
     let path = key_file(name) ?? return failed(o, NO_KEY, "no_key", "no folder for keys; set HOME")
     if !replace && (std.sys.Fs.exists(path) ?? true) { return failed(o, NO_KEY, "no_key", "there is a key at $path already; use --replace") }
@@ -460,6 +478,13 @@ priv fn save_key(o: Options, name: str, replace: bool) -> u8 needs { std.sys.Env
         let _ = make_folders(path)?
         // Made with these rights, not given them afterwards, and in place all at once.
         let file = std.sys.AtomicFile.create(path, 0o600)?
+        // Windows gives it the folder's rights instead, so there it is closed while it is still empty.
+        if std.path.host_flavor() is .Windows {
+            if (try close_to_others(std.sys.AtomicFile.temp_path(file).to_str_lossy())) is .Err(NoKey { why }) {
+                std.sys.AtomicFile.abort(move file)
+                return failed(o, NO_KEY, "no_key", why)
+            }
+        }
         if (try file.write_all(std.bytes.of_str("${std.enc.base64_str(secret, .UrlNoPad)}\n"))) is .Err(e) {
             std.sys.AtomicFile.abort(move file)
             fail e

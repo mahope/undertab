@@ -159,6 +159,9 @@ figcaption { color: var(--quiet); font-size: 14px; margin-bottom: 2px; }
 .agents button:hover { box-shadow: none; }
 .agents button:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .agents .mark { margin-top: 2px; }
+.agents li { display: flex; gap: 8px; align-items: center; }
+.agents li > :first-child { flex: 1; min-width: 0; }
+.agents li > button:last-child:not(:first-child) { flex: none; width: auto; min-height: 44px; padding: 0 0 0 8px; align-items: center; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .agents .what { flex: 1; min-width: 0; }
 .agents .what > * { display: block; }
 .agents .what > span, .agents time { font-size: 14px; color: var(--quiet); }
@@ -198,7 +201,7 @@ figcaption { color: var(--quiet); font-size: 14px; margin-bottom: 2px; }
 .rows > li { border-top: 1px solid var(--hair); padding: 6px 0; }
 .rows > li:last-child { border-bottom: 1px solid var(--hair); }
 .agent { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding-top: 6px; }
-.agent .who { display: grid; }
+.agent .who { display: grid; margin-right: auto; }
 .settings form { min-width: 0; }
 .settings p > a { display: inline-flex; align-items: center; min-height: 44px; }
 #agent-list form { display: grid; gap: 16px; padding: 8px 0 16px; }

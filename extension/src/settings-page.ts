@@ -122,17 +122,20 @@ async function showAgents(): Promise<void> {
   for (const input of document.querySelectorAll<HTMLInputElement>("[name=new-agents]")) input.checked = input.value === newAgents
   for (const id of forms.keys()) if (!agents.some((a) => a.id === id)) forms.delete(id)
   const items = agents.map((a) => {
-    const { tabs, doing, finals, ...rights } = a, made = JSON.stringify(rights)
+    const { tabs, doing, finals, paused, ...rights } = a, made = JSON.stringify(rights)
     let it = forms.get(a.id)
     if (!it || !(it.dirty || it.made === made || !it.made)) {
       const wasOpen = it?.form.querySelector("details")!.open ?? false, form = h("li", {})
       forms.set(a.id, it = { form, made, dirty: false })
-      form.append(h("div", { className: "agent" }, h("span", { className: "who" }, h("strong", {}, a.id), h("span", { className: "seen quiet" })), finalsPills(`finals-${a.id}`, `${w.finals}, ${a.id}`, finals, (f) => void moveTo(a.id, f))),
+      form.append(h("div", { className: "agent" }, h("span", { className: "who" }, h("strong", {}, a.id), h("span", { className: "seen quiet" })), h("button", { type: "button", className: "pause", data: { key: `pause-${a.id}` }, on: { click: press(async () => { const b = form.querySelector<HTMLElement>(".pause")!; await ask(b.dataset.paused === "true" ? "resumeAgent" : "pauseAgent", { id: a.id }); await showAgents() }) } }), finalsPills(`finals-${a.id}`, `${w.finals}, ${a.id}`, finals, (f) => void moveTo(a.id, f))),
         h("details", { open: wasOpen }, h("summary", { ariaLabel: w.rightsOf(a.id) }, h("strong", {}, w.rights), " ", h("span", { className: "summary" })), rightsForm(a)))
     }
     it.made ||= made
     it.form.querySelector(".summary")!.textContent = rightsOf(a)
-    it.form.querySelector(".seen")!.textContent = stopped ? words.state.stopped : !doing ? words.state.never : words.state.idle(dayOf(doing.at) === dayOf(Date.now()) ? clock(doing.at) : date(doing.at, { day: "numeric", month: "short" }))
+    it.form.querySelector(".seen")!.textContent = stopped ? words.state.stopped : paused ? words.state.paused : !doing ? words.state.never : words.state.idle(dayOf(doing.at) === dayOf(Date.now()) ? clock(doing.at) : date(doing.at, { day: "numeric", month: "short" }))
+    const b = it.form.querySelector<HTMLElement>(".pause")!
+    Object.assign(b, { textContent: paused ? words.pause.resume : words.pause.button, ariaLabel: paused ? words.pause.resumeOf(a.id) : words.pause.of(a.id) })
+    b.dataset.paused = String(paused)
     for (const input of it.form.querySelectorAll<HTMLInputElement>(".agent input")) input.checked = input.value === finals
     return it.form
   })

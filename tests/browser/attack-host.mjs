@@ -31,7 +31,7 @@ const out = await withLab(kind, { args: DEVTOOLS, distrusted: true }, async (lab
   const two = await caught(b, { do: "list" })
   same("on another line it is not of that session", await tell({ client: two.client, request: stored.request }), "session_expired")
   const welcome = host.next((m) => m.from === "extension" && m.message.response.type === "welcome")
-  host.say({ client: 90, request: { v: 1, type: "hello" } })
+  host.say({ client: 90, request: { v: 2, type: "hello" } })
   const session = (await welcome).message.response.session
   same("nor in one that the host has opened itself, with its number written in", [await tell({ client: 90, request: stored.request }), await tell({ client: 90, request: { ...stored.request, session } })], ["session_expired", "not_signed_in"])
 
@@ -44,7 +44,7 @@ const out = await withLab(kind, { args: DEVTOOLS, distrusted: true }, async (lab
   const { request } = one, body = (more) => JSON.stringify({ ...JSON.parse(request.body), ...more }), changed = {}
   for (const [name, more] of Object.entries({
     address: { body: body({ url: site.at("shop.test", "/bought") }) }, action: { body: body({ do: "list" }) }, "one space": { body: ` ${request.body}` }, "a field more": { body: body({ approved: true }) },
-    "its number": { seq: request.seq + 1 }, "its number as text": { seq: String(request.seq) }, session: { session: "x".repeat(16) }, "a field beside": { approved: true }, version: { v: 2 }, type: { type: "Call" },
+    "its number": { seq: request.seq + 1 }, "its number as text": { seq: String(request.seq) }, session: { session: "x".repeat(16) }, "a field beside": { approved: true }, version: { v: 1 }, type: { type: "Call" },
     signature: { mac: request.mac.replace(/^./, (c) => (c === "A" ? "B" : "A")) }, "no signature": { mac: "" }, "half a signature": { mac: request.mac.slice(0, 20) }, "a list for a signature": { mac: [request.mac] }, "another key": signed("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", { agent: a.id, session: request.session, seq: request.seq, body: request.body }),
   })) changed[name] = await tell({ client: one.client, request: { ...request, ...more } }, { seq: null })
   same("whatever is changed in a call, it is refused", Object.entries(changed).filter(([, code]) => !["not_signed_in", "session_expired", "bad_request", "unsupported_version"].includes(code)), [])
@@ -71,8 +71,8 @@ const out = await withLab(kind, { args: DEVTOOLS, distrusted: true }, async (lab
     { fetch: "x", address: site.at("shop.test", "/bought") }, { do: "answered", session, seq: 1, page: "x" }, { Approve: { ask: q.ask } }, { HandedOver: { tab: given } },
   ]
   const invented = [
-    ...orders, ...orders.map((request) => ({ client: 90, request })), ...orders.map((o) => ({ client: 90, request: { v: 1, type: "call", agent: a.id, session, seq: 1, body: JSON.stringify({ id: "1", do: o.type ?? "x", ...o }), mac: "x" } })),
-    { client: 90, request: { v: 1, type: "call", agent: "__proto__", session, seq: 1, body: "{}", mac: "" } }, { client: 90, request: { v: 1, type: "welcome", session } }, { client: "90", request: { v: 1, type: "hello" } }, { client: -1, request: { v: 1, type: "hello" } }, { client: 1e400, request: null },
+    ...orders, ...orders.map((request) => ({ client: 90, request })), ...orders.map((o) => ({ client: 90, request: { v: 2, type: "call", agent: a.id, session, seq: 1, body: JSON.stringify({ id: "1", do: o.type ?? "x", ...o }), mac: "x" } })),
+    { client: 90, request: { v: 2, type: "call", agent: "__proto__", session, seq: 1, body: "{}", mac: "" } }, { client: 90, request: { v: 2, type: "welcome", session } }, { client: "90", request: { v: 2, type: "hello" } }, { client: -1, request: { v: 2, type: "hello" } }, { client: 1e400, request: null },
     "null", "5", '""', "[]", "{}", '{"client":90,"request":[]}', '{"__proto__":{"client":90}}', `{"client":90,"request":${"[".repeat(5000)}${"]".repeat(5000)}}`,
   ]
   for (const m of invented) host.say(m)
@@ -94,7 +94,7 @@ const out = await withLab(kind, { args: DEVTOOLS, distrusted: true }, async (lab
   const lied = host.next(isCall)
   await host.hold(true)
   const asks = b.ask({ do: "list" }), id = JSON.parse((await lied).message.request.body).id
-  host.answer({ client: two.client, response: { v: 1, type: "result", id, ok: true, value: { tabs: [{ tab: 1, url: "a lie", title: "" }] } } })
+  host.answer({ client: two.client, response: { v: 2, type: "result", id, ok: true, value: { tabs: [{ tab: 1, url: "a lie", title: "" }] } } })
   same("and it can lie to an agent, for answers are not signed", (await asks).tabs?.[0].url, "a lie")
   await host.hold(false)
   const c = await lab.agent(b.id)

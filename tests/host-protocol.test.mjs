@@ -22,7 +22,7 @@ async function ready() {
   }
   return { ...host, browser: { next }, all: host.browser, gone, port: first.ready.port }
 }
-const refusal = async (client) => { const m = JSON.parse(await client.replies.next()); assert.deepEqual([m.v, m.type, m.ok, m.error.sent, typeof m.error.message], [1, "result", false, false, "string"]); return m.error.code }
+const refusal = async (client) => { const m = JSON.parse(await client.replies.next()); assert.deepEqual([m.v, m.type, m.ok, m.error.sent, typeof m.error.message], [2, "result", false, false, "string"]); return m.error.code }
 const stop = async (host) => { host.child.stdin.end(); return host.exit }
 
 /** Sends `body` from a client, answers it unchanged as the browser would, returns the reply. */

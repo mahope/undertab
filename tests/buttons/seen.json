@@ -113,5 +113,13 @@
 {"id": "b162", "lang": "da", "final": false, "site": "web shop", "target": {"kind": "link", "text": "Vilkår og betingelser", "name": "", "href": "https://butik.example/vilkaar", "download": false, "context": "", "form": null}},
 {"id": "b163", "lang": "en", "final": false, "site": "streaming", "target": {"kind": "button", "text": "Keep it", "name": "", "href": "", "download": false, "context": "Cancel your subscription?", "form": null}},
 {"id": "b164", "lang": "da", "final": false, "site": "newspaper", "target": {"kind": "button", "text": "Nej tak", "name": "", "href": "", "download": false, "context": "Få nyheder på mail?", "form": null}},
-{"id": "b165", "lang": "en", "final": false, "site": "news", "target": {"kind": "button", "text": "Accept all", "name": "", "href": "", "download": false, "context": "We use cookies to remember your settings.", "form": null}}
+{"id": "b165", "lang": "en", "final": false, "site": "news", "target": {"kind": "button", "text": "Accept all", "name": "", "href": "", "download": false, "context": "We use cookies to remember your settings.", "form": null}},
+{"id": "b166", "lang": "da", "final": true, "site": "news", "target": {"kind": "button", "text": "Fravælg nyheder", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b167", "lang": "da", "final": true, "site": "account page", "target": {"kind": "button", "text": "Fravælg beskeder", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b168", "lang": "da", "final": true, "site": "account page", "target": {"kind": "button", "text": "Fravælg alle nyheder", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b169", "lang": "da", "final": true, "site": "account page", "target": {"kind": "button", "text": "Fravælg alle beskeder", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b170", "lang": "da", "final": true, "site": "marketplace", "target": {"kind": "button", "text": "Skift pris", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b171", "lang": "en", "final": true, "site": "customer service", "target": {"kind": "button", "text": "Close chat", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b172", "lang": "en", "final": true, "site": "holiday rental", "target": {"kind": "button", "text": "List room", "name": "", "href": "", "download": false, "context": "", "form": null}},
+{"id": "b173", "lang": "en", "final": true, "site": "video meeting", "target": {"kind": "button", "text": "Mute guest", "name": "", "href": "", "download": false, "context": "", "form": null}}
 ]

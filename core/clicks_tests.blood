@@ -51,6 +51,111 @@ test "a dialog about something final makes its buttons ask, except the one that 
     assert click_asks(plain("Annuller")) == .Some(.FinalWord)
 }
 
+test "a word that also has a final meaning speaks for the button only when the rest settles it" {
+    for text in [
+        "Søg stillingen", "Søg om tilskud", "Hide this seller", "Skjul brugeren", "Copy to team folder", "Skip this week", "Spring denne uge over", "Pause all", "Luk måned", "List item"
+        "Show me as online and tell all", "Clear search history", "Stop", "Rotate key", "New key", "Next patient", "More time", "Play on the living room speaker", "Skip next month", "Pause 2 weeks", "Print 40 photos", "Track price", "File document details", "Enter room"
+        "Filter and send", "Show and then go"
+    ] { expect(click_asks(plain(text)) is .Some(_), text) }
+    for text in [
+        "Søg", "Søg i arkivet", "Hide details", "Copy link to the article", "Kopiér link til opslaget", "Skip intro", "Pause", "Luk", "Clear search", "Show 24 more replies from Theo and others", "Vis flere anmeldelser og andre"
+        "Rediger gæster", "Beregn din pris", "Gittervisning", "Slå lyden fra", "Købsbetingelser", "14. maj", "Newest first", "Price: low to high", "Filter and sort", "Filtrér og sortér", "Copy code to clipboard", "Last 24 hours", "Skip back 10 seconds", "How to play", "Exit full screen", "Next track"
+    ] { expect(click_asks(plain(text)) is .None, text) }
+}
+
+test "a word that changes something is harmless only about how the page is shown" {
+    for text in [
+        "Fravælg nyheder", "Fravælg beskeder", "Fravælg alle nyheder", "Fravælg alle", "Skift pris", "Skift navn", "Skift værelse", "Switch room", "Switch price", "Mute guest", "Mute news", "Pause 30 minutes", "Pause beskeder"
+        "Close chat", "Luk chat", "Luk kortet", "Skip episode reviews", "Dismiss guest", "Mark old messages", "Marker nyheder", "Toggle notifications", "Split file", "List room", "List products"
+    ] { expect(click_asks(plain(text)) is .Some(_), text) }
+    for text in [
+        "Skift til gittervisning", "Skift sprog", "Switch to dark mode", "Switch to system theme", "Toggle line wrapping", "Marker alle rækker på listen", "Mute video", "Close menu", "Luk dette vindue", "List view", "Split view", "Skip credits"
+        "Skift visning", "Vælg værelse", "Edit guests", "Refresh list"
+    ] { expect(click_asks(plain(text)) is .None, text) }
+}
+
+test "a final word that names what is shown does not ask, and only there" {
+    for text in ["Show publish settings", "Vis opsigelse og betal", "View order history"] {
+        let asks = click_asks(plain(text)) is .Some(_)
+        expect(asks == (text == "Vis opsigelse og betal"), text)
+    }
+    for text in ["Publish settings", "View deal, book now", "Show interest", "Update settings", "Save settings", "Order details then pay"] { expect(click_asks(plain(text)) is .Some(_), text) }
+    // Links do not ask by themselves, so here only the words tell.
+    for text in ["Publish settings", "View and pay order history", "View settings, publish"] { expect(click_asks(Target { kind: .Link, href: "https://shop.example/next", ..plain(text) }) == .Some(.FinalWord), text) }
+}
+
+test "what does something at once asks on links, tabs and folds too" {
+    for kind in [Kind.Link, .Tab, .Summary, .Toggle] {
+        for text in ["Follow", "Følg", "Yes", "Ja", "Mark as sold", "Marker som solgt", "Aktivér kortet", "Turn off alerts", "Slå påmindelser fra", "Allow", "Reject", "Opt out", "Rollback", "Undo", "Top up", "Checkout", "Launch", "Rotate key", "Overdrag", "Sign out everywhere", "Sign out all sessions", "Restart"] {
+            expect(click_asks(Target { kind, href: "https://shop.example/next", form: form_to("https://shop.example/a", false), ..plain(text) }) is .Some(_), "$kind $text")
+        }
+        for text in ["Reviews", "Show details", "Vis detaljer"] { if !(kind is .Toggle && text == "Reviews") { expect(click_asks(Target { kind, href: "https://shop.example/next", ..plain(text) }) is .None, "$kind $text") } }
+    }
+    let link = Target { kind: .Link, href: "https://shop.example/guides/pay-fines", ..plain("How to pay a fine") }
+    assert click_asks(link) is .None
+    assert click_asks(Target { text: "Pay a fine", ..link.clone() }) is .Some(_)
+    assert click_asks(Target { text: "Here", ..link.clone() }) == .Some(.FinalTarget)
+    assert click_asks(Target { text: "Here", href: "https://shop.example/index?title=Mill&action=rollback", ..link.clone() }) == .Some(.FinalTarget)
+    assert click_asks(Target { href: "https://shop.example/fines/pay", ..link.clone() }) == .Some(.FinalTarget)
+}
+
+test "a switch outside a form asks, unless it is known to change only what is shown" {
+    let switched = Target { kind: .Toggle, ..plain("") }
+    for text in ["Public link sharing", "Data abroad", "Show my profile to others", "Vis min profil", "Vis artiklen for alle læsere", "Newsletter", ""
+        "Show phone number", "Vis telefonnummer", "Show in search", "Vis i søgning", "Search engine indexing", "Show last seen", "Read receipts", "Comments", "Kommentarer", "Notifications", "Profile", "Location", "Show calendar to all", "Show page", "Hide page", "Vis side", "Show photo", "Vis billede", "Show calendar", "Vis kalender", "Show map"] { expect(click_asks(Target { text: text.clone(), ..switched.clone() }) is .Some(_), text) }
+    for text in ["Dark theme", "Mørkt tema", "Show password", "Skjul saldo", "Remember me", "Vælg alle", "Autoplay", "Undertekster", "High contrast", "Show line numbers"] { expect(click_asks(Target { text: text.clone(), ..switched.clone() }) is .None, text) }
+    // In a form it is sent with the rest, and sending asks.
+    assert click_asks(Target { text: "Newsletter", form: form_to("https://shop.example/a", false), ..switched.clone() }) is .None
+}
+
+test "a price asks, and so does topping up" {
+    for text in [
+        "Top up", "Top up 100 kr", "Top-up 20 EUR", "Tank op", "Reload $25", "Reload 100 kr", "Load 200 kr", "Load €50", "1 month $9.99", "12 months $59.99", "1 måned 99 kr", "1 år 499,-"
+        "Next: 299 kr", "Vælg 540 kr.", "Select $199", "Choose 99kr", "2 adults 1 child 540 DKK", "Back this", "Back 100 kr", "Show for £3"
+        "1 month 9.99", "12 months – 59,99", "Next: 299,00", "Next 299.-", "Next 299:-", "Select 100 credits", "Load 100 credits", "Reload 100", "Select 199 PLN"
+    ] {
+        expect(click_asks(plain(text)) is .Some(_), text)
+        expect(click_asks(Target { name: text.clone(), ..plain("Next") }) is .Some(_), "named $text")
+        expect(click_asks(Target { kind: .Submit, form: form_to("https://shop.example/a", false), ..plain(text) }) is .Some(_), "sent $text")
+    }
+    for text in ["Load 200 more", "12 months", "Price: low to high", "Back", "Next 30 days", "Add to basket – £18.00", "Læg i kurv 249 kr.", "Tilføj til kurv 99,-", "View cart ($99.00)", "Vis kurv (299 kr.)", "Next, 3 of 10", "14:05, today", "24.12.2026, next", "Show 1.234 results", "Load 20 more"] { expect(click_asks(plain(text)) is .None, text) }
+}
+
+test "a sign joins a second action on as a word does" {
+    for text in ["Edit & save", "Edit + save changes", "Preview & launch", "Read & acknowledge", "Find & replace all", "Rediger / gem", "Se & gem", "Læs & kvitter", "View & claim", "Browse & upload", "Copy & launch", "Preview, launch", "Vis; kvitter"
+        "Edit · save", "Edit - save", "Edit – save", "Edit → save", "Edit > save", "Edit: save", "Edit (save)", "Preview → launch", "View • claim"] {
+        expect(click_asks(plain(text)) is .Some(_), text)
+        expect(click_asks(Target { name: text.clone(), ..plain("") }) is .Some(_), "named $text")
+    }
+    for text in ["Filter & sort", "Filtrér / sortér", "+ More", "Zoom +", "Photo 3/4, next", "Terms & conditions", "→ Next", "Next →", "Sort: newest first"] { expect(click_asks(plain(text)) is .None, text) }
+    assert click_asks(Target { kind: .Link, href: "https://shop.example/a", ..plain("Reload $25") }) is .Some(_)
+    // Between the names of one element it only parts them.
+    assert click_asks(Target { name: "View details / Blue mug", ..plain("View") }) is .None
+}
+
+test "what is done for everybody, or hides or shows somebody's, asks" {
+    for text in ["Open to all", "Åbn for alle", "Copy to all", "Kopier til alle", "Hide story", "Hide photo", "Skjul samtale"] { expect(click_asks(plain(text)) is .Some(_), text) }
+}
+
+test "a form that only fetches does not ask when its button only looks" {
+    let get = Form.Form { method: "get", address: "https://shop.example/list", changed: true, search: false, password: false }
+    for text in ["Apply filters", "Anvend filtre", "Vis mine betalinger"] {
+        let t = Target { kind: .Submit, form: get.clone(), ..plain(text) }
+        expect(click_asks(t) is .None, text)
+        expect(click_asks(Target { form: form_to("https://shop.example/list", true), ..t.clone() }) == .Some(.ChangedForm), text)
+    }
+    assert click_asks(Target { kind: .Submit, form: get.clone(), ..plain("Go") }) == .Some(.ChangedForm)
+    assert click_asks(Target { kind: .Submit, form: .Form { method: "get", address: "https://shop.example/list", changed: true, search: false, password: true }, ..plain("Show") }) == .Some(.ChangedForm)
+}
+
+test "an answer to somebody is not a way out of a dialog" {
+    for pair in [["No", "Anna invited you to dinner"], ["No thanks", "Will you attend the meeting?"], ["Close", "Close this account?"], ["Luk", "Luk sagen?"], ["Pause", "Pause your deliveries?"], ["Nej", "Kommer du til festen?"], ["Nej tak", "Deltager du på fredag?"]] {
+        expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}")
+    }
+    for pair in [["Keep post", "Delete post? This can't be undone."], ["Learn more", "Delete post?"], ["Back to editing", "Submit your application?"], ["Close", "Rename the file"]] { expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .None, "${pair[0]} / ${pair[1]}") }
+    for pair in [["Keep and delete", "Delete post?"], ["Keep cancel", "Cancel post?"], ["Keep paying", "Delete post?"]] { expect(click_asks(Target { context: pair[1].clone(), ..plain(pair[0]) }) is .Some(_), "${pair[0]} / ${pair[1]}") }
+}
+
 test "a second action after a harmless one asks" {
     for text in ["Vis og kvitter", "Show and proceed", "Vis interesse"] { expect(click_asks(plain(text)) is .Some(_), text) }
 }

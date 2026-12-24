@@ -17,7 +17,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("so does the end of a wait", [late.error, late.needs], ["timeout", "login"])
   const { tab: robot } = await ask({ do: "open", url: `${site.url}/robot` }), { tab: plain } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
   same("and one on a check for robots, but none on another page", [(await ask({ do: "click", tab: robot, selector: "#go" })).needs, (await ask({ do: "click", tab: plain, selector: "#go" })).needs], ["robot", undefined])
-  for (const t of [robot, plain]) await ask({ do: "close", tab: t })
+  const { tab: many } = await ask({ do: "open", url: `${site.url}/fields` })
+  same("a password among many fields is one to fill in, and not a login", (await ask({ do: "click", tab: many, selector: "#nothing" })).message, "nothing on the page fits the selector now. Read the page, and use the handle it gives")
+  for (const t of [robot, plain, many]) await ask({ do: "close", tab: t })
   const { ref } = { ref: (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Log in"/)[1] }
 
   // A call that is under way when the tab goes to the user gets nothing out of it.
@@ -127,7 +129,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   // A page that hangs does not keep the tab from the user, and the call's own time is not used up on it.
   const { tab: slow } = await ask({ do: "open", url: `${site.url}/shop?quiet` })
-  const inSlow = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{${code}}}))[0].result`), stops = () => inSlow("return globalThis[Symbol.for('undertab.files')]?.on??null")
+  const inSlow = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${slow}},world:"MAIN",func:()=>{${code}}}))[0].result`), stops = () => inSlow("return globalThis[Symbol.for('undertab.files')]?.all.on??null")
   const pressed = said(await ask({ do: "click", tab: slow, selector: "#more" })), agents = await stops()
   // Not with a timer: those run once a second in a tab behind.
   void inSlow("const end=Date.now()+10000;while(Date.now()<end);")

@@ -16,7 +16,13 @@ const MUTANTS = [
   ["unknown fields in a call are let in", "calls.js", "if (!Object.hasOwn(checks, name))", "if (false)", "fields nobody knows"],
   ["unknown fields outside the signature are let in", "calls.js", /m\.type !== "call" \|\| !only\(m, \[[^\]]*\]\)/, 'm.type !== "call"', "fields nobody knows"],
   ["fields are not looked at", "calls.js", "if (!check(fields[name], fields))", "if (false)", "fields nobody knows"],
-  ["the version is not checked", "calls.js", "if (m.v !== 1)", "if (false)", "another version"],
+  ["a step's fields are not looked at", "calls.js", " && fits(action, { ...fields, tab: 1 }) === undefined", "", "fields nobody knows"],
+  ["any action can be a step", "calls.js", " && STEPS.has(action)", " && Object.hasOwn(FIELDS, action)", "fields nobody knows"],
+  ["a step names a tab of its own", "calls.js", " && fields.tab === undefined", "", "fields nobody knows"],
+  ["a step waits for the user", "calls.js", ' && fields.for !== "user"', "", "fields nobody knows"],
+  ["steps without end", "calls.js", "v.length <= MOST_STEPS && ", "", "fields nobody knows"],
+  ["nobody says how far the steps got", "calls.js", /\.\.\.\(work\.progress && [^\n]*?\}\)/, "", "steps that end"],
+  ["the version is not checked", "calls.js", "if (m.v !== VERSION)", "if (false)", "another version"],
   ["an id can be used twice", "calls.js", "if (c.ids.has(id))", "if (false)", "fields nobody knows"],
   ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],
   ["what was cancelled begins anyway", "calls.js", /begin: \(\) => \{ stop\.signal\.throwIfAborted\(\);/, "begin: () => {", "a client that leaves"],
@@ -26,7 +32,7 @@ const MUTANTS = [
   ["the time before the wait is forgotten", "calls.js", "left -= Date.now() - since;", "", "waiting for the user"],
   ["nothing ends a wait", "calls.js", "Promise.race([answer, ended])", "answer", "calls are ended"],
   ["a tab stays locked while the user has it", "calls.js", ", ended, released]", ", ended]", "a call that lets go"],
-  ["nobody says what only the user can do", "calls.js", "...(needs && { needs })", "", "what only the user can do"],
+  ["nobody says what only the user can do", "calls.js", "...(needs && { needs }), ", "", "what only the user can do"],
   ["hidden characters are shown", "plain.js", '.replace(UNSEEN, "").replace(PILED', ".replace(PILED", "text from others"],
   ["text from others is not cut", "plain.js", "letters.length > limit", "false", "text from others"],
   ["nothing says that something was hidden", "plain.js", /const hidden = [^\n]*/, "const hidden = false;", "text from others"],
@@ -36,14 +42,20 @@ const MUTANTS = [
   ["tab numbers are trusted after a restart", "rules.js", "const same = alive ?", "const same = true ?", "after a restart a tab"],
   ["a handover is forgotten at a restart", "rules.js", "if (note.withUser)", "if (false)", "after a restart a tab"],
   ["a stop that cannot be read is none", "rules.js", "stopped !== undefined && stopped !== false", "stopped === true", "a stop that cannot be read"],
+  ["pauses that cannot be read are none", "rules.js", "if (!texts(paused))", "if (false)", "a stop that cannot be read"],
+  ["a pause is forgotten at a restart", "rules.js", "core.change({ PauseAgent: { id } }, now)", "false", "a pause outlives the worker"],
+  ["the end of a pause lifts a later one", "rules.js", "!this.halted.has(id) && ", "", "a pause outlives the worker"],
+  ["a pause is lifted before the disk has it", "rules.js", /catch \(e\) \{\s*this\.halted\.add\(id\);\s*throw e;\s*\}/, "catch { }", "a pause outlives the worker"],
+  ["the pause of an agent that is gone is kept", "rules.js", /if \(this\.halted\.delete\(id\)\)\s*await this\.savePauses\(\);/, "", "a pause outlives the worker"],
   ["finals that cannot be read are the free ones", "rules.js", 'rights.finals === "OnItsOwn" ? "OnItsOwn" : "AskFirst"', 'rights.finals === "AskFirst" ? "AskFirst" : "OnItsOwn"', "an agent whose way"],
   ["what cannot be read opens every site", "rules.js", /throw new Error\("the user's sites cannot be read"\)/, "return NO_CHOICES", "choices that cannot be read"],
   ["nobody says that a call had begun", "calls.js", "sent = true;", "", "a call that takes too long"],
 ]
 
-const run = (dir) => new Promise((done) => {
+/** Runs the test that must notice, and no other: many at once are too much for a busy machine, and those that count time then fail for nothing. */
+const run = (dir, test) => new Promise((done) => {
   let out = ""
-  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs", "tests/rules.test.mjs"], { cwd: dir, timeout: 30_000 })
+  const p = spawn(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=^${test.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "tests/calls.test.mjs", "tests/keys.test.mjs", "tests/windows.test.mjs", "tests/rules.test.mjs"], { cwd: dir, timeout: 60_000 })
   p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d))
   p.on("close", () => done([...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])))
 })
@@ -58,7 +70,7 @@ async function attempt([name, file, from, to, test]) {
     const target = path.join(dir, "extension/dist", file), source = fs.readFileSync(target, "utf8")
     if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
     fs.writeFileSync(target, source.replace(from, () => to))
-    const failed = await run(dir)
+    const failed = await run(dir, test)
     return failed.some((t) => t.startsWith(test)) ? `caught   ${name}: ${test}` : `PROBLEM  ${name}: ${failed.length ? `only ${failed.join("; ")}` : "survived"}`
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }

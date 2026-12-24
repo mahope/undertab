@@ -7,11 +7,13 @@ export type Send = <T = unknown>(method: string, params?: object) => Promise<T>
 
 /** The browser did not answer in time. */
 export class Silent extends Error {}
+/** Vivaldi can draw a tab that has come since. */
+export const UNDRAWN = "the browser does not draw this tab now. Its window may be minimized, or the computer locked. Open the address again in a new tab, or use read"
 export const UNKNOWN = "a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff"
 /** Tabs with a debugger from here. */
 const debugged = new Map<number, () => Promise<unknown>>()
-/** Takes the debugger away from every tab, whatever it is in the middle of. */
-export const detachAll = (): Promise<unknown> => Promise.all([...debugged.values()].map((leave) => leave()))
+/** Takes the debugger away from every tab, or those that `which` picks, whatever it is in the middle of. */
+export const detachAll = (which: (tab: number) => boolean = () => true): Promise<unknown> => Promise.all([...debugged].filter(([tab]) => which(tab)).map(([, leave]) => leave()))
 
 /** `signal`: when it ends, the debugger goes at once. Left out for a press, which must also be let go. A command gets `limitMs` to answer. */
 export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000 }: { signal?: AbortSignal; limitMs?: number } = {}): Promise<T> {
@@ -42,4 +44,12 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
     await leave()
     debugged.delete(tab)
   }
+}
+
+/** A picture of a tab in the background, which has drawn nothing yet and draws for this without coming to the front. */
+export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }): Promise<string> {
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+  // Where the window itself is not drawn, Chrome gives no first picture without this. It ends with the debugger.
+  await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 })
+  return (await send<{ data: string }>("Page.captureScreenshot", format)).data
 }

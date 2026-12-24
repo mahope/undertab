@@ -4,6 +4,9 @@
  */
 import { Session, type SignedCall } from "./keys.js"
 
+/** Of the protocol. The first one had no `steps`, and `read` said less. */
+export const VERSION = 2
+
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
   /** `needs`: what on the page only the user can do. */
@@ -26,10 +29,18 @@ export interface Work {
   note: Note
   /** What the page seems to need the user for, in case the time runs out. */
   needs?: Needs | undefined
+  /** For several steps in one call: how many are done, of how many, and whether the one after them may have been. */
+  progress?: { done: number; of: number; unsure: boolean }
+  /** It is a step, and another comes right after it. */
+  more?: boolean
+  /** Called when the agent has been sent the answer. */
+  told?: () => void
   /** Ends when the call is cancelled or out of time, or its client has left. */
   signal: AbortSignal
   /** Say so right before doing anything that can be noticed. Throws if the call has ended. */
   begin(): void
+  /** The call has made this tab, and ends with it as if it had named it. */
+  took(tab: number): void
   /**
    * Waits for the user, and tells the client why. The call's own time stands still meanwhile. Without
    * `expiresInMs` there is no end to it.
@@ -61,14 +72,22 @@ const element = {
 }
 const tab = { tab: whole }
 
+/** What can be a step of `steps`: what is done in a page and is over at once, or waits for the page. */
+const STEPS = new Set(["fill", "select", "check", "click", "submit", "wait"]), MOST_STEPS = 50
+const step = (v: unknown): boolean => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false
+  const { do: action, ...fields } = v as Fields
+  return typeof action === "string" && STEPS.has(action) && fields.for !== "user" && fits(action, { ...fields, tab: 1 }) === undefined && fields.tab === undefined
+}
+
 /** The actions, and what each takes. Anything else in a call is refused. */
 export const FIELDS: Record<string, Record<string, Check>> = {
   open: { url: is("string") },
   list: {},
   close: tab,
   handoff: { ...tab, message: text(500) },
-  // All of the page, one frame of it, or one element. `from` is the `next` of an earlier answer.
-  read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole) },
+  // All of the page, one frame of it, or one element. `from` is the `next` of an earlier answer, `find` a text that lines must have.
+  read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole), find: optional(text(200)), full: optional(is("boolean")) },
   wait: {
     ...tab,
     for: (v) => v === "load" || v === "user" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
@@ -83,7 +102,15 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   upload: { ...tab, ...element, files: (v) => list(v, (f) => only(f, ["name", "mime", "data"]) && fileNamed(f.name) && typeof f.mime === "string" && /^([\w.+-]+\/[\w.+-]+)?$/.test(f.mime) && isBase64(f.data)) },
   download: { ...tab, ...element, selector: (v, all) => (all.url === undefined ? element.selector(v, all) : [v, all.ref, all.frame].every((x) => x === undefined)), url: optional(is("string")) },
   script: { ...tab, code: is("string"), frame: optional(text(200)) },
+  steps: { ...tab, steps: (v) => Array.isArray(v) && v.length <= MOST_STEPS && list(v, step) },
   cancel: { call: text(64) },
+}
+/** In words what is wrong with the fields of a call, if anything is. */
+function fits(action: string, fields: Fields): string | undefined {
+  const checks = FIELDS[action]!
+  for (const name of Object.keys(fields)) if (!Object.hasOwn(checks, name)) return `${action} does not take ${JSON.stringify(name.slice(0, 40))}`
+  for (const [name, check] of Object.entries(checks)) if (!check(fields[name], fields)) return `${action}: ${name} is missing or not as it should be`
+  return undefined
 }
 
 const ONLY_USER: Record<Needs, string> = {
@@ -124,12 +151,12 @@ export class Calls {
     const { client, request } = message
     if (typeof client !== "number") return
     const m = (typeof request === "object" && request !== null ? request : {}) as Fields
-    if (m.v !== 1) return this.refuse(client, {}, "unsupported_version", "this extension speaks version 1", { supported: [1] })
+    if (m.v !== VERSION) return this.refuse(client, {}, "unsupported_version", `this extension speaks version ${VERSION}`, { supported: [VERSION] })
     if (m.type === "hello" && only(m, ["v", "type"])) {
       this.leave(client)
       const session = new Session()
       this.clients.set(client, { session, ids: new Set(), running: new Set() })
-      return this.send(client, { v: 1, type: "welcome", session: session.id })
+      return this.send(client, { v: VERSION, type: "welcome", session: session.id })
     }
     // The id is in the signed text, which nobody has vouched for yet, so these name the count instead.
     const about = Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}
@@ -153,7 +180,7 @@ export class Calls {
   }
 
   private refuse(client: number, about: object, code: string, message: string, more: object = {}): void {
-    this.send(client, { v: 1, type: "result", ...about, ok: false, error: { code, message, sent: false, ...more } })
+    this.send(client, { v: VERSION, type: "result", ...about, ok: false, error: { code, message, sent: false, ...more } })
   }
 
   private async start(client: number, c: Client, agent: string, body: string, about: object): Promise<void> {
@@ -166,13 +193,12 @@ export class Calls {
     c.ids.add(id)
     if (typeof action !== "string" || !Object.hasOwn(FIELDS, action)) return bad("unknown action")
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600_000) return bad("timeoutMs is 1,000 to 600,000")
-    const checks = FIELDS[action]!
-    for (const name of Object.keys(fields)) if (!Object.hasOwn(checks, name)) return bad(`${action} does not take ${JSON.stringify(name.slice(0, 40))}`)
-    for (const [name, check] of Object.entries(checks)) if (!check(fields[name], fields)) return bad(`${action}: ${name} is missing or not as it should be`)
+    const wrong = fits(action, fields)
+    if (wrong) return bad(wrong)
     if (action === "cancel") {
       const found = [...this.clients.values()].flatMap((o) => [...o.running]).filter((r) => r.agent === agent && r.id === fields.call)
       for (const r of found) r.end("cancelled", "cancelled by the agent")
-      return this.send(client, { v: 1, type: "result", id, ok: true, value: { cancelled: found.length > 0 } })
+      return this.send(client, { v: VERSION, type: "result", id, ok: true, value: { cancelled: found.length > 0 } })
     }
     await this.carryOut(client, c, { agent, action, fields, id, timeoutMs })
   }
@@ -186,24 +212,24 @@ export class Calls {
       over = true
       clearTimeout(limit)
       c.running.delete(running)
-      if (this.clients.get(client) === c) this.send(client, { v: 1, type: "result", id, ...what })
+      if (this.clients.get(client) === c) this.send(client, { v: VERSION, type: "result", id, ...what })
     }
     const fail = (code: string, message: string, needs?: Needs) => {
       if (over) return
-      answer({ ok: false, error: { code, message: needs ? `${message}. ${ONLY_USER[needs]}` : message, sent, ...(needs && { needs }) } })
+      answer({ ok: false, error: { code, message: needs ? `${message}. ${ONLY_USER[needs]}` : message, sent, ...(needs && { needs }), ...(work.progress && { steps: { ...work.progress } }) } })
       this.over(work, { ok: false, code, sent, ms: Date.now() - came })
     }
     const running: Running = { agent, id, tab: fields.tab, end: (code, message) => { fail(code, message, code === "timeout" ? work.needs : undefined); stop.abort(new Failure(code, message)) } }
     const { promise: released, resolve: release } = Promise.withResolvers<void>()
     const work: Work = {
-      agent, action, fields, id, note: {}, signal: stop.signal, release,
+      agent, action, fields, id, note: {}, signal: stop.signal, release, took: (tab) => { running.tab = tab },
       begin: () => { stop.signal.throwIfAborted(); sent = true },
       wait: async (reason, answer, expiresInMs) => {
         answer.catch(() => {}) // It may come when nobody listens any more.
         stop.signal.throwIfAborted()
         clearTimeout(limit)
         left -= Date.now() - since
-        this.send(client, { v: 1, type: "waiting", id, reason, ...(expiresInMs !== undefined && { expiresInMs }) })
+        this.send(client, { v: VERSION, type: "waiting", id, reason, ...(expiresInMs !== undefined && { expiresInMs }) })
         const { promise: ended, reject } = Promise.withResolvers<never>(), end = () => reject(stop.signal.reason)
         stop.signal.addEventListener("abort", end)
         try { return await Promise.race([answer, ended]) } finally { stop.signal.removeEventListener("abort", end); if (!over) tick() }
@@ -230,7 +256,7 @@ export class Calls {
       try {
         const first = !over
         answer({ ok: true, value })
-        if (first) this.over(work, { ok: true, sent, ms: Date.now() - came })
+        if (first) { work.told?.(); this.over(work, { ok: true, sent, ms: Date.now() - came }) }
       } catch {
         // The browser throws on an answer over its size limit. Without this the client would wait on.
         over = false

@@ -17,7 +17,7 @@ const MUTANTS = [
   ["a command line that is not text goes out", "main.blood", "if arg.contains(\"\\u{FFFD}\") {", "if false {", "a command that is written wrong", "cli"],
   ["a code can be any text", "tools.blood", 'if is_code(code) { code.clone() } else { "failed" }', "code.clone()", "a code or a reason"],
   ["a reason can be any text", "mcp.blood", "else if is_code(reason)", "else if true", "a code or a reason"],
-  ["what is unknown is called undone", "tools.blood", "refusal(code, may_be_done(answer), ", "refusal(code, false, ", "a refusal is a result"],
+  ["what is unknown is called undone", "tools.blood", "refusal_after(steps, code, may_be_done(answer), ", "refusal_after(steps, code, false, ", "a refusal is a result"],
   ["a refusal looks like success", "mcp.blood", "refusal_of(answer), true", "refusal_of(answer), false", "a refusal is a result"],
   ["a cancelled call goes on", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', 'p.id = ""', "a cancelled request"],
   ["a cancelled call is answered", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', "p.call.cancel(mut poll, p.serial)", "a cancelled request"],
@@ -30,7 +30,7 @@ const MUTANTS = [
   ["the model does not hear that only the user can go on", "tools.blood", "help(needs), message)", "\"\", message)", "a tab that the user has"],
   ["a cancelled call is tried again", "call.blood", "&& !c.cancelled {", "{", "a cancelled call is not tried"],
   ["names in an unknown field are ours", "show.blood", "!keys[i].is_empty() || has_text(values[i])", "has_text(values[i])", "a page's words"],
-  ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, names) {", "if false {", "wrong arguments"],
+  ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, known) {", "if false {", "wrong arguments"],
   ["a picture can be anything", "mcp.blood", '(mime != "image/png" && mime != "image/jpeg") ||', "", "a picture"],
   ["the version of a request is not looked at", "mcp.blood", "if version != MODERN {", "if false {", "each version"],
 ]
