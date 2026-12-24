@@ -1,5 +1,5 @@
 // Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
-// node broken.mjs <0 to 18>: a part of them each, about a minute and a half, so that they can run side by side.
+// node broken.mjs <0 to 19>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -92,7 +92,7 @@ const M = [
   ["the core does not hear of a handover", "handoff", [], "rules.js", /!this\.change\(\{ HandedOver: \{ tab \} \}\)/, "false"],
   ["a handover before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);([^;]*letFilesGo[^;]*;)\s*await r\.handOver/, (_, files) => `begin(); ${files} await r.handOver`],
   ["a handover that was given up noted twice", "handoff", [], "worker.js", /work\.signal\.throwIfAborted\(\);\s*const writing/, "const writing"],
-  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab)]"],
+  ["a frame that hangs leaves the page unmarked", "secrets", [], "worker.js", /\[framesOf\(tab, \{ whole: true \}\), \.\.\.listed\.map\([^\n]*?\)\)\]/, "[framesOf(tab, { whole: true })]"],
   ["a page that hangs keeps the tab", "handoff", [], "worker.js", /void letFilesGo\(tab\)/, "await letFilesGo(tab)"],
   ["the page's own files stopped for the user too", "handoff", [], "worker.js", /void letFilesGo\(tab\)[^\n]*/, ""],
   ["a closing before it is written down", "handoff", [], "worker.js", /await noted\(work\);\s*begin\(\);\s*await chrome\.tabs\.remove/, "begin(); await chrome.tabs.remove"],
@@ -145,12 +145,17 @@ const M = [
   ["no way back to downloads in the settings", "download", ["asks"], "settings-page.js", /part\.hidden = !asks;/, "", "the settings to tell of it"],
   ["the box in Vivaldi", "download", ["vivaldi", "led"], "files.js", /const stops = \(on\) => [^\n]*/, "const stops = () => false;"],
   ["warned files in Vivaldi", "download", ["vivaldi", "refuse"], "files.js", /if \(warned\?\.test\([^\n]*/, "if (false) {"],
-  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(true\);/, "", "the settings to tell of it"],
+  ["the user asked again and again", "download", ["asks"], "files.js", /await setAsksWhere\(sure \|\| "once"\);/, "", "the settings to tell of it"],
+  ["a click waits for every frame to say what files it has made", "hangs", [], "files.js", /await within\(HEARD_MS, (inPageOf\(tab, "(?:keep|count)"\))\)/g, (_, asked) => `await ${asked}`],
+  ["a page is not read while a frame of it hangs", "hangs", [], "page-access.js", /only \|\| whole \?/, "true ?"],
+  ["every frame that loads marks them all, in front of the user", "hangs", [], "worker.js", /void markSecrets\(tab, now, document\)/, "void markSecrets(tab, now)"],
+  ["frames that a page fills itself not marked", "hangs", [], "worker.js", /void markSecrets\(tab, still, "new"\)/, "void Promise.resolve()"],
+  ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
-const PARTS = 19
+const PARTS = 20
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
-if (!chosen.length) throw new Error("which part? 0 to 18, or words from a name")
+if (!chosen.length) throw new Error("which part? 0 to 19, or words from a name")
 for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })

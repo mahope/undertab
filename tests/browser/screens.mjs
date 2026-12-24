@@ -1,9 +1,10 @@
 // How the user's windows look: contrast, names, order, room, and that what others wrote stands apart, in light and dark,
 // wide and narrow, in English and Danish. With a folder, the pictures are written there.
-// node screens.mjs <vivaldi|chrome> <panel|pages> [folder]
+// node screens.mjs <vivaldi|chrome> <panel|pages|files> [folder]
 import fs from "node:fs"
 import { load, report, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours, question } from "./ours.mjs"
+import { serve } from "./own-site.mjs"
 
 const [kind, part = "panel", folder] = process.argv.slice(2)
 
@@ -159,6 +160,24 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await look(settings, "settings-da", 1000, false)
     await empty.until("document.documentElement.lang==='da'&&document.querySelectorAll('.task').length>6")
     await look(empty, "history-da", 1000, false)
+    return { kind, part, version: lab.version, load: load(), cases }
+  }
+
+  if (part === "files") {
+    const own = await serve({ "/report": () => ({ type: "text/csv", body: "a,b" }), "/post": () => "<title>post</title><form><label for=f>Attach documents</label> <input type=file id=f multiple></form><a id=get href=/report download>Annual report 2025</a>" })
+    try {
+      const secrets = await agents(), a = await lab.agent("shopping-helper", secrets["shopping-helper"]), panel = await us.page("panel.html#test"), armed = "document.querySelector('.asks .yes:not(:disabled)')"
+      const { tab } = await a.must({ do: "open", url: own.at("shop.test", "/post") }), file = (name, size) => ({ name, mime: "application/pdf", data: Buffer.alloc(size, "x").toString("base64") })
+      let last
+      for (const [name, request] of [["panel-upload", { do: "upload", selector: "#f", files: [file("Invoice 2025-114, signed copy for the accountant.pdf", 48_213), file("letter.pdf", 1200)] }], ["panel-download", { do: "download", selector: "#get" }]]) {
+        const waits = a.ask({ ...request, tab }), asked = await question(us, "shopping-helper", last)
+        last = asked.ask
+        await panel.until(armed); await look(panel, name, 400)
+        await danish(panel, armed); await look(panel, `${name}-da`, 400); await english()
+        await panel.until(`document.documentElement.lang==='en'&&${armed}`)
+        await us.tell("answer", { ask: asked.ask, yes: false }); await waits
+      }
+    } finally { own.close() }
     return { kind, part, version: lab.version, load: load(), cases }
   }
 

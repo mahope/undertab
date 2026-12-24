@@ -21,7 +21,7 @@
 | 3 | Agent opens the bank or password manager | The block list is asked before opening | `core/policy.blood`, `core/address.blood` | Model "blocked site"; "every spelling of a blocked site is that site" | core: "block list not consulted", "subdomains are not covered", "upper case is another name", "a user name is skipped" and seven more on addresses |
 | 4 | | … and against the live address of the page and every frame before every action | `page-access.ts` (`allow`), `tabs.ts` (`refuseMixed`) | Model; `outline`, `picture`, `frames` | core: "only the page is judged, not its frames", "only the frame is judged, not the page". browser: "blocked frames read", "a picture with a refused frame on it" |
 | 5 | | … and for a file: its address, every redirect and where it came from | `files.ts` (`fetchFile`, `guardFiles`, `ledToFile`) | `download refuse`, `download led` | core: "the address of a download is not judged", "a received file is not judged". browser: "a download's way not judged", "a closed site asked for a file", "the address of a file on a closed site told" |
-| 6 | Data taken from one site to another | No agent runs code of its own. The right to it can be given for a site, and `script` answers `not_supported` all the same | `core/policy.blood`, `worker.ts` (`script`) | Model "script"; `through` | core: "scripts need no right" |
+| 6 | Data taken from one site to another | No agent runs code of its own. The right to it can be given for a site, and `script` answers `not_supported` all the same | `core/policy.blood`, `worker.ts` (`script`) | Model "script"; `through`; `shipped.test` | core: "scripts need no right". shipped: `Runtime.evaluate` through the debugger |
 | 7 | | Sending asks, for an agent that asks first | `core/policy.blood`, `core/clicks.blood` | Model "final without approval"; `chain held-out` | core: "submit, upload and download do not ask", "final clicks do not ask", "changed forms do not ask" |
 | 8 | | Agents can be narrowed to a list of sites | `core/policy.blood` | Model "outside sites"; "narrowing an agent" | core: "list of sites not consulted" |
 | 9 | Purchase, sending, deletion, publishing | A final action waits for the user, and an unknown button counts as final | `core/clicks.blood`, `acts.ts` (`decide`) | Model; `tests/buttons.test.mjs`; `chain seen`, `chain held-out` | core: "every agent works on its own", "unknown words are harmless", "final words do not ask" and some twenty more on words. browser: "clicks judged as filling" |
@@ -32,7 +32,7 @@
 | 14 | Agent or page clicks the approval itself | Agents cannot open or act on the extension's pages | `core/address.blood` | "no setting opens the browser's own pages or an extension"; `attack-page reach` | core: "the browser's own pages count as web pages", "any scheme is a web page" |
 | 15 | | Pages cannot show them in a frame, load a file of ours, or speak to them | `manifest.json` | `attack-page reach`; `shipped.test` | browser: "our files open to pages". shipped: `frame-ancestors`, `externally_connectable` |
 | 16 | | A press that comes too soon, or belongs to something earlier, does nothing | `panel.ts`, `rules.ts` | `ask`, `handoff` | browser: "yes can be pressed at once", "yes chosen beforehand", "an old press on Continue counts" |
-| 17 | Passwords or cookies reach the model or the record | Fields with passwords, cards and codes are never told, also after Continue | `page-read.ts`, `page-dom.ts` | `outline`, `handoff`, `secrets` | browser: "secrets shown", "codes shown after Continue", "passwords in closed parts of a page not marked", "a frame that hangs leaves the page unmarked" |
+| 17 | Passwords or cookies reach the model or the record | Fields with passwords, cards and codes are never told, also after Continue | `page-read.ts`, `page-dom.ts` | `outline`, `handoff`, `secrets` | browser: "secrets shown", "codes shown after Continue", "passwords in closed parts of a page not marked", "a frame that hangs leaves the page unmarked", "frames that a page fills itself not marked" |
 | 18 | | … and are painted over in pictures | `picture.ts` | `picture`, which counts the dots that can still be read | browser: "a secret left in a picture", "a frame's place in the picture taken for the page's", "fields in closed parts of a page forgotten", "a picture not looked at again" |
 | 19 | | The record keeps lengths, never text | `worker.ts`, `records.ts` | `secrets`, `windows` | browser: "the history has the text", "the message of a handover in the history" |
 | 20 | | No action gives cookies | [Read, not tested](#read-not-tested) | | |
@@ -47,13 +47,14 @@
 | 29 | | No automatic updates | `manifest.json` | `shipped.test` | shipped: an `update_url` |
 | 30 | | Signed releases | [Not built](#read-not-tested) | | |
 
-Two promises stand below the table in the spec, and the last row is what they need to hold:
+Two promises stand below the table in the spec, and the last rows are what they need to hold:
 
 | # | Rule | Code | Test | Break that is caught |
 |---|---|---|---|---|
 | 31 | Stop refuses new calls, ends those under way, and stays | `worker.ts` (`stop`), `rules.ts`, `core/policy.blood` | Model "after stop"; `stop`; `calls.test` "a stop that cannot be read is a stop…" | core: "stop not consulted", "stop keeps open questions". calls: "a stop that cannot be read is none". browser: "stop lets calls go on", "stop forgotten at a restart", "going on lifts a later stop" |
 | 32 | A tab that the user has is closed to the agent | `core/policy.blood`, `rules.ts` | Model "the user's tab"; `handoff` | core: "a tab the user has is open to the agent", "a yes outlives a handoff". browser: "the core does not hear of a handover", "handles live on after Continue" |
-| 33 | A page that hangs does not keep the tab from the user | `worker.ts` (`handoff`) | `handoff` | browser: "a page that hangs keeps the tab", "the page's own files stopped for the user too" |
+| 33 | A page that hangs does not keep the tab from the user, nor a frame that hangs the agent from the rest | `worker.ts` (`handoff`), `page-access.ts` (`framesOf`), `files.ts` (`keepFilesIn`) | `handoff`, `hangs` | browser: "a page that hangs keeps the tab", "the page's own files stopped for the user too", "a click waits for every frame to say what files it has made", "a page is not read while a frame of it hangs" |
+| 34 | What the user opens from an agent's tab is the user's | `page-front.ts` | `newtabs`, `popups` | browser: "a small window that the user opens is the agent's" |
 
 ## Read, not tested
 

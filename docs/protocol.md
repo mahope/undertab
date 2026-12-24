@@ -300,7 +300,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
 | `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
-| `asksWhere` | `true` when the browser has turned out to ask where to save each file. Then nothing is downloaded |
+| `asksWhere` | `true` when the browser has turned out to ask where to save each file: its box was seen, or two files in a row got no name in time. Then nothing is downloaded. `"once"` after the first that got no name and no box was seen: the call ends with `timeout`, and the next download is tried |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
 

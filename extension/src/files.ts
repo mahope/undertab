@@ -5,6 +5,7 @@
 import { refused } from "./acts.js"
 import { Failure } from "./calls.js"
 import type { State } from "./policy.js"
+import { within } from "./page-access.js"
 import { loaded } from "./tabs.js"
 
 const ours = () => `chrome-extension://${chrome.runtime.id}`
@@ -119,14 +120,20 @@ const keepIn = (what: "keep" | "let go" | "count"): number => {
   if (state && what !== "count") state.on = what === "keep"
   return state?.count ?? 0
 }
-const inPageOf = async (tab: number, what: "keep" | "let go" | "count"): Promise<number> => {
-  const done = await chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, world: "MAIN", injectImmediately: true, func: keepIn, args: [what] }).catch(() => [])
-  return done.reduce((sum, { result }) => sum + (result ?? 0), 0)
+/** By document. `only`: this one alone. */
+const inPageOf = async (tab: number, what: "keep" | "let go" | "count", only?: string): Promise<Map<string, number>> => {
+  const done = await chrome.scripting.executeScript({ target: { tabId: tab, ...(only ? { documentIds: [only] } : { allFrames: true }) }, world: "MAIN", injectImmediately: true, func: keepIn, args: [what] }).catch(() => [])
+  return new Map(done.map(({ documentId, result }) => [documentId, result ?? 0]))
 }
-/** Before a click in the tab. The answer says afterwards whether the page has made a file. */
-export async function keepFilesIn(tab: number): Promise<() => Promise<boolean>> {
-  const before = await inPageOf(tab, "keep")
-  return async () => (await inPageOf(tab, "count")) > before
+/** How long the page's frames have to answer. One that hangs still hears it before it can do anything else. */
+const HEARD_MS = 1000
+/** Before a click in the tab, in `document`. The answer says afterwards whether the page has made a file, as far as it answers. */
+export async function keepFilesIn(tab: number, document?: string): Promise<() => Promise<boolean>> {
+  const before = await within(HEARD_MS, inPageOf(tab, "keep"))
+  return async () => {
+    const now = await within(HEARD_MS, inPageOf(tab, "count")) ?? (document && await within(HEARD_MS, inPageOf(tab, "count", document))) ?? new Map<string, number>()
+    return [...now || []].some(([at, count]) => count > (before?.get(at) ?? 0))
+  }
 }
 /** When the user gets the tab. */
 export const letFilesGo = async (tab: number): Promise<void> => { await inPageOf(tab, "let go") }
@@ -138,10 +145,16 @@ const WARNED = /\.crx$/i, WARNED_ELSEWHERE = /\.(crx|exe|msi|msix|appx|dll|bat|c
 const PROGRAM = "the browser would warn the user about this kind of file, in a box over their tab. Use handoff to let the user fetch it"
 
 const ASKS = "this browser asks the user where to save each file, over what they are doing, so nothing is downloaded. Use handoff to let the user fetch it"
+const NO_NAME = "the browser gave the file no name in time, so nothing was downloaded. It may be busy, or be asking the user where to put the file. Try once more, and use handoff if it happens again"
+/** "once": a file got no name in time, and nobody saw a box. The machine may just have been slow, so the next download is tried. */
+type Asks = boolean | "once"
+const asks = async (): Promise<Asks> => (await chrome.storage.local.get("asksWhere") as { asksWhere?: Asks }).asksWhere ?? false
 /** The browser does not say so. It shows when a file that has come gets no name. */
-export const asksWhere = async (): Promise<boolean> => (await chrome.storage.local.get("asksWhere")).asksWhere === true
-export const setAsksWhere = (yes: boolean): Promise<void> => chrome.storage.local.set({ asksWhere: yes })
+export const asksWhere = async (): Promise<boolean> => (await asks()) === true
+export const setAsksWhere = (yes: Asks): Promise<void> => chrome.storage.local.set({ asksWhere: yes })
 const UNNAMED_MS = 3000
+/** The box is a window that the browser tells nobody of. What shows is that none of its own has the focus any more. */
+const inFront = async (): Promise<boolean> => (await chrome.windows.getAll()).some((w) => w.focused)
 
 /** The page's name for a file, as one that lies in the download folder and nowhere else. */
 export function fileName(given: string): string {
@@ -177,13 +190,17 @@ export async function fetchFile(address: string, name: string, { judge, begin, s
     else if (item.danger !== "safe" && item.danger !== "accepted") { theirs = true; reject(new Failure("not_supported", "the browser warns about this kind of file. It waits in the browser's list of downloads, where only the user can keep it")) }
   }
   const changed = (delta: { id: number }) => { if (delta.id === id) look().catch(reject) }
+  let before: Promise<boolean> | undefined
   const named = (item: chrome.downloads.DownloadItem) => {
     if (item.id !== id && !(id === undefined && item.byExtensionId === chrome.runtime.id && item.url === address)) return undefined
+    if (unnamed === undefined) before = inFront()
     unnamed ??= setTimeout(async () => {
       const [now] = await chrome.downloads.search({ id: item.id })
       if (now?.state !== "in_progress" || now.filename) return
-      await setAsksWhere(true)
-      reject(new Failure("not_supported", ASKS))
+      // Twice in a row is no accident, and the user must not get a box for every try.
+      const sure = (await before && !(await inFront())) || (await asks()) !== false
+      await setAsksWhere(sure || "once")
+      reject(sure ? new Failure("not_supported", ASKS) : new Failure("timeout", NO_NAME))
     }, UNNAMED_MS)
     if (warned?.test(filename || item.filename)) { id ??= item.id; reject(new Failure("not_supported", PROGRAM)); return "stopped" }
     // What is asked for with the download itself does not count when somebody listens.
@@ -200,7 +217,11 @@ export async function fetchFile(address: string, name: string, { judge, begin, s
     begin()
     const starting = start(address, signal).then((i) => { id = i; return look() })
     starting.catch(reject)
-    try { return await Promise.race([done, failed]) } catch (e) {
+    try {
+      const file = await Promise.race([done, failed])
+      if ((await asks()) === "once") await setAsksWhere(false)
+      return file
+    } catch (e) {
       // It may have been refused before the browser gave it a number.
       await Promise.race([starting.catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
       if (!theirs) void starting.catch(() => {}).then(() => discard(id))

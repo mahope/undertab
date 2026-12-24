@@ -47,10 +47,34 @@ const who = (times: number) => {
   return { touches, path: found ? path.join(".") : null, address: location.href, nonce: page?.state?.nonce, tiny: innerWidth <= 1 || innerHeight <= 1 }
 }
 
-/** Every frame of a tab, the page itself first. It answers when all of them have. `only`: this document alone. */
-export async function framesOf(tab: number, only?: string): Promise<Frame[]> {
+/** The answer, or undefined when it takes longer. What was asked goes on. */
+export const within = <T>(ms: number, answer: Promise<T>): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout>
+  answer.catch(() => {}) // It may still fail when nobody listens.
+  return Promise.race([answer, new Promise<undefined>((ok) => { timer = setTimeout(ok, ms, undefined) })]).finally(() => clearTimeout(timer))
+}
+
+/** How long all frames have to answer together, and how long the others have once the page itself has answered. */
+const TOGETHER_MS = 1000, OTHERS_MS = 500
+
+/**
+ * Every frame of a tab, the page itself first. A frame that hangs is left out, but the page itself is waited for.
+ * `only`: this document alone. `whole`: for whoever must know of every frame, and then it answers when all of them have.
+ */
+export async function framesOf(tab: number, { only, whole = false }: { only?: string; whole?: boolean } = {}): Promise<Frame[]> {
   // A frame that is still loading must not hold up the others.
-  const all = await chrome.scripting.executeScript({ target: { tabId: tab, ...(only ? { documentIds: [only] } : { allFrames: true }) }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
+  const ask = (which: object) => chrome.scripting.executeScript({ target: { tabId: tab, ...which }, injectImmediately: true, func: who, args: [turns.get(tab) ?? 0] })
+  // At once it also finds those that the browser does not list.
+  const together = ask(only ? { documentIds: [only] } : { allFrames: true })
+  const each = async () => {
+    const listed = await chrome.webNavigation.getAllFrames({ tabId: tab }) ?? [], came: Awaited<typeof together> = []
+    const asked = listed.map((f) => ask({ documentIds: [f.documentId] }).then((r) => { came.push(...r) }))
+    for (const a of asked) a.catch(() => {})
+    await asked[listed.findIndex((f) => f.frameId === 0)]
+    await within(OTHERS_MS, Promise.allSettled(asked))
+    return came
+  }
+  const all = only || whole ? await together : (await within(TOGETHER_MS, together)) ?? (await Promise.race([together, each()]))
   const order = (f: Frame) => (f.path === "" ? [] : (f.path ?? "9999").split(".").map(Number))
   return all.flatMap((f) => (f.result ? [{ document: f.documentId, ...f.result }] : [])).sort((a, b) => {
     const x = order(a), y = order(b)
@@ -79,7 +103,7 @@ const SILENT = "the page gave no answer; it may be busy or showing a dialog"
 const LEFT = "the page went away"
 
 /** Waits for a page no longer than `limitMs`, and no longer than the call. */
-async function limited<T>({ signal }: Target, limitMs: number, work: () => Promise<T>): Promise<T> {
+export async function limited<T>({ signal }: Target, limitMs: number, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted()
   const { promise: late, reject } = Promise.withResolvers<never>(), ended = () => reject(signal.reason)
   const timer = setTimeout(() => reject(new Failure("failed", SILENT)), limitMs)

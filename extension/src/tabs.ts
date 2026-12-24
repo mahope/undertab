@@ -1,7 +1,7 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
 import { attached, UNKNOWN } from "./debugging.js"
-import { askPage, confirmCheck, follow, framesOf, mustAsk, onlyUser, pause, type Frame, type Target } from "./page-access.js"
+import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
@@ -11,8 +11,8 @@ const GONE = "the page has changed since this reference was read; read it again"
 export type Judged = Frame & { why: string | undefined }
 
 /** Every frame of the tab, with the core's refusal for the frame and the frames it is inside. */
-export async function survey({ tab, judge }: Target): Promise<Judged[]> {
-  return (await framesOf(tab)).map((f) => ({ ...f, why: judge(f.touches) }))
+export async function survey({ tab, judge }: Target, whole = false): Promise<Judged[]> {
+  return (await framesOf(tab, { whole })).map((f) => ({ ...f, why: judge(f.touches) }))
 }
 
 const refusal = (frames: Judged[]) => {
@@ -92,7 +92,7 @@ export async function appears(target: Target, what: { selector?: string; text?: 
  */
 export async function refuseMixed(target: Target): Promise<Judged[]> {
   for (let tries = 1; ; tries++) {
-    const frames = await survey(target), known = new Set(frames.map((f) => f.document))
+    const frames = await limited(target, 8000, () => survey(target, true)), known = new Set(frames.map((f) => f.document))
     const others = ((await chrome.webNavigation.getAllFrames({ tabId: target.tab })) ?? []).filter((f) => f.documentLifecycle === "active" && !known.has(f.documentId))
     // The browser's own page about an address that did not load. It shows nothing but that address.
     const failed = others.filter((f) => f.errorOccurred && /^https?:/.test(f.url))
