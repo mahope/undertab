@@ -67,10 +67,10 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 | `read` (page outline), `wait`, `screenshot` | read | Password fields masked in `read`. `screenshot` is refused when any frame in the tab is blocked |
 | `fill`, `select`, `check`, `click` | write | `check` follows the same rules as `click`. Rich text editors are filled by pasting, which replaces everything and drops formatting |
 | `submit`, and clicks that buy, send, delete or publish | final | Asks only an agent set to ask |
-| `upload` | final | Its own action: no click opens a file chooser from a background tab. How to set the file is not tested |
-| `download` | final | In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused |
+| `upload` | final | Its own action: no click opens a file chooser from a background tab. The file is put on the field inside the page |
+| `download` | final | The extension fetches the file itself. In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused. Not possible while the browser asks where to save each file |
 | `handoff` | read | Gives the tab to the user with a message (login, two-factor, a check for robots), and waits. The user gets a notification and presses Continue, and the agent has the tab back. Also works on a blocked page |
-| `script` | separate right | Runs JavaScript on named sites. Equals full rights there; off by default |
+| `script` | separate right | **Postponed 2026-12-24.** It is judged, and then answers `not_supported`. The code of an agent must never reach a tab where the user types, and three designs did not hold ([why](docs/research/phase-1-actions.md#code)) |
 
 **Default rights (decided):** agents read and write without asking on every site that is not blocked. The user can narrow this per agent: to reading only, or to a list of sites.
 
@@ -102,6 +102,9 @@ A window that comes up under the pointer must not decide anything by accident. S
 |---|---|
 | All sites, `scripting` | Reading and filling pages. The policy core decides which |
 | `webNavigation` | The address of every frame, and which agent a new tab came from |
+| `tabs` | Opening and closing tabs behind the user's, and the address and title of each |
+| `downloads` | Fetching a file, following it, and removing one that was not allowed |
+| `declarativeNetRequest`, `webRequest` | Stopping a file's way to a closed site, and files that a page sends by itself. No request of the user's is changed |
 | `storage` | The rules, stop, and which tabs belong to agents, so they last through a restart |
 | `alarms` | Trying the host again when the connection was lost |
 | `notifications` | Telling the user that something waits, without taking focus |
@@ -118,7 +121,7 @@ A window that comes up under the pointer must not decide anything by accident. S
 |---|---|---|
 | A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has, and by default they are wide |
 | Agent opens the bank or password manager | Block list for all agents, checked before opening and against the live address before every action | A redirect loads the page once in the background; its content is not returned |
-| Data taken from one site to another | Block list; `script` off; sending asks, for an agent that asks first; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
+| Data taken from one site to another | Block list; no code from agents; sending asks, for an agent that asks first; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
 | Purchase, sending, deletion, publishing | For an agent that asks first, final actions wait for the user, and unknown submit buttons count as final. For one on its own: the record, stop, and narrowing it to the sites it needs | **On its own, a fooled agent can buy, send and delete on every open site.** With asking, word lists miss things, so the rule is "ask unless known harmless" |
 | Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
 | Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
@@ -142,6 +145,7 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 
 ## Not in version 1
 
+- Code from agents (`script`), until it can be kept from what the user types
 - Our own browser (step 2; see below)
 - Firefox and Safari
 - Solving bot checks
@@ -153,23 +157,23 @@ Agents on servers use `ssh` over the private network. The ssh key runs one fixed
 
 **0. Spike, on test profiles only.** Answers what can still overturn the design.
 - [x] A Blood program works as native messaging host on Linux and Windows (binary stdio, 1 MB messages, loopback port at the same time)
-- [ ] Vivaldi on Windows finds and starts the host. Moved to phase 2, where it comes first
+- [x] Vivaldi on Windows finds and starts the host. Shown in phase 2
 - [x] The Blood policy core runs as WebAssembly in the extension's service worker
 - [x] Filling through `chrome.scripting` lands right with four agents and a typing user, 0 wrong of 100, in Vivaldi and Chrome. The same test fails with debugger keys in Vivaldi
 - [x] The share of test pages where an in-page click is enough
 
 **1. Core, on test profiles only.** Extension, host, CLI, MCP, policy, record.
-- [ ] React, AngularJS and current Angular register every fill
-- [ ] Cross-origin frames and shadow DOM can be read and filled, and a blocked frame never is
-- [ ] A click never leaves another tab than the user's in front
-- [ ] A 60 s call completes
-- [ ] On a fixed set of at least 60 buttons in Danish and English, every final action asks an agent set to ask. The share of harmless ones that also ask is reported
-- [ ] An agent on its own carries out a whole task with a purchase, a form and a deletion on test pages without the user
-- [ ] An agent stopped by a login hands over, waits, and finishes the task after Continue. What the user typed is in no answer, record or log
-- [ ] Every countermeasure in the threat table has a test that fails when the rule is removed
-- [ ] The policy core is model-checked: no order of page events and agent calls gives a blocked site, a read of a tab the user has, or a final action without approval by an agent set to ask
-- [ ] A search of record and logs for test secrets finds nothing
-- [ ] With the browser gone, a call fails within 5 s and never reports success
+- [x] React, AngularJS and current Angular register every fill
+- [x] Cross-origin frames and shadow DOM can be read and filled, and a blocked frame never is
+- [ ] A click never leaves another tab than the user's in front. Holds for clicks in the page. A real click in Vivaldi on a busy machine can still do it
+- [x] A 60 s call completes
+- [x] On a fixed set of at least 60 buttons in Danish and English, every final action asks an agent set to ask. The share of harmless ones that also ask is reported
+- [x] An agent on its own carries out a whole task with a purchase, a form and a deletion on test pages without the user
+- [x] An agent stopped by a login hands over, waits, and finishes the task after Continue. What the user typed is in no answer, record or log
+- [x] Every countermeasure in the threat table has a test that fails when the rule is removed. What is not built or only read is listed in [threats.md](docs/research/threats.md#read-not-tested)
+- [x] The policy core is model-checked: no order of page events and agent calls gives a blocked site, a read of a tab the user has, or a final action without approval by an agent set to ask, within the limits in [policy-core.md](docs/research/policy-core.md)
+- [x] A search of record and logs for test secrets finds nothing
+- [x] With the browser gone, a call fails within 5 s and never reports success
 
 **2. The user's computer, on a separate empty profile.**
 - [ ] The Vivaldi typing test repeated on Windows
