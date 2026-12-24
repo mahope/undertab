@@ -11,9 +11,10 @@ const [kind] = process.argv.slice(2)
 // All made up. `typed` are the user's, and the rest are the agent's own.
 const SECRET = { password: "pw-Zebra-7731", code: "904417", shadow: "pw-Shadow-5520", saved: "pw-Saved-4418", fill: "fill-Mango-6402", hidden: "fill-Quartz-1187", script: "script-Falcon-3356", handoff: "note-Willow-2274", content: "file-Copper-8845" }
 const site = await serve({
-  "/login": () => `<title>login</title><input id=pw type=password> <input id=otp autocomplete=one-time-code> <div id=h></div><button id=show>Show</button><p id=o></p>
-<script>const s=h.attachShadow({mode:"open"});s.innerHTML="<input id=in type=password><input type=password value=${SECRET.saved}>";show.onclick=()=>{for(const e of [pw,...s.querySelectorAll("input")])e.type="text";o.textContent="shown"}</script>`,
-  "/advert": (u) => `<title>advert</title><input id=a1 type=password><button id=show onclick="a1.type='text'">Show</button><iframe id=ad src="http://other.test:${u.port}/ad"></iframe>`,
+  // The fields come after the agent has seen the page: a look marks them too, and here the handover must.
+  "/login": () => `<title>login</title><div id=f></div> <div id=h></div><button id=show>Show</button><p id=o></p>
+<script>const s=h.attachShadow({mode:"open"});window.fields=()=>{f.innerHTML="<input id=pw type=password> <input id=otp autocomplete=one-time-code>";s.innerHTML="<input id=in type=password><input type=password value=${SECRET.saved}>"};show.onclick=()=>{for(const e of [pw,...s.querySelectorAll("input")])e.type="text";o.textContent="shown"}</script>`,
+  "/advert": (u) => `<title>advert</title><input id=a1><button id=show onclick="a1.type='text'">Show</button><iframe id=ad src="http://other.test:${u.port}/ad"></iframe>`,
   "/ad": () => `<title>ad</title>ad<script>onmessage=(e)=>{const end=Date.now()+e.data;while(Date.now()<end);parent.postMessage("free","*")}</script>`,
   "/form": () => `<title>form</title><input id=f> <input id=p type=password> <input id=u type=file> <a id=d href=/file>File</a>`, "/file": () => file("a.txt"),
 })
@@ -44,7 +45,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   // A frame from another site hangs while the user has the tab. The page's own password is known as one all the same.
   const { tab: beside } = await a.must({ do: "open", url: site.at("shop.test", "/advert") })
   const inBeside = (code) => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${beside}},world:"MAIN",func:()=>{${code}}}))[0].result`)
-  await inBeside("addEventListener('message',(e)=>{if(e.data==='free')window.free=true});ad.contentWindow.postMessage(6000,'*')")
+  await inBeside("addEventListener('message',(e)=>{if(e.data==='free')window.free=true});ad.contentWindow.postMessage(6000,'*');a1.type='password'")
   await sleep(300)
   const lent = a.ask({ do: "handoff", tab: beside, message: "Log in" }), { since: then } = await until(async () => (await us.tell("status")).handovers.find((h) => h.tab === beside), "the handover beside a frame that hangs")
   const hangs = await inBeside(`a1.value="${SECRET.password}";show.click();return a1.type==="text"&&!window.free`)
@@ -57,7 +58,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const untouched = await user() // From here the user goes to the page.
 
   for (const { tab: t } of (await a.must({ do: "list" })).tabs) await a.ask({ do: "close", tab: t })
-  const { tab: login } = await a.must({ do: "open", url: site.at("shop.test", "/login") }), back = a.ask({ do: "handoff", tab: login, message: `Please log in, ${SECRET.handoff}` })
+  const { tab: login } = await a.must({ do: "open", url: site.at("shop.test", "/login") })
+  await us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${login}},world:"MAIN",func:()=>window.fields()})`)
+  const back = a.ask({ do: "handoff", tab: login, message: `Please log in, ${SECRET.handoff}` })
   const { since } = await until(async () => (await us.tell("status")).handovers[0], "the handover")
   await us.tell("visit", { tab: login })
   await sleep(700)
@@ -66,9 +69,11 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const there = () => us.inHidden(`const [r]=await chrome.scripting.executeScript({target:{tabId:${login}},world:"MAIN",func:()=>[pw.value,otp.value,h.shadowRoot.querySelector("input").value]});return r.result`)
   same("the user has typed it", await there(), [SECRET.password, SECRET.code, SECRET.shadow])
   await ask("read while the user has it", { do: "read", tab: login })
+  // The user has a look at what they typed, and gives the tab back like that. No look of the agent's comes in between.
+  await us.inHidden(`await chrome.scripting.executeScript({target:{tabId:${login}},world:"MAIN",func:()=>show.click()})`)
   await us.tell("continue", { tab: login, since })
   answers.handoff = await back
-  await ask("click", { do: "click", tab: login, selector: "#show" }) // The page shows its passwords as plain text now.
+  await ask("click", { do: "click", tab: login, selector: "#show" })
   await ask("read after Continue", { do: "read", tab: login })
   await ask("read of the field", { do: "read", tab: login, selector: "#pw" })
   same("the page shows it by then, or this proves nothing", answers["read after Continue"].outline.includes("shown"), true)

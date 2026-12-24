@@ -70,7 +70,7 @@ const OTHER = [
   ["an unanswered question never runs out", "policy.blood", ".None => now >= a.asked && now - a.asked < ASK_MS", ".None => true", "works once"],
   ["a clock set back is not noticed", "policy.blood", ".Some(at) => now >= at && now - at < USE_MS", ".Some(at) => now < at || now - at < USE_MS", "works once"],
   ["no limit on questions", "policy.blood", "if open >= MAX_ASKS {", "if false {", "limit"],
-  ["a removed agent keeps its tabs", "policy.blood", "            s.tabs = tabs\n            keep_asks(mut s, { a => a.deed.agent != id })", "            let _ = tabs\n            keep_asks(mut s, { a => a.deed.agent != id })", "agents and tabs"],
+  ["a removed agent keeps its tabs", "policy.blood", "            s.tabs = tabs\n            // A new agent", "            let _ = tabs\n            // A new agent", "agents and tabs"],
   ["a yes outlives a handoff", "policy.blood", "if done { keep_asks(mut s, { a => a.deed.tab != tab }) }", "", "outlive a handoff"],
   ["others learn that the user has a tab", "policy.blood", "    if !(d.action is .Open) && !owns(s, d.agent, d.tab)", "    if is_with_user(s, d.tab) && !(d.action is .Open | .Await) { return .Some(.WithUser) }\n    if !(d.action is .Open) && !owns(s, d.agent, d.tab)", "until the user gives it back"],
   ["a tab can change owner", "policy.blood", "for t in s.tabs { if t.tab == tab { done = false } }", "", "agents and tabs"],
