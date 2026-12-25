@@ -70,7 +70,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 | `upload` | final | Its own action: no click opens a file chooser from a background tab. The file is put on the field inside the page |
 | `download` | final | The extension fetches the file itself. In Vivaldi a download link puts a dialog over the user's tab, so clicking one is refused. Not possible while the browser asks where to save each file |
 | `handoff` | read | Gives the tab to the user with a message (login, two-factor, a check for robots), and waits. The user gets a notification and presses Continue, and the agent has the tab back. Also works on a blocked page |
-| `script` | separate right | Runs the agent's code on a copy of the page, in a closed room with no site and no net but WebRTC, never in the page itself. Only for a tab that the agent has opened with `open` and that the user has never had in front ([why](docs/research/phase-1-actions.md#code)) |
+| `script` | separate right | Runs the agent's code on a copy of the page, in a closed room with no site, never in the page itself. The room can send no requests, but two ways out of it are open (WebRTC and connection hints). Only for a tab that the agent has opened with `open` and that the user has never had in front ([why](docs/research/phase-1-actions.md#code)) |
 
 **Default rights (decided):** agents read and write without asking on every site that is not blocked. The user can narrow this per agent: to reading only, or to a list of sites.
 
