@@ -35,7 +35,7 @@ namespace Page {
       near.add(el)
       for (let at = up(el); at; at = up(at)) if (get.tag(at).includes("-") || shadow(at)) near.add(at)
     }
-    for (const digits of boxes.values()) add(digits)
+    for (const digits of boxes.values()) if (digits.length > 3) add(digits)
     return { values: [...values], near }
   }
   /** Whether a text gives away what a secret field holds. A short value is in many texts by chance, so then it must be all of it. */
