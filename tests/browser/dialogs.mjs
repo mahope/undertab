@@ -103,7 +103,9 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
   } else for (const id of ["print", "tel", "own", "mail", "frame"]) {
     const before = seen().length, open = await a.ask({ do: "open", url: site.at("shop.test", `/${id}`), timeoutMs: 6000 * SLOWER })
     await sleep(1500)
-    const { outline = "" } = open.tab === undefined ? {} : await a.ask({ do: "read", tab: open.tab, timeoutMs: 3000 * SLOWER })
+    const read = async () => (open.tab === undefined ? {} : await a.ask({ do: "read", tab: open.tab, timeoutMs: 3000 * SLOWER })).outline ?? ""
+    let outline = await read()
+    for (const end = Date.now() + 1500 * (SLOWER - 1); !outline.includes("went on") && Date.now() < end; await sleep(200)) outline = await read()
     cases[`the page itself: ${id}`] = { pass: seen().length === before && outline.includes("went on"), open: said(open), outline, started: seen().slice(before) }
   }
   return { kind, version: lab.version, load: load(), cases, user: calm ?? await user() }

@@ -20,13 +20,14 @@ const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><
 // Events carry the time they happened. Reports from a hidden page may arrive late.
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
 const note=(event)=>report("user",{event,at:performance.timeOrigin+performance.now()});
-// The browser refuses a report when too many are on their way. Then what the field holds is told again.
-let again=false;const tell=()=>{again=false;report("user",{value:f.value}).catch(()=>{again=true})};
-f.addEventListener("input",tell);setInterval(()=>again&&tell(),100);
+// One report of the field and one of the focus at a time. The browser refuses too many, and on a busy machine they
+// would stand in line before the files of the agent's pages. What the field holds in the end is always told.
+let telling=false,told="";const tell=()=>{if(telling||f.value===told)return;const value=f.value;telling=true;report("user",{value}).then(()=>{told=value;telling=false;tell()},()=>{telling=false})};
+f.addEventListener("input",tell);setInterval(tell,100);
 for(const n of ["blur","focus"])addEventListener(n,()=>note(n));
 f.addEventListener("blur",()=>note("field blur"));
 document.addEventListener("visibilitychange",()=>note(document.visibilityState));
-setInterval(()=>report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}),100);
+let looking=false;setInterval(()=>{if(looking)return;looking=true;const done=()=>{looking=false};report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}).then(done,done)},100);
 f.focus();report("user",{event:"loaded"})`)
 
 const FIELDS = 25
