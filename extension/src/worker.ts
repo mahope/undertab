@@ -1,6 +1,7 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
 import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
 import { Calls, Failure, type Fields, type Note, type Outcome, type Work } from "./calls.js"
+import { endCode, runCode } from "./code.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
 import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, keepNew, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
@@ -256,7 +257,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
       begin()
       tab = (await chrome.tabs.create({ url: href, active: false })).id!
       work.took(tab)
-      await r.opened(tab, agent)
+      await r.opened(tab, agent, true)
       keepNew(tab)
     } finally { await end() }
     try {
@@ -378,9 +379,11 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     })
   },
   async script(work) {
-    await allow(work, "Script")
-    // In reach of a page with such code in it could be one where the user types.
-    throw new Failure("not_supported", "this version cannot run code. Use the other tools, or handoff")
+    const { fields } = work, target = await allow(work, "Script"), r = await rules, frames = await survey(target)
+    const frame = fields.frame === undefined ? frames.find((f) => f.path === "") : named(frames, fields.frame as string)
+    if (!frame) throw new Failure("page_gone", "the page went away")
+    await noted(work)
+    return runCode(target, frame, fields.code as string, async () => !r.notes.get(target.tab)?.unseen || (await chrome.tabs.get(target.tab)).active)
   },
 }
 
@@ -565,7 +568,9 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId
   }
 })
 chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId, documentId }) => void markWhatLoads(tabId, documentId))
+chrome.tabs.onActivated.addListener(async ({ tabId }) => (await rules).looked(tabId))
 answerPages()
+endCode()
 watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
 void discardOld().catch(() => {})
 // The page scripts run beside pages and have no business in the settings.

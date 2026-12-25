@@ -14,17 +14,21 @@ const reactBundle = () => `(()=>{const m={
 globalThis.process={env:{NODE_ENV:"production"}};globalThis.React=req("react");globalThis.createRoot=req("react-dom/client").createRoot})()`
 
 // Reports can overtake each other on the way, so each carries its number.
-const report = `let reports=0;const report=(where,data)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true}));`
+const report = `let reports=0;const report=(where,data,ms)=>(data.nr=++reports,fetch("http://localhost:"+PORT+"/report/"+where,{method:"POST",body:JSON.stringify(data),keepalive:true,signal:ms&&AbortSignal.timeout(ms)}));`
 const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><title>${title}</title><body>${body}<script>const PORT=${port};${report}${script}</script>`
 
 // Events carry the time they happened. Reports from a hidden page may arrive late.
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
 const note=(event)=>report("user",{event,at:performance.timeOrigin+performance.now()});
-f.addEventListener("input",()=>report("user",{value:f.value}));
+// One report of the field and one of the focus at a time. The browser refuses too many, and on a busy machine they
+// would stand in line before the files of the agent's pages. What the field holds in the end is always told.
+// One that gets no answer, as when the extension starts again, does not hold up the next.
+let telling=false,told="";const tell=()=>{if(telling||f.value===told)return;const value=f.value;telling=true;report("user",{value},1000).then(()=>{told=value;telling=false;tell()},()=>{telling=false})};
+f.addEventListener("input",tell);setInterval(tell,100);
 for(const n of ["blur","focus"])addEventListener(n,()=>note(n));
 f.addEventListener("blur",()=>note("field blur"));
 document.addEventListener("visibilitychange",()=>note(document.visibilityState));
-setInterval(()=>report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden}),100);
+let looking=false;setInterval(()=>{if(looking)return;looking=true;const done=()=>{looking=false};report("user",{focused:document.hasFocus()&&document.activeElement===f&&!document.hidden},1000).then(done,done)},100);
 f.focus();report("user",{event:"loaded"})`)
 
 const FIELDS = 25

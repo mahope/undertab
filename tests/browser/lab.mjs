@@ -14,6 +14,8 @@ import { pages } from "./pages.mjs"
 const root = path.resolve(import.meta.dirname, "../.."), windows = process.platform === "win32"
 /** No display of our own, so no key is pressed and no pointer moved: they would be the user's. */
 export const PLAIN = windows || !!process.env.LAB_PLAIN
+/** How many times longer than usual a test may take before it is given up, on a busy machine. */
+export const SLOWER = Number(process.env.SLOWER ?? 1)
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export async function until(check, what, ms = 20_000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await check(); if (v) return v }
@@ -221,6 +223,8 @@ export const said = (answer, want = "") => (!answer.error ? "ok" : want.includes
  * user's tab was left alone.
  */
 export async function suite(lab, agent) {
+  /** The two texts from a little before the first place where they are not the same. */
+  const differ = (typed, got) => { let at = 0; while (at < typed.length && typed[at] === got[at]) at++; const near = (t) => t.slice(Math.max(0, at - 20), at + 100); return { at, length: got.length, typed: near(typed), got: near(got) } }
   const { site, x } = lab, about = () => site.user.events.length
   let heard = Infinity
   // What the user's tab has noticed since the case before is told with the case.
@@ -237,9 +241,9 @@ export async function suite(lab, agent) {
   const window = await until(active, "an active window"), events = heard = about(), typing = typeAsUser(lab)
   const user = async () => {
     const typed = "start " + (await typing.stop())
-    await until(() => site.user.value === typed, "", 3000).catch(() => {})
+    await until(() => site.user.value === typed, "", 3000 * SLOWER).catch(() => {})
     const exact = site.user.value === typed, noticed = site.user.events.slice(events), sameWindow = await until(active, "an active window") === window
-    return { untouched: exact && !noticed.length && sameWindow, characters: typed.length, exact, noticed, sameWindow, ...(!exact && { typed: typed.slice(0, 200), got: site.user.value.slice(0, 200) }) }
+    return { untouched: exact && !noticed.length && sameWindow, characters: typed.length, exact, noticed, sameWindow, ...(!exact && differ(typed, site.user.value)) }
   }
   return { cases, check, user }
 }
@@ -272,6 +276,6 @@ export function share(lab) { shared = lab; lab.shared = true; lab.reports = [] }
 export async function withLab(kind, options, body) {
   if (shared) return body(shared)
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, options.limitMs ?? 100_000)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, (options.limitMs ?? 100_000) * SLOWER)
   try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

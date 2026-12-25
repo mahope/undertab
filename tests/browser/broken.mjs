@@ -6,6 +6,8 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
+// What the design before did: the code goes into the page itself.
+const IN_THE_PAGE = [/await \(made = chrome\.offscreen[^]*?return chrome\.runtime\.sendMessage\([^\n]*/, 'await chrome.scripting.executeScript({ target: { tabId: tab }, world: "MAIN", args: [code], func: (code) => { document.documentElement.append(Object.assign(document.createElement("script"), { textContent: `(async()=>{${code}})()` })); } }); return { json: "1" };']
 // What is broken, the test that must notice, its arguments (after "chrome", unless they begin with "vivaldi"), the file, the change, and
 // for a rule that the test would wait for in vain, what it waits for.
 const M = [
@@ -188,6 +190,33 @@ const M = [
   ["the user's tab guarded too", "dialogs", ["click"], "files.js", /all\.on && !\(/, "!("],
   ["a tab that is the user's by now closed with the call", "late", [], "worker.js", /if \(r\.holds\(agent, tab\)\)/, "if (true)", "the handover"],
   ["the page opened again after stop", "late", [], "worker.js", /work\.signal\.throwIfAborted\(\);\n(?=\s*const file = ledToFile)/, ""],
+  ["code runs in the page", "script-attacks", ["opens"], "code.js", ...IN_THE_PAGE],
+  ["code runs in the page, and stays in what the site keeps", "script-attacks", ["storage"], "code.js", ...IN_THE_PAGE],
+  ["code for a page that the user has had in front", "script", ["seen"], "worker.js", /chrome\.tabs\.onActivated\.addListener\([^\n]*looked[^\n]*/, ""],
+  ["code for a page that the user is writing in", "script-attacks", ["left"], "code.js", /if \((?:await seen\(\)|document\.visibilityState === "visible"|"seen" in copy \|\| \(await seen\(\)\))\)/g, "if (false)"],
+  ["code for a tab that the user has been given", "script", ["seen"], "rules.js", /delete note\.unseen;(\s*note\.withUser)/, (_, rest) => rest],
+  ["code for a tab that a page has opened", "script", ["seen"], "rules.js", /unseen = false/, "unseen = true"],
+  ["code for a tab from before a restart", "script", ["seen"], "rules.js", /if \(!alive\)\s*delete note\.unseen;/, ""],
+  ["a password in the copy for code", "script", ["run"], "page-copy.js", /Page\.secret\(el\) \|\| el\.type === "hidden"/, 'el.type === "hidden"'],
+  ["a secret text area in the copy for code", "script", ["run"], "page-copy.js", /node instanceof HTMLTextAreaElement \|\| Page\.editingHost/, "Page.editingHost"],
+  ["a secret editor in the copy for code", "script", ["run"], "page-copy.js", / \|\| Page\.editingHost\(node\) === node/, ""],
+  ["the choice in a secret list in the copy for code", "script", ["run"], "page-copy.js", /list && Page\.secret\(list\)/, "false"],
+  ["a code in one field for each digit inside an element of the page's own", "script", ["run"], "page-dom.js", /root instanceof ShadowRoot \? boxes\(root\) : 0/, "0"],
+  ["a password in an attribute of the elements around its field in the copy for code", "script", ["run"], "page-copy.js", /!\(close && /, "!(false && "],
+  ["a password in an attribute anywhere in the copy for code", "script", ["run"], "page-copy.js", /!repeats\(value, /, "!repeats(\"\", "],
+  ["a password in an ordinary text area in the copy for code", "script", ["run"], "page-copy.js", /repeats\(node\.value, secrets\.values\)/, "false"],
+  ["a password written in another way in the copy for code", "script", ["run"], "page-copy.js", /const said = plain\(text\)/, "const said = text"],
+  ["the choice in a secret list in the element around it in the copy for code", "script", ["run"], "page-copy.js", /field \|\| list \|\| editor/, "field || editor"],
+  ["the page's own rules in the copy for code", "script", ["run"], "page-copy.js", / \|\| \(tag === "meta" [^\n]*(?=\)\n)/, ""],
+  ["a hidden value in the copy for code", "script", ["run"], "page-copy.js", / \|\| el\.type === "hidden"/, ""],
+  ["the address of a refused frame in the copy for code", "script", ["run"], "page-copy.js", /if \(HOLDS_ANOTHER\.has\(tag\)\)/, "if (false)"],
+  ["the code in the history", "script", ["run"], "worker.js", /label, ask, sent, ms, result,/, "label: String(work.fields.code ?? label), ask, sent, ms, result,"],
+  ["the room for code may use the net", "script", ["shut"], "manifest.json", /allow-scripts; default-src 'none'/, "allow-scripts; default-src * data: 'unsafe-inline'"],
+  ["the room for code may become a site", "script", ["shut"], "manifest.json", /frame-src 'self'/, "frame-src *"],
+  ["code goes on after its time", "script", ["ends"], "code.js", /timer = setTimeout\([^\n]*/, ""],
+  ["the room is left when the code has ended", "script", ["ends"], "code.js", /\.then\(close\)\.then\(free\)/, ".then(free)"],
+  ["a room from before the worker started is left", "script", ["ends"], "worker.js", /\nendCode\(\);/, ""],
+  ["what code found is told after the right for it is gone", "script", ["ends"], "code.js", /must\(\);(\s*if \(said)/, (_, rest) => rest],
   ["a small window that the user opens is the agent's", "popups", [], "page-front.js", /if \(!looking && owned\(opener\)\)/, "if (owned(opener))"],
 ]
 const PARTS = 20

@@ -41,6 +41,17 @@ test("after a restart a tab is the agent's only if it still shows the same docum
   assert.equal(r.core.call(read(2), Date.now()).Deny.why, "ForeignTab")
 })
 
+test("a tab that the user has had in front is not unseen, also when they came before it was noted as the agent's", async () => {
+  browser({ 1: "d1", 2: "d2", 3: "d3" })
+  const r = await Rules.load()
+  await r.opened(1, "a", true)
+  await r.looked(2)
+  await r.opened(2, "a", true)
+  await r.opened(3, "a", true)
+  await r.looked(3)
+  assert.deepEqual([1, 2, 3].map((t) => r.notes.get(t).unseen), [true, undefined, undefined])
+})
+
 test("questions never get a number that was used before a restart", async () => {
   browser({ 1: "d1" })
   const click = deed({ action: "Submit", target: { kind: "Submit", element: "e", text: "Send", name: "", href: "", download: false, context: "", form: "NoForm", unnamed_image: false, loose_changes: false } })

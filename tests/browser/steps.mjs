@@ -1,6 +1,6 @@
 // Several steps in one call: each is judged and written down by itself, and nothing comes after the first that fails.
 // And what an answer tells of the page. Somebody types in their own tab all the while. node steps.mjs <vivaldi|chrome>
-import { load, report, said, sleep, suite, withLab } from "./lab.mjs"
+import { load, report, said, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours, question } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
@@ -62,8 +62,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     ["stopped by the user", "stopped", () => us.tell("stop")],
     ["out of time", "timeout", () => {}],
   ]) {
-    const call = steps(tab, [fill("n", name), never, fill("m", "Odense")], { id: `cut ${name}`, timeoutMs: want === "timeout" ? 1500 : 20_000 })
-    await sleep(700)
+    const before = (await noted(tab)).length
+    const call = steps(tab, [fill("n", name), never, fill("m", "Odense")], { id: `cut ${name}`, timeoutMs: want === "timeout" ? 6000 : 20_000 })
+    // On a busy machine the first step alone can take a second.
+    await until(async () => (await noted(tab)).slice(before).some(([what, , result]) => what === "fill" && result === "ok"), "the first step")
     await end()
     r = await call
     await us.tell("resume")

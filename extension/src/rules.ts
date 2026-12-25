@@ -17,6 +17,11 @@ export interface Note {
   turns: number
   /** The user has it now. `message` is the agent's words. */
   withUser?: { message: string; since: number; site: string }
+  /**
+   * The agent opened it by itself, and the user has never had it in front. Said only where it is known, so that a tab
+   * that nothing is known of has been seen.
+   */
+  unseen?: true
 }
 /** Tabs the user has kept, so that the agent can be told so. */
 interface Kept { tab: number; agent: string }
@@ -42,6 +47,8 @@ export class Rules {
   /** The agents that are paused on disk, or about to be. */
   private readonly halted = new Set<string>()
   private saving: Promise<unknown> = Promise.resolve()
+  /** Tabs of nobody's that the user has had in front. One of them may be on its way to an agent. */
+  private readonly front = new Set<number>()
 
   private constructor(readonly core: Policy, readonly list: SiteList, private picked: SiteChoices) {}
 
@@ -63,6 +70,8 @@ export class Rules {
         : note.document !== "" && (await chrome.webNavigation.getFrame({ tabId: note.tab, frameId: 0 }).catch(() => null))?.documentId === note.document
       if (!same || !core.change({ TabOpened: { tab: note.tab, agent: note.agent } }, now)) continue
       if (note.withUser) core.change({ HandedOver: { tab: note.tab } }, now)
+      // Nobody saw who looked at it while the extension was gone.
+      if (!alive) delete note.unseen
       rules.notes.set(note.tab, note)
       turns.set(note.tab, note.turns)
     }
@@ -95,9 +104,10 @@ export class Rules {
   holds(agent: string, tab: number): boolean { return this.ownerOf(tab) === agent && !this.isWithUser(tab) }
   wasKept(agent: string, tab: number): boolean { return this.kept.some((k) => k.tab === tab && k.agent === agent) }
 
-  async opened(tab: number, agent: string): Promise<void> {
+  /** `unseen`: it is the agent's own doing, and it is behind the user's. */
+  async opened(tab: number, agent: string, unseen = false): Promise<void> {
     if (!this.core.change({ TabOpened: { tab, agent } }, Date.now())) return
-    this.notes.set(tab, { tab, agent, document: "", turns: 0 })
+    this.notes.set(tab, { tab, agent, document: "", turns: 0, ...(unseen && !this.front.has(tab) && { unseen }) })
     await this.save()
   }
   /** The tab is closed. */
@@ -105,7 +115,16 @@ export class Rules {
     this.core.change({ TabGone: { tab } }, Date.now())
     this.kept = this.kept.filter((k) => k.tab !== tab)
     turns.delete(tab)
+    this.front.delete(tab)
     if (this.notes.delete(tab)) await this.save()
+  }
+  /** The user has had the tab in front, and may have written something in it. */
+  async looked(tab: number): Promise<void> {
+    const note = this.notes.get(tab)
+    if (!note) this.front.add(tab)
+    if (!note?.unseen) return
+    delete note.unseen
+    await this.save()
   }
   /** The tab shows another document. */
   async moved(tab: number, document: string): Promise<void> {
@@ -117,6 +136,7 @@ export class Rules {
   async handOver(tab: number, message: string, site: string): Promise<void> {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
+    delete note.unseen
     note.withUser = { message, site, since: Date.now() }
     await this.save()
   }

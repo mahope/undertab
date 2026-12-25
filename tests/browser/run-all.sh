@@ -3,19 +3,21 @@
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
 # Names: messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain
-#   alone windows moments screens speed picture upload download through attack secrets paused guess late dialogs. Without any, all of them.
+#   alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
-# Each script takes about a minute at most.
+# Each script takes about a minute at most. On a busy machine SLOWER=3 gives it three times as long before
+# it is given up, and a whole number is needed. In `hangs` a password field may then also be unknown for
+# longer, so the result that counts for that one is from a run without it.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-names=" ${*:-messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download through attack secrets paused guess late dialogs} "
+names=" ${*:-messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs} "
 [ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -f build/policy.wasm ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
   local name=$1; shift
-  if timeout 175 node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
+  if timeout $((175 * ${SLOWER:-1})) node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
   then echo "done   $name"; else echo "FAILED $name: $(grep -m1 -E 'Error|limit' "build/results/$name.err")"; return 1; fi
 }
 browser() {
@@ -36,6 +38,8 @@ browser() {
   want dialogs && [ "$kind" = chrome ] && { one "$kind-dialogs-real" dialogs "$kind" real || failed=1; } # Vivaldi: takes the focus.
   want chain && { one "$kind-chain-seen" chain "$kind" seen mcp || failed=1; one "$kind-chain-held-out" chain "$kind" held-out cli || failed=1; }
   want download && for m in get refuse led asks; do one "$kind-download-$m" download "$kind" "$m" || failed=1; done
+  want script && { for m in run shut ends seen; do one "$kind-script-$m" script "$kind" "$m" || failed=1; done
+    for m in opens left storage; do one "$kind-script-attacks-$m" script-attacks "$kind" "$m" || failed=1; done; }
   want attack && { one "$kind-attack-host" attack-host "$kind" || failed=1; one "$kind-attack-agents" attack-agents "$kind" || failed=1; for m in words reach; do one "$kind-attack-page-$m" attack-page "$kind" "$m" || failed=1; done; }
   for n in frames outline fill press steps recover hostile popups hangs away open calls price ask handoff alone windows moments speed picture upload through secrets guess late; do want $n && { one "$kind-$n" "$n" "$kind" || failed=1; }; done
   return $failed

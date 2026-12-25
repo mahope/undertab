@@ -4,7 +4,7 @@ How a client (CLI, MCP server), the host, the extension, its page scripts and th
 
 Built so far: the [host](../cli/serve.blood), the [command line](../cli/main.blood), the [MCP server](../cli/mcp.blood), the [policy core](../core/policy.blood) with its [loader](../extension/src/policy.ts), the [keys](../extension/src/keys.ts), the [extension's side](../extension/src/calls.ts), and the [user's windows](../extension/src/windows.ts). The page's part of the actions is in the [page scripts](research/phase-1-pages.md).
 
-All actions are built but `script`. What the last four cost and where they fall short is in [the research notes](research/phase-1-actions.md), and the test for each rule is in [threats.md](research/threats.md). `select` takes one value.
+All actions are built. What the last four cost and where they fall short is in [the research notes](research/phase-1-actions.md), and the test for each rule is in [threats.md](research/threats.md). `select` takes one value.
 
 ## Who decides what
 
@@ -142,7 +142,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `submit` | element: the form or anything in it | `sent`, `changed`, `changes`, `loading` | final |
 | `upload` | element, `files`: `[{name, mime, data}]`, `data` in base64, `name` without a path | `files`: `[{name, size}]` that the field holds, and `emptied: true` if it holds none | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
-| `script` | `code`, `frame` optional | `returned`, as JSON | separate right |
+| `script` | `code`, `frame` optional | `returned`, as JSON | write, and a right of its own |
 | `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `opened`: new tabs | that of each step |
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
@@ -164,7 +164,12 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 - `screenshot` is of what the tab shows, taken while it stays in the background. Fields for passwords, cards and codes are painted black. It is refused if any frame in the tab is off limits, also one that comes while the picture is taken. It answers `not_supported` if a frame belongs to the browser or another extension, or if such a field is in a frame whose place is unknown, and `failed` if the page does not hold still or the browser does not draw it.
 - `upload` takes the contents of the files in the call. No action takes a path on the user's disk. The element may be the field or what stands in front of it, if only one field can be meant. Many pages empty the field at once, and then it says `emptied`. The 1 MiB limit covers the whole call; larger files need a later version.
 - `download` answers when the file is whole, with the name it got and its size, never where it is. No file is opened. `click` and `open` never download: what leads to a file answers `use_download` with its address, or the refusal if the agent may not go there, and a file that the page makes itself when it is clicked answers `not_supported`. [One way around that](research/phase-1-actions.md#files-to-the-disk) is left to a page that wants to. It answers `not_supported` if the browser asks the user where to save each file, if it warns about the kind of file, or if the element is not one link. The user alone can keep a file that the browser warns about.
-- `script` is judged, and then answers `not_supported`. [Why](research/phase-1-actions.md#code).
+- `script` runs the code on a copy of the page, never in the page. [Why](research/phase-1-actions.md#code).
+  - `code` is the body of an async function. What it `return`s must be possible to write as JSON, up to 1,000,000 characters. Without a `return` the answer is `null`.
+  - `document` is the copy: the elements as they stand, with what is in the fields now, and shadow roots, which are all open there. `document.baseURI` is the page's address. Left out are the page's programs and styles, its `meta` with `http-equiv`, the addresses of frames, and what is in fields that are hidden or for passwords, cards and codes, editors and lists among them. An attribute or another text field that repeats what a text field for passwords, cards or codes holds is left out too, with two exceptions: something of up to three characters must be all of it, and `id`, `class`, `name`, `type`, `for` and `role` are kept for anything up to seven. If such a field holds something common, more than that may be missing. What a page says in other places that are not seen, such as `meta`, is there. Such a list shows its first choice. With `frame` it is a copy of that frame.
+  - The code cannot touch the page or the site, and nothing it does is there the next time. It has ten seconds, and then the answer is `failed`. The code of all agents runs one at a time.
+  - The tab must be one that the agent has opened with `open` and that the user has never had in front or been given. Otherwise the answer is `not_supported`, and the way on is to open the address in a new tab.
+  - The right is for the site of the page, or of the frame and those around it.
 
 **What an answer tells of the page.** `open`, `fill`, `select`, `check`, `click`, `submit`, `upload`, `steps`, `wait` and a `handoff` that comes back also say what is on the page afterwards, so that the agent need not read it again. It is judged like a `read`: of a page that the agent may not see, or that gives no answer within three seconds, the answer says nothing, and the call has succeeded all the same.
 
