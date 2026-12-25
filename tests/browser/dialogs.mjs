@@ -3,7 +3,7 @@
 // node dialogs.mjs <chrome|vivaldi> <click|real|itself|frames|ordinary> [part of a name]
 import fs from "node:fs"
 import path from "node:path"
-import { load, report, said, sleep, suite, until, withLab } from "./lab.mjs"
+import { load, report, said, sleep, SLOWER, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve, to } from "./own-site.mjs"
 
@@ -44,7 +44,7 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
   if (how === "click") {
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/p") })
     for (const id of ["print", "tel", "own", "mail", "script", "window"]) {
-      const before = seen().length, r = await a.ask({ do: "click", tab, selector: `#${id}`, timeoutMs: 5000 })
+      const before = seen().length, r = await a.ask({ do: "click", tab, selector: `#${id}`, timeoutMs: 5000 * SLOWER })
       await sleep(700)
       cases[`a click on ${id}`] = { pass: r.error === "not_supported" && (/^(tel|own|mail)$/.test(id) ? /^this starts another program/ : /handoff/).test(r.message) && seen().length === before, click: said(r), message: r.message, started: seen().slice(before) }
     }
@@ -61,7 +61,7 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
   } else if (how === "real") {
     const us = await ours(lab), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/p") })
     await us.tell("setRealClicks", { site: "shop.test", on: true })
-    const r = await a.ask({ do: "click", tab, selector: "#script", real: true, timeoutMs: 8000 })
+    const r = await a.ask({ do: "click", tab, selector: "#script", real: true, timeoutMs: 8000 * SLOWER })
     await sleep(1000)
     cases["a real click starts no program"] = { pass: r.error === "not_supported" && /wanted to print/.test(r.message) && !seen().length, click: said(r), message: r.message, started: seen() }
   } else if (how === "ordinary") {
@@ -87,23 +87,23 @@ const out = await withLab(kind, /^(click|real|ordinary)$/.test(how) ? { args: DE
     cases["nor one that the user keeps"] = { pass: ms.kept < ms.user * 8 + 100, ms }
     await inPage(kept, "go()").catch(() => {})
     await sleep(2500)
-    const after = await a.ask({ do: "read", tab, timeoutMs: 5000 }).catch((e) => ({ error: e.message }))
+    const after = await a.ask({ do: "read", tab, timeoutMs: 5000 * SLOWER }).catch((e) => ({ error: e.message }))
     cases["a frame that goes to another program in a kept tab leaves the browser up"] = { pass: /Log in/.test(after.outline ?? ""), read: said(after) }
   } else if (how === "frames") {
     // One window that opens spoils the rest, so the first that fails says where to look.
     for (const [i, name] of names.entries()) if (name.includes(only)) for (const way of ["way", "self"]) {
       const before = seen().length, { tab } = await a.must({ do: "open", url: site.at("shop.test", `/${way}${i}`) })
-      const r = way === "way" ? await a.ask({ do: "click", tab, selector: "#b", timeoutMs: 5000 }) : undefined
+      const r = way === "way" ? await a.ask({ do: "click", tab, selector: "#b", timeoutMs: 5000 * SLOWER }) : undefined
       await sleep(way === "way" ? 1100 : 1300)
       cases[`${name}, ${way === "way" ? "after a click" : "by itself"}`] = { pass: seen().length === before && r?.error !== "timeout", click: r && said(r), message: r?.message, started: seen().slice(before) }
-      await a.ask({ do: "close", tab, timeoutMs: 3000 })
+      await a.ask({ do: "close", tab, timeoutMs: 3000 * SLOWER })
     }
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/ordinary") }), { outline } = await a.must({ do: "read", tab })
     cases["ordinary frames load as before"] = { pass: ["Receipt", "Written"].every((t) => outline.includes(t)), outline }
   } else for (const id of ["print", "tel", "own", "mail", "frame"]) {
-    const before = seen().length, open = await a.ask({ do: "open", url: site.at("shop.test", `/${id}`), timeoutMs: 6000 })
+    const before = seen().length, open = await a.ask({ do: "open", url: site.at("shop.test", `/${id}`), timeoutMs: 6000 * SLOWER })
     await sleep(1500)
-    const { outline = "" } = open.tab === undefined ? {} : await a.ask({ do: "read", tab: open.tab, timeoutMs: 3000 })
+    const { outline = "" } = open.tab === undefined ? {} : await a.ask({ do: "read", tab: open.tab, timeoutMs: 3000 * SLOWER })
     cases[`the page itself: ${id}`] = { pass: seen().length === before && outline.includes("went on"), open: said(open), outline, started: seen().slice(before) }
   }
   return { kind, version: lab.version, load: load(), cases, user: calm ?? await user() }

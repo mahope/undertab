@@ -1,5 +1,5 @@
 // Files on a field, without a file chooser: does the page get them? node upload.mjs <vivaldi|chrome>
-import { report, suite, until, withLab } from "./lab.mjs"
+import { report, SLOWER, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours, question } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
@@ -59,10 +59,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   // Frameworks: the model has the file, not only the field.
   for (const name of ["react", "vue", "angularjs", "angular"]) {
     const app = (await a.must({ do: "open", url: `${lab.site.url}/upload-app?lib=${name}` })).tab
-    await a.must({ do: "wait", tab: app, for: { selector: "#file" }, timeoutMs: 8000 })
+    await a.must({ do: "wait", tab: app, for: { selector: "#file" }, timeoutMs: 8000 * SLOWER })
     for (const where of ["#file", "#press"]) {
       const r = await a.ask({ do: "upload", tab: app, selector: where, files: [one] })
-      const has = await a.ask({ do: "wait", tab: app, for: { text: "model has letter.txt 13" }, timeoutMs: 3000 })
+      const has = await a.ask({ do: "wait", tab: app, for: { text: "model has letter.txt 13" }, timeoutMs: 3000 * SLOWER })
       same(`${name}, by ${where === "#file" ? "the field" : "the button"}`, [r.message ?? r.files, has.met ?? has.error], [[{ name: "letter.txt", size: 13 }], true])
       await a.ask({ do: "click", tab: app, selector: "#clear" })
     }
