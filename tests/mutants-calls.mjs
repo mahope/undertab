@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, "..")
 const MUTANTS = [
   ["the signature is not checked", "keys.js", /if \(![^;\n]*crypto\.subtle\.verify[^;\n]*\)/, "if (await crypto.subtle.verify('HMAC', key, new Uint8Array(32), new Uint8Array(1)))", "nobody is let in"],
   ["a repeated seq is let in", "keys.js", " || seq <= this.last", "", "nobody is let in"],
-  ["a call from another session is let in", "calls.js", "m.session !== c.session.id", "false", "a call from an old session"],
+  ["a call from another session is let in", "calls.js", /m\.session !== c\.session\.id(?=\)\s*return this\.refuse\(client, about)/, "false", "a call from an old session"],
   ["a client that has not said hello borrows a session", "calls.js", "const c = this.clients.get(client);\n        if (!c ||", "const c = this.clients.get(client) ?? [...this.clients.values()][0];\n        if (!c ||", "a call from an old session"],
   ["unknown fields in a call are let in", "calls.js", "if (!Object.hasOwn(checks, name))", "if (false)", "fields nobody knows"],
   ["unknown fields outside the signature are let in", "calls.js", /m\.type !== "call" \|\| !only\(m, \[[^\]]*\]\)/, 'm.type !== "call"', "fields nobody knows"],
