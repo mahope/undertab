@@ -42,7 +42,8 @@ const MUTANTS = [
   ["a browser that cannot be told leaves its key", "serve.blood", "write_out_no_sigpipe(out)", "write_out(out)", "the host saves for the extension alone", "knock"],
   ["others can read a new key", "keep.blood", "create(path, 0o600)", "create(path, 0o644)", "one call and one yes", "knock"],
   ["asks though somebody has named the key's file", "main.blood", "let knocks = o.key_file is .None", "let knocks = true", "a key file that somebody has named", "knock"],
-  ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.knock_for) }", "if false { other_folder(file, c.knock_for) }", "the old key works until the yes", "knock"],
+  ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.agent, c.knock_for) }", "if false { other_folder(file, c.agent, c.knock_for) }", "the old key works until the yes", "knock"],
+  ["any place a host names for a key is repeated", "call.blood", "if is_key_place(theirs, agent)", "if true", "whoever answers at the port", "knock"],
   ["a false host can keep the door shut for ever", "call.blood", "if c.waits is .Some(_) { return }", "", "whoever answers at the port", "knock"],
 ]
 
