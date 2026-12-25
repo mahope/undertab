@@ -1,6 +1,6 @@
 /**
  * Runs in `code-room.html`, the closed room for an agent's code. The page has no origin, so it shares no storage,
- * cookies or channels with anything. Its rules (`sandbox` in the manifest) allow no net, no windows and no frames,
+ * cookies or channels with anything. Its rules (`sandbox` in the manifest) allow no requests, no windows and no frames,
  * and it knows nothing of the extension. It is made for one piece of code and goes when that has answered.
  */
 (() => {

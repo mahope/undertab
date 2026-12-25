@@ -7,7 +7,8 @@
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
 # Each script takes about a minute at most. On a busy machine SLOWER=3 gives it three times as long before
-# it is given up. What the tests measure and ask for stays the same.
+# it is given up, and a whole number is needed. In `hangs` a password field may then also be unknown for
+# longer, so the result that counts for that one is from a run without it.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."

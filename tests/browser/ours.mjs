@@ -42,7 +42,7 @@ export async function ours(lab) {
   /** One of our pages in a tab behind the user's. */
   const page = async (name) => {
     // Right after a start Vivaldi may lose a new tab, or put another in its place later still. Then it is opened again.
-    for (let tries = 3; ; tries--) try { return await opened(name) } catch (e) { if (tries === 1) throw e }
+    for (let tries = 3; ; tries--) try { return await opened(name) } catch (e) { if (tries === 1) throw e; console.error(`${name} is opened again: ${e.message}`) }
   }
   const opened = async (name) => {
     const before = new Set((await targets()).map((t) => t.targetId)), url = `${lab.origin}${name}`

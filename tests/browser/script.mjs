@@ -3,6 +3,7 @@
 // node script.mjs <vivaldi|chrome> [run|shut|ends|seen]
 import dgram from "node:dgram"
 import fs from "node:fs"
+import net from "node:net"
 import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -11,11 +12,12 @@ const [kind, part = "run"] = process.argv.slice(2), CARD = "4111 1111 1111 1111"
 const site = await serve({
   "/page": (u) => `<title>page</title><h1 id=h>Heading</h1><input id=i value=written><input id=pw type=password value=pw-Zebra><input id=otp autocomplete=one-time-code value=904417>
 <input id=card value="${CARD}"><input type=hidden id=token value=token-Lynx><textarea id=ta>written</textarea>
-<textarea id=recovery aria-label="One-time code">code-Puma</textarea><select id=pin><option>pin-1<option selected>pin-2</select><div id=password contenteditable role=textbox aria-label=Password>pw-<b>Edit</b></div><div id=note contenteditable>a note</div><input type=checkbox id=c><select id=s><option>one<option>two</select>
+<textarea id=recovery aria-label="One-time code">code-Puma</textarea><select id=pin><option>pin-1<option selected>pin-2</select><div id=password contenteditable role=textbox aria-label=Password>pw-<b>Edit</b></div><div id=note contenteditable>a note</div><x-field id=xf type=password value=pw-Host data-was=pw-Older></x-field><x-code id=xc value=5063></x-code><div id=says class=plain data-state="{&quot;p&quot;:&quot;pw-Zebra&quot;}" data-card="${CARD.replaceAll(" ", "")}" data-fine=fine></div><input type=password id=pw2 value=pw-Now data-first=pw-First><input type=checkbox id=c><select id=s><option>one<option>two</select>
 <a id=a href="/there?x=1">there</a><div id=host></div><table><tr><td>1<td>2<tr><td>3<td>4</table>
 <iframe src="/inner"></iframe><iframe src="http://pay.test:${u.port}/inner"></iframe><iframe id=no src="http://blocked.test:${u.port}/inner?secret=in-address"></iframe>
 <script>window.ofPage="page variable";Array.prototype.map=()=>"trapped";document.querySelector=()=>"trapped";JSON.stringify=()=>"trapped"
-i.value="now";ta.value="now too";c.checked=true;s.selectedIndex=1;host.attachShadow({mode:"closed"}).innerHTML="<b id=in>in the shadow</b><input id=spw type=password value=pw-Shadow>"</script>`,
+i.value="now";ta.value="now too";c.checked=true;s.selectedIndex=1;host.attachShadow({mode:"closed"}).innerHTML="<b id=in>in the shadow</b><input id=spw type=password value=pw-Shadow>"
+xf.attachShadow({mode:"closed"}).innerHTML="<input type=password value=pw-Host>";xc.attachShadow({mode:"open"}).innerHTML="<input maxlength=1 value=5><input maxlength=1 value=0><input maxlength=1 value=6><input maxlength=1 value=3>"</script>`,
   "/inner": (u) => `<title>inner of ${u.hostname}</title><p id=p>inside ${u.hostname}</p>`,
   "/rules": () => `<title>rules</title><meta name=author content=Anna><meta http-equiv=Content-Security-Policy content="script-src 'self'"><meta http-equiv=refresh content="600;url=/inner"><p>text`,
   "/opens": () => `<title>opens</title><a id=go href="/inner?opened" target=_blank>Open</a>`,
@@ -47,8 +49,11 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("where a link leads", await run("return [document.getElementById('a').href, document.baseURI]"), [site.at("shop.test", "/there?x=1"), site.at("shop.test", PAGE)])
     same("a closed shadow root", await run("return document.getElementById('host').shadowRoot.getElementById('in').textContent"), "in the shadow")
     const all = await run("const all = (n) => [...n.querySelectorAll('*')].flatMap((e) => [...[...e.attributes].map((x) => x.value), e.value ?? '', ...(e.shadowRoot ? all(e.shadowRoot) : [])]); return document.documentElement.outerHTML + all(document).join()")
-    same("no password, code, card or hidden value is in it", ["pw-Zebra", "pw-Shadow", "904417", CARD, "token-Lynx", "code-Puma", "Edit"].filter((x) => all.includes(x)), [])
+    same("no password, code, card or hidden value is in it", ["pw-Zebra", "pw-Shadow", "904417", CARD, "token-Lynx", "code-Puma", "Edit", "pw-Host", "pw-Older", "pw-First", "pw-Now", "5063", CARD.replaceAll(" ", "")].filter((x) => all.includes(x)), [])
     same("nor what is chosen in a secret list, but what is in other fields", await run("return [document.getElementById('pin').value, document.querySelectorAll('#pin [selected]').length, document.getElementById('note').textContent]"), ["pin-1", 0, "a note"])
+    const shown = (await a.must({ do: "read", tab })).outline
+    same("a code in one field for each digit is not shown by `read` either", [/= "?[5063]"?$/m.test(shown), shown.split("(hidden)").length > 4], [false, true])
+    same("but what an element says of other things is", await run("const e = document.getElementById('says'); return [e.className, e.dataset.fine, document.getElementById('xf').id]"), ["plain", "fine", "xf"])
     same("nor the address of a refused frame, nor the page's programs", ["in-address", "blocked.test", "page variable"].filter((x) => all.includes(x)), [])
     same("the page's variables are not there, and what it has changed is not used", await run("return [typeof ofPage, [1, 2].map((x) => x * 2), document.querySelector('h1').tagName]"), ["undefined", [2, 4], "H1"])
     same("the page does not notice", [await run("document.getElementById('h').textContent = 'Changed'; document.body.append('more'); return document.getElementById('h').textContent"), (await a.must({ do: "read", tab })).outline.includes("Changed")], ["Changed", false])
@@ -113,6 +118,17 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     }
     await us.inHidden(`const {id}=await chrome.tabs.create({url:${JSON.stringify(site.at("shop.test", "/inner"))},active:false});await new Promise((ok)=>setTimeout(ok,800));await chrome.scripting.executeScript({target:{tabId:id},world:"MAIN",args:[${calls.address().port}],func:async(port)=>{const c=window.c=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:"+port}]});c.createDataChannel("x");await c.setLocalDescription(await c.createOffer())}})`)
     const inside = called
+    // Whether the browser opens a connection for a hint, which no rule of a page speaks of. Told, not judged.
+    let met = 0
+    const door = net.createServer((s) => { met++; s.destroy() })
+    await new Promise((ok) => door.listen(0, "127.0.0.1", ok))
+    const hint = (port) => `document.head.append(Object.assign(document.createElement("link"),{rel:"preconnect",href:"http://127.0.0.1:${port}"}))`
+    await run(`${hint(door.address().port)};await new Promise((ok)=>setTimeout(ok,2000))`)
+    const fromRoom = met
+    await us.inHidden(`const {id}=await chrome.tabs.create({url:${JSON.stringify(site.at("shop.test", "/inner"))},active:false});await new Promise((ok)=>setTimeout(ok,800));await chrome.scripting.executeScript({target:{tabId:id},func:()=>{${hint(door.address().port)}}})`)
+    await until(() => met > fromRoom, "", 4000).catch(() => {})
+    lab.hints = { "from the room": fromRoom > 0, "from an ordinary page": met > fromRoom }
+    door.close()
     called = 0
     await until(() => called, "", 4000).catch(() => {})
     // Chrome has no rule against such calls. What is told here is only that it is still so.
@@ -220,7 +236,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("one from before the extension started again", (await again.ask({ do: "script", tab, code: "return 1" })).error, "not_supported")
     told = undefined
   }
-  return { kind, version: lab.version, load: load(), ...(lab.ms && { ms: lab.ms }), ...(lab.calls && { callsToOtherMachines: lab.calls }), ...(told && { user: told }), cases }
+  return { kind, version: lab.version, load: load(), ...(lab.ms && { ms: lab.ms }), ...(lab.calls && { callsToOtherMachines: lab.calls, hintsToOtherMachines: lab.hints }), ...(told && { user: told }), cases }
 })
 report(out)
 site.close()
