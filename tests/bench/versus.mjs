@@ -39,20 +39,23 @@ const out = await withLab(kind, { instead, args: [`--remote-debugging-port=${DEB
   await sleep(IDLE_MS)
   const after = usage(), idle = { code: after.code, kb: after.kb, cpu: Object.fromEntries(Object.entries(after.cpu).map(([k, v]) => [k, v - before.cpu[k]])) }
 
+  /** What the user's tab holds and has noticed, where nobody types meanwhile. */
+  const { user } = lab.site, userOf = (from) => ({ holds: user.value.slice(0, 200), noticed: user.events.slice(from) })
   const tasks = {}
   let run = 0
   if (agent) for (const [name, task] of Object.entries(TASKS)) {
-    const all = [], failed = []
+    const all = [], failed = [], heard = user.events.length
     for (let i = -WARM; i < ROUNDS; i++) {
-      const a = agent(), from = usage().cpu
+      const a = agent(), from = usage().cpu, before = failed.length
       lab.last = `${name} ${++run}`
       try { const nr = run; await task(a, (p) => site.at("shop.test", p), run, () => site.done.get(String(nr))) } catch (e) { failed.push(`${e.message.slice(0, 150)} … ${e.message.slice(-500)}`) }
       if (a.tab) await a.close()
       const to = usage().cpu
-      if (i >= 0) all.push({ ms: a.ms, calls: a.calls, reads: a.reads, writes: a.writes, cpu: to.all - from.all, own: to.program + to.extension - from.program - from.extension })
+      // Only what was done right has a time.
+      if (i >= 0 && failed.length === before) all.push({ ms: a.ms, calls: a.calls, reads: a.reads, writes: a.writes, cpu: to.all - from.all, own: to.program + to.extension - from.program - from.extension })
       if (failed.length > 2) break
     }
-    tasks[name] = { rounds: all.length, failed, ...(all.length && Object.fromEntries(Object.keys(all[0]).map((k) => [k, middle(all.map((x) => x[k]))]))) }
+    tasks[name] = { rounds: all.length, failed, user: userOf(heard), ...(all.length && Object.fromEntries(Object.keys(all[0]).map((k) => [k, middle(all.map((x) => x[k]))]))) }
   }
   // Memory that nobody uses any more is given back after a while, and not at the same time in every run.
   const worked = usage().kb

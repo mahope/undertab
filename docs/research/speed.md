@@ -103,7 +103,7 @@ Measured 2026-12-25 against version 0.5.2, the published program and extension (
 |---|---|
 | Are fields filled in right? | In Chrome **both**: we 52 of 52, Browse 51. In Vivaldi **we 52, Browse 28**, and 22 of its 24 mistakes were told as done |
 | Is the user left alone? | In Chrome **both**. In Vivaldi **not by Browse**: text for its fields ended in the field where the user was writing |
-| At least five times as fast? | **On most things, not on all.** 4.3 to 10.6 times as fast on whole tasks, about 7 on single fields |
+| At least five times as fast? | **On most things, not on all.** 4.5 to 10.7 times as fast on whole tasks, about 7 on single fields |
 | Less disk? | **Yes**, 2.4 MB and 13.0 MB |
 | Less memory? | **The program, 0.9 MB and 10 to 17 MB.** With the browser counted in, the difference is small once it has rested, and in Vivaldi we can use more right after work |
 | Less processor time? | **Yes, but not five times**: about a third in the programs and extensions themselves, and 15 to 50 % less when the browser is counted in |
@@ -130,25 +130,27 @@ In Vivaldi the browser sends what an extension types through the debugger to the
 
 ### Whole tasks
 
-`tests/bench/versus.mjs`, median milliseconds in all calls of a task. In Chrome 7 rounds twice for each way of using Browse, and 12 rounds twice for us; in Vivaldi 5 and 7 rounds. We show the faster way. The hand got one round, so take that column as a hint.
+`tests/bench/versus.mjs`, median milliseconds in all calls of a task. In Chrome 7 rounds twice for each way of using Browse, and 12 rounds twice for us; in Vivaldi 5 and 7 rounds. We show the faster way. Three rounds before those do not count, and neither do rounds that went wrong. The hand got one round, so take that column as a hint.
 
 | Task | Chrome: Undertab | Browse | | hand | Vivaldi: Undertab | Browse | |
 |---|---|---|---|---|---|---|---|
-| Search and read | 190 | 971 | 5.1 × | 3,049 | 247 | 1,074 | 4.3 × |
-| Form, 12 fields | 236 | 2,515 | 10.6 × | 6,339 | 280 | fails | |
+| Search and read | 190 | 971 | 5.1 × | 3,049 | 247 | fails | |
+| Form, 12 fields | 236 | 2,515 | 10.7 × | 6,339 | 280 | fails | |
 | Purchase, three steps | 435 | 3,403 | 7.8 × | 9,306 | 530 | 3,545 | 6.7 × |
 | One row of 300 | 322 | 1,442 | 4.5 × | fails | 323 | 1,576 | 4.9 × |
 | Clean up 10 of 25 | 626 | 4,767 | 7.6 × | 9,025 | 690 | 5,045 | 7.3 × |
 
-What a model reads and writes for it, in characters:
+"Fails" is three rounds out of three. In Vivaldi the word to search for and the first fields of the form ended in the field where the user was writing. The purchase and the row go well there because each begins with a click in the tab: that takes the keyboard from the user, and what is typed then comes to the right place. This is what we take from the results and from [what we found earlier](upstream-browse.md#vivaldi-keyboard-routing); we have not followed it inside Browse. With the hand on, the click on `Edit` in the long table did nothing in three of three rounds, and searching failed in one of four. We have not looked into why.
+
+What a model reads for it, and in brackets what it writes, in characters:
 
 | Task | Calls: Undertab | plain | script | Reads: Undertab | plain | script |
 |---|---|---|---|---|---|---|
-| Search and read | 3 | 7 | 3 | 6,036 | 4,856 | **4,408** |
-| Form, 12 fields | 2 | 5 | 2 | 2,672 | 2,616 | **1,200** |
-| Purchase, three steps | 6 | 15 | 6 | 6,213 | 4,772 | **3,223** |
-| One row of 300 | 3 | 7 | 5 | **907** | 1,855 | 4,195 |
-| Clean up 10 of 25 | 2 | 13 | 2 | **3,864** | 4,660 | 4,608 |
+| Search and read | 3 | 7 | 3 | 6,036 (194) | 4,856 (242) | **4,408** (326) |
+| Form, 12 fields | 2 | 5 | 2 | 2,672 (748) | 2,616 (587) | **1,200** (688) |
+| Purchase, three steps | 6 | 15 | 6 | 6,213 (692) | 4,772 (719) | **3,223** (882) |
+| One row of 300 | 3 | 7 | 5 | **907** (223) | 1,855 (303) | 4,195 (516) |
+| Clean up 10 of 25 | 2 | 13 | 2 | **3,864** (412) | 4,660 (476) | 4,608 (450) |
 | The list of tools, once | 1 | 1 | 1 | 21,019 | 54,769 | **9,982** |
 
 **Here Browse is better.** Its answers are shorter in three of the five tasks: it shows the main part of a page and says what it left out. With the script tool its list of tools is half of ours.
@@ -160,14 +162,14 @@ What a model reads and writes for it, in characters:
 | Program | 1.54 MB | 12.49 MB |
 | Extension, unpacked | 0.86 MB | 0.54 MB |
 
-Memory in MB that belongs to the processes alone, after seven rounds of the five tasks in Chrome and six in Vivaldi. "Rested" is 40 seconds later. The browser with an empty extension uses 349 to 357 in Chrome and 410 in Vivaldi.
+Memory in MB that belongs to the processes alone, after the five tasks, 7 to 12 rounds of each in Chrome and 2 to 25 in Vivaldi. The code of a program that is in memory comes on top: 6 to 7 for ours and 14 to 17 for Browse. "Rested" is 40 seconds later. The browser with an empty extension uses 349 to 357 in Chrome and 410 in Vivaldi.
 
 | | Undertab | Browse |
 |---|---|---|
-| The program | 0.9 to 1.1 | 10 to 17 |
-| Chrome with all of it, right after work | 403 to 432 | 550 to 567 |
-| Chrome with all of it, rested | 389 | 397 to 402 |
-| Vivaldi with all of it, right after work | 497 to 553 | 482 to 508 |
+| The program, without its code | 0.9 to 1.1 | 10 to 17 |
+| Chrome with all of it, right after work | 403 to 432 | 548 to 567 |
+| Chrome with all of it, rested | 378 to 389 | 394 to 402 |
+| Vivaldi with all of it, right after work | 497 to 572 | 482 to 508 |
 | Vivaldi with all of it, rested | 462 to 477 | 479 to 495 |
 
 After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why.

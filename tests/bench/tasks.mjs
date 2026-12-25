@@ -26,6 +26,7 @@ export const TASKS = {
     let text = await a.look()
     await a.all([{ do: "fill", ref: ref(text, '"Search the site"'), text: "hill" }, { do: "click", ref: ref(text, 'button "Search"') }])
     text = await a.look()
+    must(text.replaceAll("\\", ""), 'about "hill"')
     await a.all([{ do: "click", ref: ref(text, 'link "Klintetop"') }])
     must((await a.look()).replace("Height: ", "Height | "), "Height | 1259 m")
   },
@@ -60,6 +61,7 @@ export const TASKS = {
     must(text, "Total: 948 kr.")
     await a.all([{ do: "click", ref: ref(text, 'button "Place order"') }])
     must(await a.look(), `number ${5000 + run}`)
+    for (const n of ["name", "email", "address", "zip", "city"]) if (done().address[n] !== VALUES[n]) throw new Error(`the address came with ${JSON.stringify(done().address)}`)
     if (done().ordered !== 1 || done().way !== "home") throw new Error(`ordered ${JSON.stringify(done())}`)
   },
 
