@@ -382,7 +382,6 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     const { fields } = work, target = await allow(work, "Script"), r = await rules, frames = await survey(target)
     const frame = fields.frame === undefined ? frames.find((f) => f.path === "") : named(frames, fields.frame as string)
     if (!frame) throw new Failure("page_gone", "the page went away")
-    if (frame.why) throw refused(frame.why)
     await noted(work)
     return runCode(target, frame, fields.code as string, async () => !r.notes.get(target.tab)?.unseen || (await chrome.tabs.get(target.tab)).active)
   },

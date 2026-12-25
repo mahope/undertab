@@ -58,7 +58,7 @@ test("there is one tool for each action, with the protocol's fields and honest h
     for (const f of Object.values(t.inputSchema.properties)) assert.ok(f.description, t.name)
   }
   const with_ = (hint) => tools.filter((t) => t.annotations[hint]).map((t) => t.name).sort()
-  assert.deepEqual(with_("readOnlyHint"), ["list", "read", "screenshot", "wait"])
+  assert.deepEqual(with_("readOnlyHint"), ["list", "read", "screenshot", "script", "wait"])
   assert.deepEqual(tools.filter((t) => !t.annotations.destructiveHint && !t.annotations.readOnlyHint).map((t) => t.name).sort(), ["cancel", "handoff"])
   assert.deepEqual(tools.filter((t) => !t.annotations.openWorldHint).map((t) => t.name).sort(), ["cancel", "handoff"])
   assert.ok(tools.every((t) => Object.keys(t.annotations).length === 3))

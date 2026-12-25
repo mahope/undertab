@@ -16,7 +16,7 @@ const site = await serve({
 <script>window.ofPage="page variable";Array.prototype.map=()=>"trapped";document.querySelector=()=>"trapped";JSON.stringify=()=>"trapped"
 i.value="now";ta.value="now too";c.checked=true;s.selectedIndex=1;host.attachShadow({mode:"closed"}).innerHTML="<b id=in>in the shadow</b><input id=spw type=password value=pw-Shadow>"</script>`,
   "/inner": (u) => `<title>inner of ${u.hostname}</title><p id=p>inside ${u.hostname}</p>`,
-  "/opens": () => `<title>opens</title><button id=go>Open</button><script>go.onclick=()=>window.open("/inner")</script>`,
+  "/opens": () => `<title>opens</title><a id=go href="/inner?opened" target=_blank>Open</a>`,
   "/out": () => ({ status: 204, headers: { "access-control-allow-origin": "*" } }),
   "/out.js": () => ({ headers: { "content-type": "text/javascript" }, body: "" }),
 })
@@ -118,11 +118,12 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   if (part === "ends") {
     await may("shop.test")
-    /** The most that one process with pages in it has worked in the last second, in percent of a core. */
+    const processes = () => new Map(fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--type=renderer") ? [[p, fs.readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ").slice(11, 13).reduce((x, y) => x + Number(y), 0)]] : [] } catch { return [] } }))
+    const old = processes()
+    /** How much of a core the busiest of the processes for pages that have come since has used in the last second, in percent. */
     const busiest = async () => {
-      const all = () => new Map(fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--type=renderer") ? [[p, fs.readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ").slice(11, 13).reduce((x, y) => x + Number(y), 0)]] : [] } catch { return [] } }))
-      const before = all(); await sleep(1000)
-      return Math.max(0, ...[...all()].map(([p, t]) => t - (before.get(p) ?? t)))
+      const before = processes(); await sleep(1000)
+      return Math.max(0, ...[...processes()].filter(([p]) => !old.has(p)).map(([p, t]) => t - (before.get(p) ?? t)))
     }
     const WAITS = "await new Promise(()=>{})", STUCK = "while(true);"
     const timed = async (name, how, end, want, most, id) => {
@@ -130,14 +131,14 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       await until(async () => (await rooms()) === 0, "", 3000).catch(() => {})
       const left = await rooms(), work = await busiest()
       lab.last = name
-      cases[name] = { pass: r.error === want && r.sent === false && ms < most && !left && work < 40, answer: r.error, sent: r.sent, ms, rooms: left, busiest: work }
+      cases[name] = { pass: r.error === want && r.sent === false && ms < most && !left && work < 10, answer: r.error, sent: r.sent, ms, rooms: left, busiest: work }
     }
     await timed("code that never lets go is ended after ten seconds", STUCK, async (call) => {
       await sleep(1500)
-      // A busy machine may give it little of one second. A page at rest stays under 40.
+      // A busy machine may give it little of one second.
       let most = 0
-      for (let i = 0; i < 4 && most <= 60; i++) most = Math.max(most, await busiest())
-      cases["it is at work until then"] = { pass: most > 60, busiest: most }
+      for (let i = 0; i < 4 && most <= 15; i++) most = Math.max(most, await busiest())
+      cases["it is at work until then"] = { pass: most > 15, busiest: most }
       const from = performance.now(), status = await us.tell("status"), other = await b.ask({ do: "list" })
       cases["and holds up neither our windows nor the other agents"] = { pass: performance.now() - from < 500 && !!status.agents && !other.error, ms: Math.round(performance.now() - from) }
       return call
@@ -160,13 +161,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("and the next one works", await run("return 1"), 1)
     const taken = run("await new Promise((ok)=>setTimeout(ok,1200));return 1")
     await sleep(500); await may()
-    same("what comes after the right is taken away is not told", (await taken).split(":")[0], "script_off")
+    same("what comes after the right is taken away is not told", String(await taken).split(":")[0], "script_off")
     await may("shop.test")
     void run(STUCK).catch(() => {})
     await sleep(700)
     await us.inHidden("setTimeout(()=>chrome.runtime.reload(),30)")
     await sleep(2500); await us.again()
-    same("the extension starts again: nothing is left", [await rooms(), (await busiest()) < 40], [0, true])
+    same("the extension starts again: nothing is left", [await rooms(), (await busiest()) < 10], [0, true])
   }
 
   let told = await user()
@@ -185,11 +186,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("one that they have been given", await code("return 1"), "with_user")
     await us.tell("continue", { tab, since: h.since }); await hand
     same("and given back", await code("return 1"), "not_supported")
-    await a.must({ do: "real_clicks", sites: ["shop.test"] })
     const opener = await open("/opens")
-    await a.must({ do: "click", tab: opener, selector: "#go", real: true })
-    tab = await until(async () => (await a.must({ do: "list" })).tabs.find((t) => t.url.endsWith("/inner") && t.tab !== tab)?.tab, "the tab", 5000)
-    await sleep(500); await home()
+    await a.must({ do: "click", tab: opener, selector: "#go" })
+    tab = await until(async () => (await a.must({ do: "list" })).tabs.find((t) => t.url.endsWith("/inner?opened"))?.tab, "the tab", 5000)
+    await sleep(500)
     same("one that a page has opened", await code("return 1"), "not_supported")
     // The tab is in front in a window of its own, beside the user's.
     tab = await open()

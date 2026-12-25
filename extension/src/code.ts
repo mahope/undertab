@@ -6,6 +6,7 @@
  * that is in no tab. The room is made for one piece of code, and is gone when that has answered, has had its time,
  * or is stopped.
  */
+import { refused } from "./acts.js"
 import { Failure } from "./calls.js"
 import { limited, prepare, type Frame, type Target } from "./page-access.js"
 
@@ -32,7 +33,8 @@ const asCopy = () => {
 
 /** `seen` says whether the user has had the tab in front. */
 export async function runCode(target: Target, frame: Frame, code: string, seen: () => Promise<boolean>): Promise<{ returned: unknown }> {
-  const { tab, signal, judge } = target
+  const { tab, signal } = target, must = () => { const why = target.judge(frame.touches); if (why) throw refused(why) }
+  must()
   if (await seen()) throw new Failure("not_supported", SEEN)
   const copy = await limited(target, 8_000, async () => {
     await prepare(tab, frame)
@@ -60,8 +62,7 @@ export async function runCode(target: Target, frame: Frame, code: string, seen: 
       return chrome.runtime.sendMessage<{ job: Job }, Said | undefined>({ job: { id, code, ...copy } })
     })()])
     // The user may have closed the site, or taken the right away, while it ran.
-    const why = judge(frame.touches)
-    if (why) throw new Failure(why, "this is no longer allowed")
+    must()
     if (said?.json === undefined) throw new Failure("failed", said?.threw === undefined ? "the code ended without an answer" : `the code threw: ${said.threw.slice(0, MOST_ERROR)}`)
     if (said.json.length > MOST) throw new Failure("failed", `what the code returned is over ${MOST.toLocaleString("en")} characters`)
     return { returned: JSON.parse(said.json) }

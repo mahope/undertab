@@ -132,8 +132,8 @@ export class Rules {
   async handOver(tab: number, message: string, site: string): Promise<void> {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
-    note.withUser = { message, site, since: Date.now() }
     delete note.unseen
+    note.withUser = { message, site, since: Date.now() }
     await this.save()
   }
   /** Continue. `since` says which handover the user was looking at. */
