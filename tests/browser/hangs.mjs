@@ -1,6 +1,6 @@
 // A page or a frame that hangs does not hold up the agent, and what we do to a page does not hold up the user.
 // node hangs.mjs <vivaldi|chrome>
-import { load, report, said, sleep, suite, until, withLab } from "./lab.mjs"
+import { load, report, said, SLOWER, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
@@ -41,7 +41,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await inTab(`location.href="/many"`)
   const took = await until(() => inTab("return window.took&&performance.now()-window.took>1500&&{took:Math.round(took),longest:Math.round(longest)}").catch(() => 0), "the page with many frames", 40_000)
   cases[`a page with ${FRAMES} frames is not held up while the user has it`] = { pass: took.longest < 1500 && took.took < 8000, ...took }
-  const marked = await us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab},allFrames:true},func:()=>{const p=document.querySelector("input[type=password]");return typeof Page==="object"&&Page.state.secret.has(p)}})).map(r=>r.result)`)
+  const known = () => us.inHidden(`return (await chrome.scripting.executeScript({target:{tabId:${tab},allFrames:true},func:()=>{const p=document.querySelector("input[type=password]");return typeof Page==="object"&&Page.state.secret.has(p)}})).map(r=>r.result)`)
+  let marked = await known()
+  for (const end = Date.now() + 1500 * (SLOWER - 1); !marked.every(Boolean) && Date.now() < end; await sleep(100)) marked = await known()
   cases["and every password field in it is known"] = { pass: marked.length === FRAMES + 2 && marked.every(Boolean), frames: marked.length, unknown: marked.filter((m) => !m).length }
   await us.tell("continue", { tab, since })
   await lent

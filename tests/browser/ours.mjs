@@ -32,14 +32,15 @@ export async function ours(lab) {
       text: () => run("return document.body.innerText"),
       /** Presses the first button or link with exactly this text, and says whether there was one that could be pressed. */
       press: (text, within = "body") => run(`const b=[...document.querySelectorAll(${JSON.stringify(`${within} button,${within} a,${within} summary`)})].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getClientRects().length);if(!b||b.disabled)return false;b.click();return true`),
-      until: (what, name) => until(() => run(`return ${what}`).catch(() => false), name ?? what, 8000),
+      // A tab that the browser has put another in place of never answers. Without the race, neither would this.
+      until: (what, name) => until(() => Promise.race([run(`return ${what}`).catch(() => false), sleep(3000)]), name ?? what, 8000),
       close: () => send("Target.closeTarget", { targetId }),
     }
     return p
   }
   const targets = async () => (await send("Target.getTargets")).targetInfos
   /** One of our pages in a tab behind the user's. */
-  const page = async (name) => {
+  const page = async (name, tries = 3) => {
     const before = new Set((await targets()).map((t) => t.targetId)), url = `${lab.origin}${name}`
     await send("Target.createTarget", { url, background: true })
     // Vivaldi gives the tab another id right after it is made.
@@ -50,11 +51,12 @@ export async function ours(lab) {
       if (same) return id
       await sleep(200)
     }, name))
-    await p.until("document.readyState==='complete'")
+    // Right after a start Vivaldi may do so later still. Then this one is lost, and another is opened.
+    try { await p.until("document.readyState==='complete'", name) } catch (e) { if (tries > 1) return page(name, tries - 1); throw e }
     return p
   }
   return {
-    page,
+    page: (name) => page(name),
     /** The page that opens under the icon or at start, if it is there. */
     find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
     targets,
