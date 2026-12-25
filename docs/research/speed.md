@@ -172,7 +172,7 @@ Memory in MB that belongs to the processes alone, after the five tasks, 7 to 12 
 | Vivaldi with all of it, right after work | 497 to 572 | 482 to 508 |
 | Vivaldi with all of it, rested | 462 to 477 | 479 to 495 |
 
-After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why. The two Vivaldi rows "right after work" are not for equal work either: Browse could not do the search and the form there and was stopped after three failures of each.
+After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why. The numbers for Vivaldi are not for equal work either: Browse could not do the search and the form there and was stopped after three failures of each.
 
 Processor time for a task in Chrome: 470 to 950 ms with us and 700 to 1,550 with Browse, of which our own processes take 50 to 140 and those of Browse 150 to 410. With nothing to do, neither can be told from zero.
 
