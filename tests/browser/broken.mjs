@@ -250,6 +250,7 @@ const M = [
   ["a question for each who asks for the same name", "knock", ["user"], "knock.js", /let it = this\.open\.get\(agent\);/, "let it; for (; this.open.has(agent); agent += \"-x\");"],
   ["letting in can be pressed at once", "knock", ["user"], "guard.js", /const ARM_MS = 1000/, "const ARM_MS = 0", "document.querySelector('.knock .allow:not(:disabled)')"],
   ["letting in can be pressed as the window comes to the front", "knock", ["user"], "guard.js", /it\.at = NaN;/, ";"],
+  ["letting in can be pressed as a window over it goes away", "knock", ["user"], "guard.js", /window\.addEventListener\("focus", again\);/, ""],
   ["letting in can be pressed as its step comes up", "knock", ["first"], "welcome.js", /scrollTo\(0, 0\);[^]*?arm\(\);/, "scrollTo(0, 0);"],
   ["the question is hidden with the other steps", "knock", ["first"], "welcome.js", /:scope > section/, "section", "the question on the first page"],
   ["letting in chosen beforehand", "knock", ["user"], "panel.js", /querySelector\("\.no"\)\.focus\(\)/, 'querySelector(".allow, .yes").focus()'],

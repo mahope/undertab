@@ -18,7 +18,7 @@ const SAVE_MS = 20_000
 export interface Knock { knock: number; agent: string; /** There is an agent of that name already. */ known: boolean; until: number }
 /** One client that waits at the door. The answer is where the key is. */
 export interface AtDoor { until: number; answer: Promise<string>; leave: () => void }
-interface Open { knock: number; agent: string; until: number; waiting: number; /** The user has said yes. */ taken: boolean; answer: Promise<string>; let: (file: string) => void; no: (why: Failure) => void; timer: ReturnType<typeof setTimeout> }
+interface Open { knock: number; agent: string; /** When it was put. */ put: number; until: number; waiting: number; /** The user has said yes. */ taken: boolean; answer: Promise<string>; let: (file: string) => void; no: (why: Failure) => void; timer: ReturnType<typeof setTimeout> }
 
 export class Knocks {
   private readonly open = new Map<string, Open>()
@@ -49,7 +49,7 @@ export class Knocks {
       if (this.open.size >= MOST_OPEN) throw new Failure("too_many_knocks", `${MOST_OPEN} agents wait to be let in already`)
       const { promise, resolve, reject } = Promise.withResolvers<string>()
       promise.catch(() => {})
-      const mine: Open = { knock: ++this.last, agent, until: now + ASK_MS, waiting: 0, taken: false, answer: promise, let: resolve, no: reject, timer: setTimeout(() => this.end(mine, new Failure("ask_expired", "nobody answered within five minutes")), ASK_MS) }
+      const mine: Open = { knock: ++this.last, agent, put: now, until: now + ASK_MS, waiting: 0, taken: false, answer: promise, let: resolve, no: reject, timer: setTimeout(() => this.end(mine, new Failure("ask_expired", "nobody answered within five minutes")), ASK_MS) }
       it = mine
       this.open.set(agent, it)
       this.lately.push(now)
@@ -118,7 +118,7 @@ export class Knocks {
     if (!it) return
     clearTimeout(it.timer)
     this.open.delete(agent)
-    this.lately.pop()
+    this.lately.splice(this.lately.indexOf(it.put), 1)
     it.let(file)
     this.changed()
   }

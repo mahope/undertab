@@ -290,6 +290,20 @@ test("the user is asked once for each name, about few at a time, and not again s
   } finally { mock.timers.reset() }
 })
 
+test("a yes to an old question leaves the newer one in the count", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1e12 })
+  try {
+    const { k } = questions()
+    k.join("a"); mock.timers.tick(200_000)
+    k.join("b").leave()
+    await k.letIn(k.list()[0].knock, false, "AskFirst")
+    // The time of the old one would be past by now, that of the newer one is not.
+    mock.timers.tick(450_000)
+    for (const name of ["c", "d", "e", "f", "g"]) k.join(name).leave()
+    assert.throws(() => k.join("h"), failure("not_now"))
+  } finally { mock.timers.reset() }
+})
+
 test("a yes counts once, and a stop takes it back while it is being carried out", async () => {
   let go, wanted
   const { k, state } = questions({ admit: (agent, _, still) => new Promise((ok, no) => { wanted = still; go = () => (still() ? ok(`/keys/${agent}`) : no(new Failure("stopped", ""))) }) })

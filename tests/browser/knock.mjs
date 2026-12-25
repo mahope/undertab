@@ -142,6 +142,17 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.send("Page.bringToFront"); await panel.until("window.seen.length")
     check("nor one as the window comes to the front", await panel.run("return seen[0]"), [true, true])
     await panel.until("document.querySelector('.knock .allow:not(:disabled)')")
+    // Behind another window the page is never hidden, so the browser tells of the focus alone.
+    await panel.run("window.seen=[];window.addEventListener('focus',()=>seen.push([document.hidden,...[...document.querySelectorAll('.knock .allow')].map(b=>b.disabled)]))")
+    const over = await us.inHidden("return (await chrome.windows.create({url:'about:blank',focused:true,left:0,top:0,width:1200,height:900})).id")
+    await panel.until("!document.hasFocus()", "the other window in front"); await sleep(1500)
+    const covered = await panel.run(state)
+    await panel.run("window.seen=[]")
+    await us.inHidden(`await chrome.windows.remove(${over})`)
+    await panel.until("window.seen.length", "the focus to come back")
+    await panel.tap(".knock .allow.main"); await sleep(600)
+    check("nor one as a window that lay over it goes away", [covered, await panel.run("return seen[0]"), await agents(), files()], [[false, false], [false, true, true], [], []])
+    await panel.until("document.querySelector('.knock .allow:not(:disabled)')").catch(() => {}) // Gone if that press was taken.
     // The real window under the icon, and Enter as it opens.
     await a.must({ do: "panel" })
     lab.x("key", "Return"); lab.x("key", "Return"); await sleep(600)

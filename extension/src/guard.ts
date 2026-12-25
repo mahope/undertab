@@ -28,10 +28,13 @@ export function arm(top?: HTMLElement): void {
   }
 }
 // A window that comes to the front is as new to the user as one that has just been made.
-document.addEventListener("visibilitychange", () => {
+function again(): void {
   if (document.hidden) return
   for (const it of guarded.values()) it.at = NaN
   arm()
-})
+}
+document.addEventListener("visibilitychange", again)
+// One that lay behind another window was never hidden. It only gets the focus back.
+window.addEventListener("focus", again)
 /** A card comes up from under the edge, so that one sees where it is from. */
 export const rise = <T extends HTMLElement>(el: T): T => { el.classList.add("rises"); return el }
