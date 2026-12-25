@@ -37,11 +37,13 @@ namespace Page {
       for (let node = get.first(parent); node && size <= MOST; node = get.next(node)) {
         if (node instanceof Text) { size += node.data.length; out.push(node.data) } else if (node instanceof Element) {
           const tag = get.tag(node)
-          if (LEFT_OUT.has(tag)) continue
-          const attrs = told(node, tag), inside = shadow(node)
+          // Rules of the page's own would hold for the code, and could send the room elsewhere.
+          if (LEFT_OUT.has(tag) || (tag === "meta" && attr(node, "http-equiv") !== null)) continue
+          const attrs = told(node, tag), hidden = (node instanceof HTMLTextAreaElement || editingHost(node) === node) && secret(node)
+          const inside = hidden ? null : shadow(node)
           for (const [name, value] of attrs) size += name.length + value.length
           size += 20
-          const within = node instanceof HTMLTextAreaElement ? (secret(node) ? [] : [node.value]) : nodes(node)
+          const within = hidden ? [] : node instanceof HTMLTextAreaElement ? [node.value] : nodes(node)
           if (node instanceof HTMLTextAreaElement) size += node.value.length
           const one: Copied = [tag, space.call(node) as string, attrs, within]
           if (inside) one.push(nodes(inside))

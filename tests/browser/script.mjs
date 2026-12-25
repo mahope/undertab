@@ -10,12 +10,14 @@ import { serve } from "./own-site.mjs"
 const [kind, part = "run"] = process.argv.slice(2), CARD = "4111 1111 1111 1111"
 const site = await serve({
   "/page": (u) => `<title>page</title><h1 id=h>Heading</h1><input id=i value=written><input id=pw type=password value=pw-Zebra><input id=otp autocomplete=one-time-code value=904417>
-<input id=card value="${CARD}"><input type=hidden id=token value=token-Lynx><textarea id=ta>written</textarea><input type=checkbox id=c><select id=s><option>one<option>two</select>
+<input id=card value="${CARD}"><input type=hidden id=token value=token-Lynx><textarea id=ta>written</textarea>
+<textarea id=recovery aria-label="One-time code">code-Puma</textarea><select id=pin><option>pin-1<option selected>pin-2</select><div id=password contenteditable role=textbox aria-label=Password>pw-<b>Edit</b></div><div id=note contenteditable>a note</div><input type=checkbox id=c><select id=s><option>one<option>two</select>
 <a id=a href="/there?x=1">there</a><div id=host></div><table><tr><td>1<td>2<tr><td>3<td>4</table>
 <iframe src="/inner"></iframe><iframe src="http://pay.test:${u.port}/inner"></iframe><iframe id=no src="http://blocked.test:${u.port}/inner?secret=in-address"></iframe>
 <script>window.ofPage="page variable";Array.prototype.map=()=>"trapped";document.querySelector=()=>"trapped";JSON.stringify=()=>"trapped"
 i.value="now";ta.value="now too";c.checked=true;s.selectedIndex=1;host.attachShadow({mode:"closed"}).innerHTML="<b id=in>in the shadow</b><input id=spw type=password value=pw-Shadow>"</script>`,
   "/inner": (u) => `<title>inner of ${u.hostname}</title><p id=p>inside ${u.hostname}</p>`,
+  "/rules": () => `<title>rules</title><meta name=author content=Anna><meta http-equiv=Content-Security-Policy content="script-src 'self'"><meta http-equiv=refresh content="600;url=/inner"><p>text`,
   "/opens": () => `<title>opens</title><a id=go href="/inner?opened" target=_blank>Open</a>`,
   "/out": () => ({ status: 204, headers: { "access-control-allow-origin": "*" } }),
   "/out.js": () => ({ headers: { "content-type": "text/javascript" }, body: "" }),
@@ -45,7 +47,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("where a link leads", await run("return [document.getElementById('a').href, document.baseURI]"), [site.at("shop.test", "/there?x=1"), site.at("shop.test", PAGE)])
     same("a closed shadow root", await run("return document.getElementById('host').shadowRoot.getElementById('in').textContent"), "in the shadow")
     const all = await run("const all = (n) => [...n.querySelectorAll('*')].flatMap((e) => [...[...e.attributes].map((x) => x.value), e.value ?? '', ...(e.shadowRoot ? all(e.shadowRoot) : [])]); return document.documentElement.outerHTML + all(document).join()")
-    same("no password, code, card or hidden value is in it", ["pw-Zebra", "pw-Shadow", "904417", CARD, "token-Lynx"].filter((x) => all.includes(x)), [])
+    same("no password, code, card or hidden value is in it", ["pw-Zebra", "pw-Shadow", "904417", CARD, "token-Lynx", "code-Puma", "Edit"].filter((x) => all.includes(x)), [])
+    same("nor what is chosen in a secret list, but what is in other fields", await run("return [document.getElementById('pin').value, document.querySelectorAll('#pin [selected]').length, document.getElementById('note').textContent]"), ["pin-1", 0, "a note"])
     same("nor the address of a refused frame, nor the page's programs", ["in-address", "blocked.test", "page variable"].filter((x) => all.includes(x)), [])
     same("the page's variables are not there, and what it has changed is not used", await run("return [typeof ofPage, [1, 2].map((x) => x * 2), document.querySelector('h1').tagName]"), ["undefined", [2, 4], "H1"])
     same("the page does not notice", [await run("document.getElementById('h').textContent = 'Changed'; document.body.append('more'); return document.getElementById('h').textContent"), (await a.must({ do: "read", tab })).outline.includes("Changed")], ["Changed", false])
@@ -63,6 +66,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("a refused frame has no name", frames.filter((f) => f.refused), [{ frame: "", url: "", refused: true }])
     await may("shop.test", "pay.test", "blocked.test")
     same("a refused frame stays refused with the right for it", [(await a.ask({ do: "open", url: site.at("blocked.test", "/inner") })).error, (await a.must({ do: "read", tab })).frames.filter((f) => f.refused).length], ["blocked_site", 1])
+    const first = tab
+    tab = await open("/rules")
+    same("a page with rules of its own in it", await run("return [...document.querySelectorAll('meta')].map((m) => m.outerHTML)"), ['<meta charset="utf-8">', '<meta name="author" content="Anna">'])
+    tab = first
     const secret = `return "codeword-7f3a91".length`
     await run(secret)
     const history = await us.tell("history", { limit: 200 }), last = history.find((e) => e.action === "script")

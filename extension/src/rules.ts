@@ -47,6 +47,8 @@ export class Rules {
   /** The agents that are paused on disk, or about to be. */
   private readonly halted = new Set<string>()
   private saving: Promise<unknown> = Promise.resolve()
+  /** Tabs of nobody's that the user has had in front. One of them may be on its way to an agent. */
+  private readonly front = new Set<number>()
 
   private constructor(readonly core: Policy, readonly list: SiteList, private picked: SiteChoices) {}
 
@@ -105,7 +107,7 @@ export class Rules {
   /** `unseen`: it is the agent's own doing, and it is behind the user's. */
   async opened(tab: number, agent: string, unseen = false): Promise<void> {
     if (!this.core.change({ TabOpened: { tab, agent } }, Date.now())) return
-    this.notes.set(tab, { tab, agent, document: "", turns: 0, ...(unseen && { unseen }) })
+    this.notes.set(tab, { tab, agent, document: "", turns: 0, ...(unseen && !this.front.has(tab) && { unseen }) })
     await this.save()
   }
   /** The tab is closed. */
@@ -113,11 +115,13 @@ export class Rules {
     this.core.change({ TabGone: { tab } }, Date.now())
     this.kept = this.kept.filter((k) => k.tab !== tab)
     turns.delete(tab)
+    this.front.delete(tab)
     if (this.notes.delete(tab)) await this.save()
   }
   /** The user has had the tab in front, and may have written something in it. */
   async looked(tab: number): Promise<void> {
     const note = this.notes.get(tab)
+    if (!note) this.front.add(tab)
     if (!note?.unseen) return
     delete note.unseen
     await this.save()
