@@ -5,7 +5,7 @@ import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
 const [kind] = process.argv.slice(2)
-const HANG_MS = 14_000, FRAMES = 40
+const HANG_MS = 14_000 + 4000 * (SLOWER - 1), FRAMES = 40
 /** The frame is from another site, so it has a process of its own and leaves the page to itself. */
 const advert = (port, more) => `<iframe id=ad src="http://other.test:${port}/ad"></iframe><p id=o></p>${more}`
 const site = await serve({

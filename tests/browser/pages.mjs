@@ -20,7 +20,9 @@ const doc = (title, port, body, script) => `<!doctype html><meta charset=utf-8><
 // Events carry the time they happened. Reports from a hidden page may arrive late.
 const user = (port) => doc("USER", port, `<h1>The user's tab</h1><input id=f autofocus size=120 autocomplete=off>`, `
 const note=(event)=>report("user",{event,at:performance.timeOrigin+performance.now()});
-f.addEventListener("input",()=>report("user",{value:f.value}));
+// The browser refuses a report when too many are on their way. Then what the field holds is told again.
+let again=false;const tell=()=>{again=false;report("user",{value:f.value}).catch(()=>{again=true})};
+f.addEventListener("input",tell);setInterval(()=>again&&tell(),100);
 for(const n of ["blur","focus"])addEventListener(n,()=>note(n));
 f.addEventListener("blur",()=>note("field blur"));
 document.addEventListener("visibilitychange",()=>note(document.visibilityState));

@@ -1,7 +1,7 @@
 // The user's side in a test: the extension's own windows, driven over devtools. The pages of the agents and
 // of the user are never touched this way. Needs a lab started with `args: DEVTOOLS`.
 import fs from "node:fs"
-import { sleep, until } from "./lab.mjs"
+import { SLOWER, sleep, until } from "./lab.mjs"
 
 export const DEVTOOLS = ["--remote-debugging-port=0"]
 
@@ -40,7 +40,11 @@ export async function ours(lab) {
   }
   const targets = async () => (await send("Target.getTargets")).targetInfos
   /** One of our pages in a tab behind the user's. */
-  const page = async (name, tries = 3) => {
+  const page = async (name) => {
+    // Right after a start Vivaldi may lose a new tab, or put another in its place later still. Then it is opened again.
+    for (let tries = 3; ; tries--) try { return await opened(name) } catch (e) { if (tries === 1) throw e }
+  }
+  const opened = async (name) => {
     const before = new Set((await targets()).map((t) => t.targetId)), url = `${lab.origin}${name}`
     await send("Target.createTarget", { url, background: true })
     // Vivaldi gives the tab another id right after it is made.
@@ -50,13 +54,12 @@ export async function ours(lab) {
       last = id
       if (same) return id
       await sleep(200)
-    }, name))
-    // Right after a start Vivaldi may do so later still. Then this one is lost, and another is opened.
-    try { await p.until("document.readyState==='complete'", name) } catch (e) { if (tries > 1) return page(name, tries - 1); throw e }
+    }, name, 10_000 * SLOWER))
+    await p.until("document.readyState==='complete'", name)
     return p
   }
   return {
-    page: (name) => page(name),
+    page,
     /** The page that opens under the icon or at start, if it is there. */
     find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
     targets,
