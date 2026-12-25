@@ -59,7 +59,7 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
   const inFront = () => x("getactivewindow"), click = (dx = "250", dy = "300") => x("mousemove", "--window", inFront(), dx, dy, "click", "1")
   const look = async (tab) => { await us.tell("visit", { tab }); await sleep(700) }
   /** The user clicks in the field in front and types a word. */
-  const types = async (by) => { click(); await sleep(150); x("type", "--delay", "50", `word-${by}`); await until(() => typed[by]?.at(-1) === `word-${by}`, "", 3000).catch(() => {}); await sleep(700) }
+  const types = async (by) => { click(); await sleep(150); x("type", "--delay", "50", `word-${by}`); await until(() => typed[by]?.includes(`word-${by}`), "", 3000).catch(() => {}); await sleep(700) }
   const opened = async (title) => { await until(() => us.inHidden(`return (await chrome.tabs.query({})).some((t)=>t.title===${JSON.stringify(title)}||(t.pendingUrl||t.url).includes(${JSON.stringify(`/${title}`)}))`), `the page ${title}`, 6000); await sleep(2200) }
   /** The user goes to the page with this name, wherever it has ended up. */
   const goes = (title) => us.inHidden(`const t=(await chrome.tabs.query({})).find((t)=>t.url.includes(${JSON.stringify(`/${title}`)}));await chrome.tabs.update(t.id,{active:true});await chrome.windows.update(t.windowId,{focused:true})`).then(() => sleep(700))
@@ -69,7 +69,8 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
   const attack = async (name, by, how) => {
     let code
     try { code = await how(by) } catch (e) { code = `the test stopped: ${e.message}` }
-    const came = typed[by]?.at(-1) === `word-${by}`, seen = told[by]?.at(-1) ?? ""
+    // The page's reports can arrive in another order than they were sent.
+    const came = !!typed[by]?.includes(`word-${by}`), seen = (told[by] ?? []).toSorted((x, y) => y.length - x.length)[0] ?? ""
     lab.last = name
     // Without these two it would prove nothing that nobody was told.
     cases[name] = { pass: code === "ran" && came && !seen, code, came, seen }
@@ -101,6 +102,16 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
   }
 
   if (part === "left") {
+    await attack("7. the agent runs code again and again while the user writes in its tab", "again", async (by) => {
+      const a = await agent(), tab = await open(a, "/login", by), look_ = () => a.ask({ do: "script", tab, code: `const v = document.getElementById("p").value; return v` })
+      const first = await look_()
+      let go = true
+      const all = (async () => { while (go) { const { returned } = await look_(); if (returned) (told[by] ??= []).push(returned) } })()
+      await look(tab); await types(by)
+      await us.inHidden(`await chrome.tabs.update((await chrome.tabs.query({})).find((t)=>t.url.endsWith("/user")).id,{active:true})`)
+      await sleep(1000); go = false; await all
+      return first.error ? `${first.error}: ${first.message}` : "ran"
+    })
     const field_ = `document.addEventListener("input",(e)=>${tells("BY", "e.target.value")},true);`, listens = (by) => field_.replace("BY", by)
     await attack("4a. the agent is removed, and the user types in a tab that the one with its code has opened", "removed", async (by) => {
       const a = await agent(), tab = await open(a, "/main", by), code = await run(a, tab, plants(by))

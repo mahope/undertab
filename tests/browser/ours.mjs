@@ -58,6 +58,8 @@ export async function ours(lab) {
     /** The page that opens under the icon or at start, if it is there. */
     find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
     targets,
+    /** Ends the worker as the browser does when it has been idle. The next event starts another. */
+    stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
     /** What a window of ours says to the worker, and the answer. */
     tell: async (type, fields = {}) => {
       hidden ??= await page("panel.html#test")

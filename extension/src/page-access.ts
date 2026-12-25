@@ -12,7 +12,7 @@ export interface Target { tab: number; judge: (touches: string[]) => string | un
 export const turns = new Map<number, number>()
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
-const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-copy.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
 
 export interface Frame {
   document: string

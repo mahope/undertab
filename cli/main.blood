@@ -149,11 +149,11 @@ pub enum Command {
         at: Element
         @cli.Command(value_name: "URL", help: "Full address of the file, instead of an element") url: Option<str>
     }
-    /// Run JavaScript in a page. This version cannot, and answers `not_supported`.
+    /// Run JavaScript on a copy of a page, and get what it returns. It cannot change the page. Needs a right for the site.
     Script {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
-        @cli.Command(positional: true, help: "The code, or - to read it from standard input") code: str
-        @cli.Command(value_name: "HANDLE", help: "Run in this frame") frame: Option<str>
+        @cli.Command(positional: true, help: "The body of an async function, or - to read it from standard input") code: str
+        @cli.Command(value_name: "HANDLE", help: "Run on this frame") frame: Option<str>
     }
     /// Stop one of your calls that is still waiting. It may already have been carried out.
     Cancel { @cli.Command(positional: true, help: "Its --id") call: str }

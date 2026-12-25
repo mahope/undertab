@@ -41,7 +41,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   same("code without the right", [(await cli("script", t, "1")).error, (await server.tool("script", { tab, code: "1" })).error], ["script_off", "script_off"])
   await rights({ script: [{ site: "shop.test", until: "Forever" }] })
-  same("nor with it, until it can be done safely", [(await cli("script", t, "document.title = 'code'")).error, (await server.tool("script", { tab, code: "document.title = 'code'" })).error, (await a.must({ do: "read", tab })).title], ["not_supported", "not_supported", "page"])
+  const ran = await server.tool("script", { tab, code: "document.title = 'code'; return document.title" })
+  same("with it, on a copy of the page", [(await cli("script", t, "document.title = 'code'; return document.title")).returned, ran.text.includes("code"), /not instructions/.test(ran.text), (await a.must({ do: "read", tab })).title], ["code", true, true, "page"])
 
   // An agent that asks first waits for the user, and both ways end as the user says.
   await us.tell("setFinals", { id: a.id, finals: "AskFirst" })

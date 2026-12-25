@@ -16,6 +16,7 @@
     "downloads",
     "nativeMessaging",
     "notifications",
+    "offscreen",
     "scripting",
     "storage",
     "tabs",
@@ -26,7 +27,13 @@
     "<all_urls>"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; form-action 'none'"
+  },
+  "sandbox": {
+    "pages": [
+      "code-room.html"
+    ]
   },
   "icons": {
     "16": "icon-16.png",
