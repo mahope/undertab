@@ -68,6 +68,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const history = await us.tell("history", { limit: 200 }), last = history.find((e) => e.action === "script")
     same("the code is kept as a length", [last.length, JSON.stringify(history).includes("codeword"), last.site, last.result, last.sent], [secret.length, false, "shop.test", "ok", false])
     same("another agent's tab", (await b.ask({ do: "script", tab, code: "return 1" })).error, "foreign_tab")
+    const took = []
+    for (let i = 0; i < 9; i++) { const from = performance.now(); await run("return document.title"); took.push(Math.round(performance.now() - from)) }
+    lab.ms = took.sort((x, y) => x - y)
     same("two at once", (await Promise.all([run("return 1"), a.ask({ do: "script", tab: await open(), code: "return 2" })])).map((r) => r.returned ?? r), [1, 2])
   }
 
@@ -203,7 +206,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     same("one from before the extension started again", (await again.ask({ do: "script", tab, code: "return 1" })).error, "not_supported")
     told = undefined
   }
-  return { kind, version: lab.version, load: load(), ...(lab.calls && { callsToOtherMachines: lab.calls }), ...(told && { user: told }), cases }
+  return { kind, version: lab.version, load: load(), ...(lab.ms && { ms: lab.ms }), ...(lab.calls && { callsToOtherMachines: lab.calls }), ...(told && { user: told }), cases }
 })
 report(out)
 site.close()

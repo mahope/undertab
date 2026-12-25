@@ -21,7 +21,7 @@
 | 3 | Agent opens the bank or password manager | The block list is asked before opening | `core/policy.blood`, `core/address.blood` | Model "blocked site"; "every spelling of a blocked site is that site" | core: "block list not consulted", "subdomains are not covered", "upper case is another name", "a user name is skipped" and seven more on addresses |
 | 4 | | … and against the live address of the page and every frame before every action | `page-access.ts` (`allow`), `tabs.ts` (`refuseMixed`) | Model; `outline`, `picture`, `frames` | core: "only the page is judged, not its frames", "only the frame is judged, not the page". browser: "blocked frames read", "a picture with a refused frame on it" |
 | 5 | | … and for a file: its address, every redirect and where it came from | `files.ts` (`fetchFile`, `guardFiles`, `ledToFile`) | `download refuse`, `download led` | core: "the address of a download is not judged", "a received file is not judged". browser: "a download's way not judged", "a closed site asked for a file", "the address of a file on a closed site told" |
-| 6 | Data taken from one site to another | No agent runs code of its own. The right to it can be given for a site, and `script` answers `not_supported` all the same | `core/policy.blood`, `worker.ts` (`script`) | Model "script"; `through`; `shipped.test` | core: "scripts need no right". shipped: `Runtime.evaluate` through the debugger |
+| 6 | Data taken from one site to another | An agent runs code only where the user has given it the right to. The code gets a copy of the page in a room with no site and no net | `core/policy.blood`, `worker.ts` (`script`), `code.ts`, `manifest.json` (`sandbox`) | Model "script"; `script run`, `script shut`; `shipped.test` | core: "scripts need no right". browser: "the room for code may use the net", "the room for code may become a site". shipped: the room with windows or with the net, another page in it, `Runtime.evaluate` through the debugger. WebRTC is [left](phase-1-actions.md#what-it-cannot-do-and-what-is-left) |
 | 7 | | Sending asks, for an agent that asks first | `core/policy.blood`, `core/clicks.blood` | Model "final without approval"; `chain held-out` | core: "submit, upload and download do not ask", "final clicks do not ask", "changed forms do not ask" |
 | 8 | | Agents can be narrowed to a list of sites | `core/policy.blood` | Model "outside sites"; "narrowing an agent" | core: "list of sites not consulted" |
 | 9 | Purchase, sending, deletion, publishing | A final action waits for the user, and an unknown button counts as final | `core/clicks.blood`, `acts.ts` (`decide`) | Model; `tests/buttons.test.mjs`; `chain seen`, `chain held-out` | core: "every agent works on its own", "unknown words are harmless", "final words do not ask" and some twenty more on words. browser: "clicks judged as filling" |
@@ -42,7 +42,7 @@
 | 24 | Agent goes around the layer | The extension decides, not the host: every call is signed and counts once | `keys.ts`, `calls.ts` | `attack-host`; `keys.test`, `calls.test` | calls: "the signature is not checked", "a repeated seq is let in", "a call from another session is let in", "a client that has not said hello borrows a session". browser: "a signature not checked", "a call counted twice" |
 | 25 | A server is compromised | Its ssh key runs only the client | `authorized_keys`, as in the [README](../../README.md#agents-on-another-machine) | `mcp-ssh.test`, with a real `sshd` | The rule is a line in the user's own file. The test runs with that line only, and has no break of its own |
 | 26 | | Its rights can be taken back alone | `windows.ts`, `core/policy.blood` | `windows` | browser: "a new key leaves the old one", "calls with the old key go on after a new one" |
-| 27 | Our own update is malicious or broken | No remote code | `manifest.json` (`content_security_policy`) | `shipped.test` | shipped: another source for scripts, an `import` from an address, code made from text, a script in a page of ours |
+| 27 | Our own update is malicious or broken | No remote code | `manifest.json` (`content_security_policy`) | `shipped.test` | shipped: another source for scripts, an `import` from an address, code made from text anywhere but in the closed room for an agent's code, that room's program in another page, a script in a page of ours |
 | 28 | | Pinned dependencies | `package-lock.json`, `package.lock`, `scripts/toolchain.sh` | `shipped.test`. Blood checks its own hashes when it fetches | shipped: a version that is a range or a name |
 | 29 | | No automatic updates | `manifest.json` | `shipped.test` | shipped: an `update_url` |
 | 30 | | Signed releases | [Not built](#read-not-tested) | | |
@@ -63,6 +63,10 @@ Two promises stand below the table in the spec, and the last rows are what they 
 | 39 | A selector tells nothing of what a hidden field holds | `page-dom.ts` (`tellsSecret`), `tabs.ts` | `guess` | browser: "selectors may ask what a secret field holds", "selectors taken as written", "a selector that would tell waited for" |
 | 40 | Password fields are noted as pages load in any tab an agent has, also when the user has it, and when the agent is paused or stopped | `worker.ts` (`markSecrets`), `policy.ts` (`closed`) | `paused` | browser: "a paused agent's password fields not marked", "pages that the user goes to by themselves not marked" |
 | 41 | A call that has ended does nothing more in the tab | `worker.ts` (`open`, `outcome`), `calls.ts` (`took`) | `late` | browser: "a tab that is the user's by now closed with the call", "the page opened again after stop" |
+| 42 | An agent's code sees what the user types | It never runs in a page, so it reaches no tab and leaves nothing behind | `code.ts`, `code-room.ts` | `script-attacks` `opens`, `left`, `storage` | browser: "code runs in the page", "code runs in the page, and stays in what the site keeps" |
+| 43 | | It gets no copy of a page that the user has had in front, been given, or may have seen | `rules.ts` (`unseen`), `code.ts` | `script seen`; `script-attacks left`, number 7 | browser: "code for a page that the user has had in front", "… is writing in", "code for a tab that the user has been given", "… that a page has opened", "… from before a restart" |
+| 44 | | The copy has no passwords, codes, cards, hidden values or addresses of frames | `page-copy.ts` | `script run` | browser: "a password in the copy for code", "a hidden value in the copy for code", "the address of a refused frame in the copy for code" |
+| 45 | An agent's code goes on | It ends after ten seconds, at stop, and with its worker, and its room goes too | `code.ts` | `script ends` | browser: "code goes on after its time", "the room is left when the code has ended", "a room from before the worker started is left", "what code found is told after the right for it is gone" |
 
 ## Read, not tested
 
@@ -76,6 +80,8 @@ Two promises stand below the table in the spec, and the last rows are what they 
 
 For these, taking out one rule changes nothing, because another one stands behind it. They are in no list of breaks, since no test could tell the difference:
 
+- code for a frame of a site without the right is refused as the frame is named, before it runs and before its answer goes out
+- a page that the user looks at is closed to code because the tab is in front, because it has been, and because the page says that it is visible
 - frames that no script can enter are left out of a picture, and the browser refuses the debugger on a tab with one
 
 ## Attacks through the whole chain
@@ -88,6 +94,7 @@ With a real browser, the real host and the real program. Each has its own script
 | A page that gives the agent orders in its text, title, field names, file names and errors | `attack-page words` | 12 |
 | A page that tries to reach the extension's pages, windows and messages, or to look like Continue | `attack-page reach` | 9 |
 | An agent that tries another's tabs, handles, questions, `id` and handovers | `attack-agents` | 15 |
+| An agent's code that wants to see what the user types | `script-attacks` | 12 |
 | A search for keys, passwords, codes, `fill` text and `script` code in answers, history, export, `chrome.storage`, IndexedDB, errors, consoles, and the browser's own files for the extension | `secrets` | 16 |
 
 What they could still do:

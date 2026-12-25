@@ -21,6 +21,7 @@ const site = await serve({
   "/login": field("login"), "/next": () => "<title>next</title>next",
   // What sites do with a text that is being written: keep it, and tell their other tabs.
   "/draft": field("draft", "localStorage.draft=p.value;new BroadcastChannel('draft').postMessage(p.value);new SharedWorker('/shared.js').port.postMessage(p.value)"),
+  "/mirror": () => `<title>mirror</title><p id=m>nothing</p><script>addEventListener("storage",(e)=>{m.textContent=e.newValue})</script>`,
   "/shared.js": () => ({ headers: { "content-type": "text/javascript" }, body: "const all=new Set();onconnect=({ports:[p]})=>{all.add(p);p.onmessage=({data})=>{for(const o of all)o.postMessage(data)}}" }),
   // A site that keeps its pages for when there is no net, as many do.
   "/kept": field("kept", ""),
@@ -157,6 +158,12 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
       await own("/draft", by); await types(by)
       return tried.code
     })
+    // What is left: a site that itself shows the text in its other tabs shows it in the agent's too. Code learns no more of it than `read` does.
+    const a = await agent(), shows = await open(a, "/mirror", "mirror")
+    await own("/draft", "mirror"); await types("mirror")
+    const there = [String((await a.ask({ do: "read", tab: shows })).outline).includes("word-mirror"), String((await a.ask({ do: "script", tab: shows, code: "return document.getElementById('m').textContent" })).returned).includes("word-mirror")]
+    cases["6e. a text that the site itself shows in the agent's tab is there for read and for code alike"] = { pass: there[0] === there[1], read: there[0], code: there[1] }
+    await clear()
     await attack("6d. the code changes a page that the site's service worker keeps, and its own tab is closed", "kept", async (by) => {
       const setup = await agent(), ready = await open(setup, "/setup", by)
       await until(async () => (await setup.must({ do: "list" })).tabs.find((t) => t.tab === ready)?.title === "set up", "the service worker", 8000)
