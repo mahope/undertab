@@ -63,8 +63,8 @@ priv fn on_element(move more: Vec<Field>) -> Vec<Field> {
 
 pub fn tools() -> Vec<Tool> {
     [
-        tool("open", false, true, true, [field("url", .Text { least: 1, most: NO_END }, true, "Full address, with https://")],
-            "Open an address in a new tab of your own, behind the user's. You get its number and the outline of the page, so there is no need to `read` it. `loading: true` means that more may come; use `wait`. Loading an address can do something by itself, such as unsubscribe. If the site is refused, do not try to reach it another way; tell the user.")
+        tool("open", false, true, true, [field("url", .Text { least: 1, most: NO_END }, true, "Full address, with https://"), field("find", .Text { least: 1, most: 200 }, false, "Tell only the lines with this text")],
+            "Open an address in a new tab of your own, behind the user's. You get its number and the outline of the page, so there is no need to `read` it. If you know what you look for on a long page, such as one row of a table, name it in `find`; `missing: true` means that it is not there. `loading: true` means that more may come; use `wait`. Loading an address can do something by itself, such as unsubscribe. If the site is refused, do not try to reach it another way; tell the user.")
         tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none.")
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
@@ -86,12 +86,12 @@ pub fn tools() -> Vec<Tool> {
             "Take a picture of a page. Prefer `read`, which gives handles. It is refused if any frame in the tab is off limits; use `read` then, and do not look for another way to see the frame.")
         tool("fill", false, true, true, on_element([field("text", .Text { least: 0, most: NO_END }, true, "The text")]),
             "Write text in a field, in place of what is there. Success means that the field held the text afterwards, not that anything was saved or sent; some sites save at once. On `not_kept` the page changed the value: read it before you try again.")
-        tool("select", false, true, true, on_element([field("options", .Texts, true, "The values to choose")]),
+        tool("select", false, true, true, on_element([field("options", .Texts, true, "The values to choose. More than one only in a list that takes several")]),
             "Choose in a list, in place of what was chosen. Success means that the list held the choice afterwards, not that it was saved or sent.")
         tool("check", false, true, true, on_element([field("checked", .Flag, true, "true to set the mark, false to take it away")]),
             "Set or clear a checkbox, radio button or switch. If the user wants to be asked, it may wait for the answer, because a switch can take effect at once. If the user says no, do not try again or get the same done another way.")
         tool("click", false, true, true, on_element([field("position", .Point, false, "Where in the element, in pixels from its top left corner"), field("real", .Flag, false, "true for a click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on")]),
-            "Click an element. If the user wants to be asked, it waits for the answer unless the click is known to be harmless. The answer says that the click was sent, and what is new on the page, never that it worked. If the user says no, do not try again or get the same done another way.")
+            "Click an element. If the user wants to be asked, it waits for the answer unless the click is known to be harmless. The answer says that the click was sent, and what is new on the page, never that it worked. `unclicked: true`: the element was gone once it was pressed, as a suggestion is when it is taken; see on the page whether it did anything. If the user says no, do not try again or get the same done another way.")
         tool("submit", false, true, true, on_element([]),
             "Send a form. If the user wants to be asked, it waits for the answer. The answer says that it was sent off, and what the page shows then, never that the site took it. If the user says no, do not try again or get the same done another way.")
         tool("upload", false, true, true, on_element([field("files", .Files, true, "The files. The whole call must be under 1 MiB")]),

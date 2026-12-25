@@ -79,7 +79,7 @@ test("fields nobody knows are refused, outside the signature and in it", async (
   const at = { tab: 1, ref: "e1" }
   const bad = [
     "{", "1", "null", "[]", { id: undefined, do: "list" }, { id: "", do: "list" }, { id: 1, do: "list" }, { id: "x".repeat(65), do: "list" },
-    { do: "fly" }, { do: "toString" }, { do: "__proto__" }, { do: "Receive" }, { do: "receive" }, { do: 1 }, { do: "list", approved: true }, { do: "list", tab: 1 }, { do: "open" }, { do: "open", url: 1 },
+    { do: "fly" }, { do: "toString" }, { do: "__proto__" }, { do: "Receive" }, { do: "receive" }, { do: 1 }, { do: "list", approved: true }, { do: "list", tab: 1 }, { do: "open" }, { do: "open", url: "https://shop.example/", find: "" }, { do: "open", url: 1 },
     { do: "list", timeoutMs: 999 }, { do: "list", timeoutMs: 600_001 }, { do: "list", timeoutMs: "5000" }, { do: "list", timeoutMs: null },
     { do: "close" }, { do: "close", tab: "1" }, { do: "close", tab: 0 }, { do: "close", tab: 1.5 }, { do: "handoff", tab: 1, message: "x".repeat(501) },
     { do: "click", tab: 1 }, { do: "click", ...at, selector: "#a" }, { do: "click", ...at, frame: "f1" }, { do: "click", ...at, ask: 1 }, { do: "click", ...at, position: { x: 1 } }, { do: "click", ...at, position: { x: 1, y: 1, z: 1 } },

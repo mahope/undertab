@@ -10,6 +10,8 @@ namespace Page {
      * changes by itself can be the cause as well.
      */
     changed: string[]
+    /** What was pressed was gone before the `click`, so it only got the press. */
+    unclicked?: true
   }
 
   /** The innermost element at a point of the window. */
@@ -171,6 +173,7 @@ namespace Page {
     const deep = { subtree: true, childList: true, characterData: true, attributes: true }
     observer.observe(document, deep)
     // Changes in a shadow root are not seen from outside it.
+    for (const root of inner.roots) if (root.isConnected) observer.observe(root, deep)
     for (let root = rootOf(el); root instanceof ShadowRoot; root = rootOf(root.host)) observer.observe(root, deep)
     const look = () => {
       if (observer.takeRecords().length) seen.add("content")
@@ -189,7 +192,7 @@ namespace Page {
   export function unfit(el: Element, hit: Facts, token?: string): Problem | null {
     const target = pressed(el), { controls } = reach(el)
     if (token && token !== hit.token) return CHANGED
-    if (matches(target, ":disabled")) return no("not_supported", "the element is disabled. Something else on the page may have to be chosen or filled in first")
+    if (matches(target, ":disabled")) return notYet("not_supported", "the element is disabled. Something else on the page may have to be chosen or filled in first")
     if (/^(?!(https?|javascript|blob|data|about|file):)[a-z][a-z0-9+.-]*:/i.test(hit.target ?? "")) return no("not_supported", `this starts another program, such as the one for mail or calls, in front of the user: ${clean(hit.target, 200)}. Use handoff if the user is to do it`)
     if (hit.download) return no("use_download", "a download link is not clicked; use download")
     if (hit.reaches.length > 1) return no("not_supported", `a click here could set off more than one thing: ${hit.reaches.slice(0, 4).join("; ")}${hit.reaches.length > 4 ? `; and ${hit.reaches.length - 4} more` : ""}`)
@@ -211,6 +214,7 @@ namespace Page {
 
     const mouse = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: screenX + x, screenY: screenY + y, button: 0 }
     const pointer = { ...mouse, pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1 }
+    const text = get.text(on)
     const send = (event: Event) => EventTarget.prototype.dispatchEvent.call(on, event)
     const path: Element[] = []
     for (let up_: Element | null = on; up_; up_ = up(up_)) path.unshift(up_)
@@ -231,7 +235,13 @@ namespace Page {
     if (legacy) send(new MouseEvent("mouseup", { ...mouse, detail: 1 }))
 
     // The page has had the press. If it used it to turn this into another button, stop here.
-    if (!get.connected(on)) return no("failed", "the page took the element away as it was pressed")
+    if (!get.connected(on)) {
+      // A list of suggestions takes the one that is pressed and is gone. Drawn anew in its place it was not taken.
+      const there = at(x, y)
+      if (there && text?.trim() && get.text(there) === text) return no("failed", "the page drew the element anew as it was pressed, and the click was not sent")
+      await settle()
+      return { hit, changed: [...new Set([...seen(), "content"])], unclicked: true }
+    }
     const now = facts(el)
     if (!counts(el)(on) || now.type !== hit.type || now.target !== hit.target || now.newTab !== hit.newTab || now.download !== hit.download || now.labels.join("\n") !== hit.labels.join("\n") || now.reaches.join("\n") !== hit.reaches.join("\n") || now.form?.method !== hit.form?.method)
       return no("failed", "the page changed the element as it was pressed")

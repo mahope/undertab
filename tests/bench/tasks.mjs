@@ -27,7 +27,7 @@ export const TASKS = {
     await a.all([{ do: "fill", ref: ref(text, '"Search the site"'), text: "hill" }, { do: "click", ref: ref(text, 'button "Search"') }])
     text = await a.look()
     await a.all([{ do: "click", ref: ref(text, 'link "Klintetop"') }])
-    must(await a.look(), "Height | 1259 m")
+    must((await a.look()).replace("Height: ", "Height | "), "Height | 1259 m")
   },
 
   /** Twelve fields and a button. */
@@ -65,7 +65,7 @@ export const TASKS = {
 
   /** One row among 300: finds it, changes its status and saves. */
   async row(a, at, run, done) {
-    await a.open(at(`/orders?run=${run}`))
+    await a.open(at(`/orders?run=${run}`), "21645")
     let text = await a.look("21645")
     await a.all([{ do: "click", ref: ref(text, 'button "Edit"', "21645") }])
     text = await a.look("21645", "Save")

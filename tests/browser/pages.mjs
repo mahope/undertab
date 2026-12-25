@@ -89,8 +89,8 @@ const part = (url, port) => {
     + (inner ? `<iframe ${url.searchParams.has("sandbox") ? "sandbox=allow-scripts" : ""} srcdoc="${inner}"></iframe>` : ""), "")
 }
 
-const fields = (port) => doc("fields", port, `<h1>Fields</h1><input id=disabled disabled><input id=readonly readonly><input id=short maxlength=4><input id=date type=date><input id=number type=number><input id=mask><input id=password type=password><input id=fussy type=password>
-<select id=pick><option>One<option disabled>Sold out</select><input id=radio type=radio checked><input id=range type=range min=0 max=50 step=5 value=20><input id=color type=color><p id=volume></p>`, `range.oninput=()=>{volume.textContent="Volume is "+range.value};mask.oninput=()=>{mask.value=mask.value.replace(/\\D/g,"").replace(/(..)(?=.)/g,"$1 ")};fussy.oninput=()=>{fussy.value=fussy.value.slice(0,3)}`)
+const fields = (port) => doc("fields", port, `<h1>Fields</h1><input id=disabled disabled><input id=readonly readonly><input id=short maxlength=4><input id=date type=date><input id=number type=number><input id=mask><input id=amount><input id=password type=password><input id=fussy type=password>
+<select id=pick><option>One<option disabled>Sold out</select><select id=many multiple><option>Red<option>Green<option>Blue</select><input id=radio type=radio checked><input id=range type=range min=0 max=50 step=5 value=20><input id=color type=color><p id=volume></p>`, `range.oninput=()=>{volume.textContent="Volume is "+range.value};many.onchange=()=>{volume.textContent="Chosen: "+[...many.selectedOptions].map(o=>o.value)};amount.oninput=()=>{amount.value=(+amount.value.replace(/\\D/g,"")/100).toFixed(2)};mask.oninput=()=>{mask.value=mask.value.replace(/\\D/g,"").replace(/(..)(?=.)/g,"$1 ")};fussy.oninput=()=>{fussy.value=fussy.value.slice(0,3)}`)
 
 export function pages(url, port) {
   if (url.pathname.startsWith("/lib/")) return library(url.pathname)

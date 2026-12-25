@@ -12,6 +12,25 @@ export function saveKey(env, agent) {
   if (r.status !== 0) throw new Error(`the key was not saved: ${`${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`.trim()}`)
 }
 
+/** Talks to a program as an MCP client does. */
+export async function mcpClient(child) {
+  const waiting = new Map()
+  let rest = "", ids = 0, said = ""
+  child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
+  const ended = new Promise((_, no) => child.on("close", (code) => no(new Error(`the server ended with ${code}: ${said.trim().slice(0, 500) || "nothing was said"}`))))
+  ended.catch(() => {})
+  child.stdout.setEncoding("utf8").on("data", (d) => {
+    const lines = (rest + d).split("\n")
+    rest = lines.pop()
+    for (const m of lines.map((l) => JSON.parse(l))) { waiting.get(m.id)?.(m); waiting.delete(m.id) }
+  })
+  const send = (m) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`)
+  const ask = (method, params) => Promise.race([ended, new Promise((r) => { waiting.set(++ids, r); send({ id: ids, method, params }) })])
+  await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } })
+  send({ method: "notifications/initialized" })
+  return ask
+}
+
 /** `agent` is one of the lab's. Its key is saved where the program looks for it. */
 export function asProgram(lab, agent) {
   const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))
@@ -42,20 +61,7 @@ export function asProgram(lab, agent) {
     },
     /** A server. `tool` gives the text that the model gets, and `error` with the code. */
     mcp: async () => {
-      const child = start(["mcp"]), waiting = new Map()
-      let rest = "", ids = 0, said = ""
-      child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
-      const ended = new Promise((_, no) => child.on("close", (code) => no(new Error(`the server ended with ${code}: ${said.trim().slice(0, 500) || "nothing was said"}`))))
-      ended.catch(() => {})
-      child.stdout.setEncoding("utf8").on("data", (d) => {
-        const lines = (rest + d).split("\n")
-        rest = lines.pop()
-        for (const m of lines.map((l) => JSON.parse(l))) { waiting.get(m.id)?.(m); waiting.delete(m.id) }
-      })
-      const send = (m) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`)
-      const ask = (method, params) => Promise.race([ended, new Promise((r) => { waiting.set(++ids, r); send({ id: ids, method, params }) })])
-      await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } })
-      send({ method: "notifications/initialized" })
+      const child = start(["mcp"]), ask = await mcpClient(child)
       const tool = async (name, args = {}) => {
         const m = await ask("tools/call", { name, arguments: args })
         if (!m.result) throw new Error(`${name}: ${JSON.stringify(m.error)}`)

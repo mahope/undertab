@@ -11,8 +11,10 @@ namespace Page {
   export type Root = Document | ShadowRoot
 
   /** Why something was not done, with the protocol's code for it. */
-  export interface Problem { code: string; problem: string }
+  /** `soon`: the page can make it possible by itself, such as a list that is filled once another has been chosen. */
+  export interface Problem { code: string; problem: string; soon?: true }
   export const no = (code: string, problem: string): Problem => ({ code, problem })
+  export const notYet = (code: string, problem: string): Problem => ({ code, problem, soon: true })
 
   /**
    * An element that our scripts met in a frame keeps that frame's types when the page moves it out here,
@@ -228,13 +230,16 @@ namespace Page {
     walk(el, true)
     return clean(out, limit)
   }
+  /** The shadow roots that have been gone into, and how many times that or a filled slot has. What happens in there is not told to who listens outside. */
+  export const inner = { count: 0, roots: new Set<ShadowRoot>() }
   /** Children as the page is drawn: a shadow root instead of the element's own, and what a slot shows. */
   export function* children(node: Node): Generator<Node> {
     if (node instanceof HTMLSlotElement) {
       const assigned = node.assignedNodes({ flatten: true })
-      if (assigned.length) { yield* assigned; return }
+      if (assigned.length) { inner.count++; yield* assigned; return }
     }
     const inside = node instanceof Element ? shadow(node) : null
+    if (inside) { inner.count++; inner.roots.add(inside) }
     for (let at = get.first(inside ?? node); at; at = get.next(at)) yield at
   }
 
@@ -254,14 +259,15 @@ namespace Page {
     return clean(found.map((l) => textOf(l)).join(" "))
   }
   /** Every name it goes by, the one to show first. A page can give a button one text and another label. */
-  export function names(el: Element): { all: string[]; images: string[] } {
+  export function names(el: Element): { all: string[]; images: string[]; text: string } {
     const images: string[] = [], button = el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)
     const value = button ? (el.type === "image" ? "" : clean(el.value) || (el.type === "submit" ? "Submit" : el.type === "reset" ? "Reset" : "")) : ""
     const field = takesText(el) || el instanceof HTMLSelectElement || editingHost(el) === el
-    const found = [spoken(el), labelled(el), value, field ? "" : textOf(el, images), clean(attr(el, "alt")), clean(attr(el, "title")), clean(attr(el, "placeholder")), clean(attr(el, "aria-placeholder"))]
+    const text = field ? "" : textOf(el, images)
+    const found = [spoken(el), labelled(el), value, text, clean(attr(el, "alt")), clean(attr(el, "title")), clean(attr(el, "placeholder")), clean(attr(el, "aria-placeholder"))]
     const shown = found.filter((x, i) => x && found.indexOf(x) === i)
     if (!shown.length && (field || el instanceof HTMLInputElement)) shown.push(...[clean(attr(el, "name"))].filter(Boolean))
-    return { all: shown, images }
+    return { all: shown, images, text }
   }
 
   // ---- Fields whose content is never shown
@@ -330,9 +336,12 @@ namespace Page {
       if (!matches(at, ROWS) && !twin(at, get.before(at)) && !twin(at, get.after(at))) continue
       const cached = seen?.get(at)
       if (cached) { if (cached.text) return cached; continue }
-      const text = clean(get.text(at), Infinity)
-      let own = 0
-      for (const x of all(at, ACTIONABLE)) own += clean(get.text(x), Infinity).length
+      let words = get.text(at) ?? "", own = 0
+      const acts = all(at, ACTIONABLE)
+      // What a list can be set to says nothing of which row it is, and often comes when another field has been filled in.
+      for (const x of acts) if (x instanceof HTMLSelectElement) words = words.replace(get.text(x) ?? "", () => " ")
+      const text = clean(words, Infinity)
+      for (const x of acts) if (!(x instanceof HTMLSelectElement)) own += clean(get.text(x), Infinity).length
       // Only buttons: a cell or a toolbar. The row that says which one it is lies further out.
       const row = text.replace(/ /g, "").length > own ? { text: clean(text, 1000), print: hash(text) } : { text: "", print: "" }
       seen?.set(at, row)
@@ -341,9 +350,9 @@ namespace Page {
     return { text: "", print: "" }
   }
   /** Everything that makes it this element and not another. If one part changes, the reference is dead. */
-  const print = (el: Element, seen?: WeakMap<Element, Row>, called = names(el)): string => {
+  const print = (el: Element, seen?: WeakMap<Element, Row>, { all, images } = names(el)): string => {
     const button = el as HTMLButtonElement
-    return JSON.stringify([kind(el), called, attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
+    return JSON.stringify([kind(el), all, images, attr(el, "type"), hrefOf(el), attr(el, "formaction"), button.form instanceof HTMLFormElement ? attr(button.form, "action") : null, rowOf(el, seen).print])
   }
   /** `called`: its names, if they are known already. */
   export function refer(el: Element, seen?: WeakMap<Element, Row>, called?: ReturnType<typeof names>): string {
@@ -535,7 +544,7 @@ namespace Page {
   }
   /** `sent`: the form that is sent as it is, because it has no button for that. */
   export function facts(el: Element, sent?: HTMLFormElement): Facts {
-    const on = sent ?? pressed(el), { all: labels, images } = sent ? { all: [spoken(sent)].filter(Boolean), images: [] } : names(on)
+    const on = sent ?? pressed(el), { all: labels, images } = sent ? { all: [spoken(sent)].filter(Boolean), images: [] as string[] } : names(on)
     const { targets, controls, buttons } = sent ? { targets: [], controls: [], buttons: [] } : reach(el), does = targets[0]
     const own = on === el ? "" : textOf(el, images)
     if (own && !labels.some((l) => l.includes(own))) labels.push(own)

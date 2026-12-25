@@ -90,13 +90,26 @@ const run = (ask: Page.Ask) => {
 }
 const nonce = (times: number) => { Page.renew(times); return Page.state.nonce }
 
+/** Documents that the scripts are on their way into. Two calls often want the same new page at once. */
+const entering = new Map<string, Promise<string>>(), SHARED_MS = 2000
 /** Loads the scripts into a document that has none, and says what the document is called. */
 export async function prepare(tab: number, frame: Frame): Promise<string> {
   if (frame.nonce) return frame.nonce
+  const key = `${frame.document} ${turns.get(tab) ?? 0}`
+  let under = entering.get(key)
+  if (!under) {
+    const mine = under = enter(tab, frame).finally(done), limit = setTimeout(done, SHARED_MS)
+    // One that hangs is not waited for by those that come later.
+    function done() { clearTimeout(limit); if (entering.get(key) === mine) entering.delete(key) }
+    entering.set(key, under)
+  }
+  return (frame.nonce = await under)
+}
+async function enter(tab: number, frame: Frame): Promise<string> {
   const target = { tabId: tab, documentIds: [frame.document] }
   await chrome.scripting.executeScript({ target, injectImmediately: true, files: SCRIPTS })
   const [done] = await chrome.scripting.executeScript({ target, injectImmediately: true, func: nonce, args: [turns.get(tab) ?? 0] })
-  return (frame.nonce = done!.result!)
+  return done!.result!
 }
 
 const SILENT = "the page gave no answer; it may be busy or showing a dialog"
@@ -164,7 +177,7 @@ export async function onlyUser(target: Target, frames: (Frame & { why: string | 
 /** The answer, or the page script's reason as the call's failure. */
 export async function mustAsk(target: Target, frame: Frame, ask: Page.Ask): Promise<Page.Answer> {
   const answer = await askPage(target, frame, ask)
-  if (answer.problem) throw new Failure(answer.code ?? "failed", answer.problem)
+  if (answer.problem) throw Object.assign(new Failure(answer.code ?? "failed", answer.problem), { soon: !!answer.soon })
   return answer
 }
 
@@ -299,16 +312,17 @@ const headOf = (frame: Frame, title: string) => (frame.path === "" ? "" : `[${fr
 
 /**
  * What to say of a page after something was done: all of it when it is another than in `before`, up to `limit`
- * characters, otherwise what is new. `silent`: nothing is said, and it only counts as seen.
+ * characters, otherwise what is new. `silent`: nothing is said, and it only counts as seen. `find`: of all of it only the
+ * lines with this text.
  */
-export async function readNews(target: Target, frames: (Frame & { why: string | undefined })[], before: Looked | undefined, limit: number, silent = false): Promise<{ news: News; looked: Looked | undefined }> {
+export async function readNews(target: Target, frames: (Frame & { why: string | undefined })[], before: Looked | undefined, limit: number, { silent = false, find }: { silent?: boolean | undefined; find?: string | undefined } = {}): Promise<{ news: News; looked: Looked | undefined }> {
   const { open, told } = await readable(target, frames), page = frames[0]!, numbers = new Map<string, number>(), gone: string[] = []
   const known = before?.page === page.document ? before : undefined
   let title = "", text = "", more = 0, left = limit, next: string | undefined, compared = false, unseen = false
   for (const frame of open) {
     if (frame.path !== "" && left < 200) { if (!compared) next ??= `${frame.nonce}.0`; unseen = true; break }
     const since: number | undefined = known && (compared || frame.path === "") ? known.numbers.get(frame.nonce!) : undefined
-    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, ...(silent && { silent }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
+    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, ...(silent && { silent }), ...(find && { find }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
     if (!part) continue
     if (part.look === undefined) unseen = true
     else numbers.set(frame.nonce!, part.look)

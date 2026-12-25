@@ -48,9 +48,16 @@ namespace Page {
   const cleared = async (why: () => Problem | null, go: Go) => why() ?? (await go()) ?? why()
 
   const SAME = "the field did not keep the value"
+  /** The page may space out a number, such as that of a phone. All that was given is still there, and what has come cannot change it. */
+  const spaced = (held: string, given: string) => {
+    const signs = given.replace(/\s/g, "")
+    let at = 0
+    for (const sign of held) if (sign === signs[at]) at++; else if (!(at ? /[-\s()/]/ : /[\s(]/).test(sign)) return false
+    return at === signs.length && /^[\d()/+-]*\d[\d()/+-]*$/.test(signs)
+  }
   /** Why a user could not change it either, or null. */
   const locked = (el: Element): Problem | null =>
-    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? no("not_supported", "the field is disabled. Something else on the page may have to be chosen or filled in first")
+    matches(el, ":disabled") || attr(el, "aria-disabled") === "true" ? notYet("not_supported", "the field is disabled. Something else on the page may have to be chosen or filled in first")
       : (takesText(el) && el.readOnly) || attr(el, "aria-readonly") === "true" ? no("not_supported", "the field is read only") : null
   /** What a field of its type takes. The browser empties it if it gets anything else. */
   const LIKE: Record<string, string> = { date: "2026-12-24", time: "09:30", "datetime-local": "2026-12-24T09:30", month: "2026-12", week: "2026-W52", color: "#10262b", number: "12.5" }
@@ -76,7 +83,7 @@ namespace Page {
   export async function fill(el: Element, value: string, go: Go): Promise<Problem | null> {
     const rich = editingHost(el)
     if (rich) return (await cleared(() => locked(rich), go)) ?? fillRich(rich, value, go)
-    if (el instanceof HTMLSelectElement) return select(el, value, go)
+    if (el instanceof HTMLSelectElement) return select(el, [value], go)
     // On anything else `value` is just a new property: it reads back fine and the page never sees it.
     if (!takesText(el) && !(el instanceof HTMLInputElement && el.type === "range")) return no("not_supported", isOn(el) !== null ? "the element takes no text; use check" : "the element does not take text")
     let want = value
@@ -93,33 +100,41 @@ namespace Page {
     touch(el)
     tellChange(el, value)
     await settle()
-    if (el.value === want) return null
+    if (el.value === want || (!secret(el) && spaced(el.value, want))) return null
     return no("not_kept", secret(el) || !el.value ? SAME : `${SAME}; it now holds "${clean(el.value, 100).replaceAll('"', "'")}"`)
   }
 
   /** So many are named when the one that was asked for is not there. */
   const OPTIONS = 20
-  export async function select(el: Element, value: string, go: Go): Promise<Problem | null> {
+  export async function select(el: Element, values: readonly string[], go: Go): Promise<Problem | null> {
     if (!(el instanceof HTMLSelectElement)) return no("not_supported", "the element is not a select; click it and then the option")
-    const options = [...el.options]
-    let pick: HTMLOptionElement | undefined
-    const why = await cleared(() => {
+    if (values.length > 1 && !el.multiple) return no("not_supported", "the select takes one choice")
+    let options: HTMLOptionElement[] = [], picks: HTMLOptionElement[] = []
+    const find = (value: string): Problem | HTMLOptionElement => {
       // By what the outline shows first: frameworks put their own codes in `value`.
       const hits = options.filter((o) => clean(o.label) === clean(value))
-      pick = hits.length === 1 ? hits[0] : (options.find((o) => o.value === value) ?? hits[0])
-      if (!pick || pick.index < 0) return locked(el) ?? no("not_supported", `the select has no such option. It has: ${options.slice(0, OPTIONS).map((o) => `"${clean(o.label, 40)}"`).join(", ")}${options.length > OPTIONS ? ` and ${options.length - OPTIONS} more, which a full read of it shows` : ""}`)
-      return locked(el) ?? (pick.disabled || (pick.parentElement instanceof HTMLOptGroupElement && pick.parentElement.disabled) ? no("not_supported", "the option is disabled") : null)
+      const pick = hits.length === 1 ? hits[0] : (options.find((o) => o.value === value) ?? hits[0])
+      if (!pick || pick.index < 0) return locked(el) ?? notYet("not_supported", `the select has no such option. It has: ${options.slice(0, OPTIONS).map((o) => `"${clean(o.label, 40)}"`).join(", ")}${options.length > OPTIONS ? ` and ${options.length - OPTIONS} more, which a full read of it shows` : ""}`)
+      return locked(el) ?? (pick.disabled || (pick.parentElement instanceof HTMLOptGroupElement && pick.parentElement.disabled) ? notYet("not_supported", "the option is disabled") : pick)
+    }
+    const why = await cleared(() => {
+      options = [...el.options]
+      const found = values.map(find)
+      picks = found.filter((x) => x instanceof HTMLOptionElement)
+      return found.find((x) => "problem" in x) as Problem | undefined ?? null
     }, go)
-    if (why || !pick) return why
+    if (why) return why
     focus(el)
-    if (el.multiple) for (const o of options) o.selected = o === pick
-    else el.selectedIndex = pick.index
+    if (el.multiple) for (const o of options) o.selected = picks.includes(o)
+    else el.selectedIndex = picks[0]!.index
     touch(el)
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }))
     el.dispatchEvent(new Event("change", { bubbles: true }))
     await settle()
     // By name: AngularJS drops the empty option once there is a choice, and moves the others up.
-    return el.selectedOptions[0] && clean(el.selectedOptions[0].label) === clean(pick.label) ? null : no("not_kept", SAME)
+    // Two with one name are told apart by their value.
+    const names = (chosen: Iterable<HTMLOptionElement>, among: HTMLOptionElement[]) => JSON.stringify([...new Set([...chosen].map((o) => clean(o.label) + (among.some((x) => x.value !== o.value && clean(x.label) === clean(o.label)) ? `\n${o.value}` : "")))].sort())
+    return names(el.selectedOptions, [...el.options]) === names(picks, options) ? null : no("not_kept", SAME)
   }
 
   const isOn = (el: Element): boolean | null =>
