@@ -125,7 +125,7 @@ client                               extension                    host
                                       yes: makes a secret ─────▶  writes NAME.key
                                       saves the agent ◀─────────  where it is
   ◀─────────────────────────────────  let_in (where the key is)
-  hello, and calls that are signed
+  call, signed, in the same session ▶
 ```
 
 ```json
@@ -144,7 +144,7 @@ client                               extension                    host
 2. The host finds the file's place from the name alone, by the rule above. It takes no path from anybody. It writes the file whole or not at all, for the user alone, and answers `{"key": {"id": 5, "file": "…"}}`, or `"problem"` with what went wrong. No answer, error or log has a byte of the secret.
 3. Only then does the extension save the agent, and says `{"key": {"id": 5, "done": true}}`. If it cannot, or if the user has pressed stop meanwhile, it says `"undo": true`, and the host puts back what was there before. The host does the same if the browser goes away before either. It leaves the file alone if somebody has written another key there since.
    Between the file and this there is a moment when another call with the same name finds the key and ends with `not_signed_in`. It can be made again.
-4. The client is told where the file is and reads it itself. If it looks in another place, because the two were started with different settings folders, it ends with `other_folder` and names both.
+4. The client is told where the file is and reads it itself. If it looks in another place, because the two were started with different settings folders, it ends with `other_folder` and names both. It repeats a place only if a key for that agent could be there.
 
 What a client sends reaches the extension wrapped in `{"client": N, …}`, and what the host does with `key` it does only for the browser. So no client can have a file written.
 

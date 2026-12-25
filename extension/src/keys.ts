@@ -1,6 +1,7 @@
 /**
- * Which agent is calling. Each agent shares a secret with the extension that the host never sees, and
- * signs every call with it: HMAC-SHA-256, done by the browser. See `docs/protocol.md`, "Keys".
+ * Which agent is calling. Each agent shares a secret with the extension and signs every call with it:
+ * HMAC-SHA-256, done by the browser. The host sees the secret once, if it is the one to save it. See
+ * `docs/protocol.md`, "Keys" and "Being let in".
  */
 import type { Agent } from "./policy.js"
 

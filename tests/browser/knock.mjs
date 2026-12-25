@@ -43,15 +43,20 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.until("!document.querySelector('.knock')")
 
     // Another one, over MCP, while the first page is open at its last step.
-    await us.tell("setNewAgents", { finals: "OnItsOwn" })
     const welcome = await until(() => us.find("welcome.html"), "the first page")
     await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
-    await welcome.until("document.querySelector('#door').innerText.includes('Waiting for an agent')")
+    await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the yes from the other window")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })
     await welcome.send("Page.bringToFront")
     // It came while the user was at the step before, whose button may be where a yes comes up.
     await welcome.run("document.querySelector('#step-3 .next button').click()")
-    await welcome.until("document.querySelector('#door .knock .allow')"); await sleep(1500)
+    await welcome.until("document.querySelector('#door .knock .allow')")
+    // It asked before the user had chosen, as happens when everything is set up in one go.
+    const main = "document.querySelector('.knock .allow.main')?.textContent", before = [await welcome.run(`return ${main}`), await panel.run(`return ${main}`)]
+    await us.tell("setNewAgents", { finals: "OnItsOwn" })
+    for (const p of [welcome, panel]) await p.until(`${main}==='Allow, and never ask'`, "the choice in the question")
+    same("what the user chooses while the question is there stands out from then on", before, ["Allow, and ask first", "Allow, and ask first"])
+    await sleep(1500)
     same("a yes cannot be pressed as its step comes up either", await welcome.run("document.querySelector('#step-2 .next .main').click();return [document.querySelector('#step-3').hidden,...[...document.querySelectorAll('#door .knock .allow')].map(b=>b.disabled)]"), [false, true, true])
     await welcome.until("document.querySelector('#door .knock .allow.main:not(:disabled)')?.getClientRects().length", "the question on the first page")
     same("the first page shows it too, with what the user has chosen for new agents", await welcome.run("return document.querySelector('.knock .allow.main').textContent"), "Allow, and never ask")
@@ -76,6 +81,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.tap(".knock .allow.main")
     const told = await sets
     same("`setup` lets an agent in the same way, and ends with what `doctor` finds", [/The extension answers/.test(told), told.trim().split("\n").slice(-3), files().includes("sirius.key")], [true, (await newcomer("sirius").text("doctor", "--agent", "sirius")).trim().split("\n").slice(-3), true])
+    await welcome.until("document.querySelector('#door').innerText.includes('sirius is in')", "the yes from the other window")
+    same("the first page sees a yes given in the other window", await welcome.run("return document.querySelectorAll('#door .knock').length"), 0)
     return done()
   }
 
@@ -154,9 +161,10 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     check("nor one as a window that lay over it goes away", [covered, await panel.run("return seen[0]"), await agents(), files()], [[false, false], [false, true, true], [], []])
     await panel.until("document.querySelector('.knock .allow:not(:disabled)')").catch(() => {}) // Gone if that press was taken.
     // The real window under the icon, and Enter as it opens.
+    const asking = (await still()).length, small = until(async () => (await us.targets()).some((t) => t.url === `${lab.origin}panel.html`), "the window under the icon")
     await a.must({ do: "panel" })
     lab.x("key", "Return"); lab.x("key", "Return"); await sleep(600)
-    check("Enter as the window opens lets nobody in", [await agents(), files()], [[], []])
+    check("Enter as the window opens lets nobody in", [asking, await small, await agents(), files()], [1, true, [], []])
     return { ...done({ user: untouched }), cases: { ...cases, ...mine } }
   }
 

@@ -54,7 +54,7 @@ export const en = {
     onlyIf: "Say yes only if you have just asked an agent to do something. Any program on this computer can call itself this.",
     allow: { AskFirst: "Allow, and ask first", OnItsOwn: "Allow, and never ask" } as Record<Finals, string>, newKey: "Give it a new key", no: "Don’t allow",
     wait: "You can allow in a moment", more: (n: number) => `${many(n, "more agent waits", "more agents wait")} to be let in`,
-    gone: "This question is gone. Nobody was let in.", notSaved: "Nobody was let in, because the key could not be saved. The program says:",
+    gone: "The question has been answered already, or its time ran out.", notSaved: "Nobody was let in, because the key could not be saved. The program says:",
   },
   /** What an agent does right now. */
   doing: {
@@ -106,7 +106,7 @@ export const en = {
     rights: "Rights", rightsOf: (id: string) => `Rights of ${id}`, level: "What it may do", readWrite: "Read and change pages", readOnly: "Only read pages", scope: "On which sites", everywhere: "Every site that is not closed", only: "Only these sites", onlyHint: "One site on each line, such as shop.example. What lies under it counts too.",
     until: "Access ends", forever: "Never", at: "On a date", ends: (date: string) => `Ends ${date}`, script: "May run its own code on", scriptHint: "One site on each line. Empty means nowhere. The code gets a copy of the page to read, and cannot touch the page or the site.",
     save: "Save", saved: "Saved", unsaved: "Not saved yet", bad: "One of the sites cannot be read, so nothing was changed. Write them like shop.example, one on each line.", moved: "The agent has been changed in another window, so nothing was saved. Reload the page and try again.", noDate: "Choose the last day it may have access.",
-    ended: "Access has ended", newKey: "New key", newKeyAsk: "The old key stops working at once.", remove: "Remove", removeAsk: (id: string) => `Remove ${id}? Its key stops working at once, and its tabs become yours.`, removeYes: "Remove the agent", newKeyYes: "Make a new key", cancel: "Cancel",
+    ended: "Access has ended", newKey: "New key", newKeyAsk: "The old key stops working at once.", remove: "Remove", removeAsk: (id: string) => `Remove ${id}? Its key stops working at once, and its tabs become yours. To let it in again, run undertab setup --agent ${id}.`, removeYes: "Remove the agent", newKeyYes: "Make a new key", cancel: "Cancel",
     finals: "Final actions",
     sitesText: "No agent can open, read or act on a closed site, whatever its rights. The browser’s own pages and extension pages are always closed.",
     find: "Is a site open or closed?", findHint: "Type a site, such as bank.example", findBad: "This is not a site. Write it like shop.example.", isClosed: "{site} is closed to all agents.", isOpen: "{site} is open to agents.",

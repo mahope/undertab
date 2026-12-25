@@ -1,7 +1,7 @@
 /** The small window under the icon: what waits for the user, what every agent does now, and stop. */
 import { atWork } from "./doing.js"
 import { arm, guard, rise } from "./guard.js"
-import { knockCard, type KnockCard } from "./knock-card.js"
+import { aboutKnock, knockCard, type KnockCard } from "./knock-card.js"
 import type { Asked, Handover, Status } from "./status.js"
 import { ask, begin, button, clock, date, dayOf, fault, fill, follow, h, host, mark, page, press, quoted, renew, setUp, span, theirs, visit } from "./ui.js"
 import { loadWords, words } from "./words.js"
@@ -142,8 +142,8 @@ async function show(): Promise<void> {
   }
   const knocker = knocks.find((k) => k.knock === door?.knock) ?? knocks[0]
   if (!knocker) door = undefined
-  // It asks about something else when an agent of that name has come or gone meanwhile.
-  else if (door?.knock !== knocker.knock || door.known !== knocker.known) { door = knockCard(knocker, s.newAgents, show); fresh ||= !open }
+  // It asks about something else when an agent of that name has come or gone meanwhile, or the user has chosen for new ones.
+  else if (door?.about !== aboutKnock(knocker, s.newAgents)) { door = knockCard(knocker, s.newAgents, show); fresh ||= !open }
   if (door && knocker) door.update(minutes(knocker.until), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
   const wanted = [open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab))].filter((x) => x !== undefined), up = by("up")
   for (const [k, el] of cards) if (!wanted.includes(el)) cards.delete(k)

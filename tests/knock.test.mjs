@@ -90,7 +90,9 @@ test("a yes to a client that has gone does nothing, and a new one is asked about
 test("when the file cannot be written nobody is let in, the client is told why, and nothing is left", linux, async () => {
   for (const [what, spoil] of [
     ["the folder is a file", (dir) => { fs.mkdirSync(path.join(dir, ".config")); fs.writeFileSync(path.join(dir, ".config/undertab"), "") }],
-    ["the folder is closed", (dir) => { fs.mkdirSync(path.join(dir, ".config")); fs.mkdirSync(path.join(dir, ".config/undertab"), { mode: 0o500 }) }],
+    // Root may write in a closed folder too.
+    ...(process.getuid() ? [["the folder is closed", (dir) => { fs.mkdirSync(path.join(dir, ".config")); fs.mkdirSync(path.join(dir, ".config/undertab"), { mode: 0o500 }) }]] : []),
+    ["a folder has its name", (dir) => fs.mkdirSync(keyFile(dir, "nova"), { recursive: true })],
   ]) {
     const agents = {}, b = await startBrowser(agents, tabs, door)
     spoil(b.dir)
@@ -245,7 +247,7 @@ test("whoever answers at the port instead of our extension gets nothing and cann
   ])
   clearTimeout(give); clearInterval(more)
   assert.deepEqual([lied.code, lied.json().error.code, lied.got.map((m) => m.type)], [6, "other_folder", ["hello", "knock"]])
-  assert.ok(!lied.out.includes("\u001b"))
+  assert.ok(!lied.out.includes("\u001b") && !lied.out.includes("decoy"))
   assert.deepEqual(lied.got[1], { v: 2, type: "knock", session: "s", agent: "nova" })
   assert.deepEqual([old.code, old.json().error.code], [2, "unsupported_version"])
   assert.equal(silent.code, 4)

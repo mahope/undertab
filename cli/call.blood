@@ -311,7 +311,7 @@ priv fn Call.heard_at_door(mut c: Call, move said: Said) needs { std.sys.Clock, 
         // The key itself never comes this way: anybody can knock, and only this user can read the file.
         .LetIn(file) => {
             try { c.secret = read_secret(c.knock_for)? } catch { NoKey { why, missing } => {
-                c.answer = .Some(if missing { other_folder(file, c.knock_for) } else { Answer.Refused { code: "no_key", message: why, sent: .Some(false), needs: "", steps: .None } })
+                c.answer = .Some(if missing { other_folder(file, c.agent, c.knock_for) } else { Answer.Refused { code: "no_key", message: why, sent: .Some(false), needs: "", steps: .None } })
                 return
             } }
             c.waits = .None
@@ -325,9 +325,16 @@ priv fn Call.heard_at_door(mut c: Call, move said: Said) needs { std.sys.Clock, 
     }
 }
 
+/// Whether the extension could have said this. Anybody may be listening at an old port, and an agent reads what we repeat.
+pub fn is_key_place(file: str, agent: str) -> bool {
+    let absolute = file.starts_with("/") || (file.len() > 3 && file.byte(1) == ':')
+    absolute && file.len() <= 260 && clean_line(file) == file && (file.ends_with("/$NAME/$agent.key") || file.ends_with("\\$NAME\\$agent.key"))
+}
+
 /// The browser and this program have been started with different folders for settings.
-priv fn other_folder(theirs: str, ours: str) -> Answer {
-    .Refused { code: "other_folder", message: "the browser saved the key at ${clean_line(theirs)}, and this program looks for it at $ours", sent: .Some(false), needs: "", steps: .None }
+priv fn other_folder(theirs: str, agent: str, ours: str) -> Answer {
+    let place = if is_key_place(theirs, agent) { "at $theirs" } else { "in another place" }
+    .Refused { code: "other_folder", message: "the browser saved the key $place, and this program looks for it at $ours", sent: .Some(false), needs: "", steps: .None }
 }
 
 priv fn Call.send(mut c: Call) needs { std.sys.Clock } {

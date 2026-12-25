@@ -49,7 +49,7 @@ export const da: Words = {
     onlyIf: "Sig kun ja, hvis du lige har bedt en agent om noget. Alle programmer på denne computer kan kalde sig det her.",
     allow: { AskFirst: "Tillad, og spørg først", OnItsOwn: "Tillad, og spørg aldrig" }, newKey: "Giv den en ny nøgle", no: "Tillad ikke",
     wait: "Du kan tillade om et øjeblik", more: (n) => `${many(n, "agent mere venter", "agenter mere venter")} på at komme ind`,
-    gone: "Spørgsmålet er væk. Ingen blev lukket ind.", notSaved: "Ingen blev lukket ind, for nøglen kunne ikke gemmes. Programmet skriver:",
+    gone: "Spørgsmålet er allerede besvaret eller udløbet.", notSaved: "Ingen blev lukket ind, for nøglen kunne ikke gemmes. Programmet skriver:",
   },
   doing: {
     open: "Åbner {site}", close: "Lukker en fane", read: "Læser {site}", wait: "Venter på, at {site} er klar", screenshot: "Tager et billede af {site}", fill: "Udfylder en formular på {site}", select: "Vælger i en liste på {site}",
@@ -99,7 +99,7 @@ export const da: Words = {
     rights: "Rettigheder", rightsOf: (id) => `Rettigheder for ${id}`, level: "Hvad den må", readWrite: "Læse og ændre sider", readOnly: "Kun læse sider", scope: "På hvilke websteder", everywhere: "Alle websteder, der ikke er lukkede", only: "Kun disse websteder", onlyHint: "Ét websted på hver linje, fx butik.example. Alt under det tæller med.",
     until: "Adgangen slutter", forever: "Aldrig", at: "På en dato", ends: (date) => `Slutter ${date}`, script: "Må køre sin egen kode på", scriptHint: "Ét websted på hver linje. Tomt betyder ingen steder. Koden får en kopi af siden at læse i og kan ikke røre hverken siden eller webstedet.",
     save: "Gem", saved: "Gemt", unsaved: "Ikke gemt endnu", bad: "Et af webstederne kan ikke læses, så intet er ændret. Skriv dem som butik.example, ét på hver linje.", moved: "Agenten er ændret i et andet vindue, så intet er gemt. Genindlæs siden, og prøv igen.", noDate: "Vælg den sidste dag, den må have adgang.",
-    ended: "Adgangen er slut", newKey: "Ny nøgle", newKeyAsk: "Den gamle nøgle holder op med at virke med det samme.", remove: "Fjern", removeAsk: (id) => `Fjern ${id}? Nøglen holder op med at virke med det samme, og fanerne bliver dine.`, removeYes: "Fjern agenten", newKeyYes: "Lav en ny nøgle", cancel: "Annuller",
+    ended: "Adgangen er slut", newKey: "Ny nøgle", newKeyAsk: "Den gamle nøgle holder op med at virke med det samme.", remove: "Fjern", removeAsk: (id) => `Fjern ${id}? Nøglen holder op med at virke med det samme, og fanerne bliver dine. Skal den ind igen, så kør undertab setup --agent ${id}.`, removeYes: "Fjern agenten", newKeyYes: "Lav en ny nøgle", cancel: "Annuller",
     finals: "Endelige handlinger",
     sitesText: "Ingen agent kan åbne, læse eller gøre noget på et lukket websted, uanset hvad den ellers må. Browserens egne sider og udvidelsers sider er altid lukkede.",
     find: "Er et websted åbent eller lukket?", findHint: "Skriv et websted, fx bank.example", findBad: "Det er ikke et websted. Skriv det som butik.example.", isClosed: "{site} er lukket for alle agenter.", isOpen: "{site} er åbent for agenter.",

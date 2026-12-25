@@ -102,7 +102,7 @@ With a real browser, the real host and the real program. Each has its own script
 | An agent that tries another's tabs, handles, questions, `id` and handovers | `attack-agents` | 15 |
 | An agent's code that wants to see what the user types | `script-attacks` | 12 |
 | A host that lies about keys or cannot write them, and a search for every key that was made | `knock host` | 24 |
-| Pages, agents and strangers that try to answer or flood the question who may come in | `knock user` | 13 |
+| Pages, agents and strangers that try to answer or flood the question who may come in | `knock user` | 14 |
 | A search for keys, passwords, codes, `fill` text and `script` code in answers, history, export, `chrome.storage`, IndexedDB, errors, consoles, and the browser's own files for the extension | `secrets` | 16 |
 
 What they could still do:
