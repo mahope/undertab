@@ -278,8 +278,10 @@ namespace Page {
   /** A code typed into one small field per digit. */
   const digitBox = (el: Element): boolean => {
     if (!(el instanceof HTMLInputElement) || el.maxLength !== 1) return false
-    const root = rootOf(el)
-    return [el.form ?? up(up(el) ?? el), root instanceof ShadowRoot ? root : null].some((around) => around && all(around, "input[maxlength='1']").length >= 4)
+    const around = el.form ?? up(up(el) ?? el), root = rootOf(el), boxes = (inside: Root | Element | null) => (inside ? all(inside, "input[maxlength='1']").length : 0)
+    // An element of the page's own may hold only the code. A whole page in one has many small fields of other kinds.
+    const alone = root instanceof ShadowRoot ? boxes(root) : 0
+    return boxes(around) >= 4 || (alone >= 4 && alone <= 12)
   }
   export function secret(el: Element): boolean {
     if (state.secret.has(el)) return true

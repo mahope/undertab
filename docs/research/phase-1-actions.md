@@ -94,6 +94,7 @@ With that none of the attacks saw anything in either browser. Nor did a seventh,
 - The code cannot change the page, see its variables, or fetch something as the site. It is for working things out, such as sums over a table. To act there are the other tools.
 - **What a site itself shows in the agent's tab can be read.** If a site shows in all its tabs what the user is typing in one, as shared documents do, it is in the agent's tab too. `read` has always told that, and code learns no more (6e in the test).
 - **Code can send what it has through WebRTC and through connection hints.** The rule against WebRTC is not built in Chrome, and no rule speaks of `<link rel="preconnect">` or `dns-prefetch`, where a name that is looked up can carry data. The test still hears a call and a connection. The code has nothing but the copy, which the agent may read, and whose contents it could send in other ways.
+- **A secret that the page has written in a way of its own** (turned around, coded, in two halves) is not known again in the copy. Nor is a code in which each digit has an element of the page's own, neither here nor in `read`. If the page repeats its address in an attribute, code can guess at a secret that is filled in beforehand and see what goes missing.
 - **Two tabs side by side in one window.** The copy is refused when the page says that it is visible. We have not been able to try that with a split window, since no test can make one. To type in it the user must go to the tab, and that is tried.
 
 ## Seen on the way

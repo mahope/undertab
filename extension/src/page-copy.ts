@@ -12,33 +12,42 @@ namespace Page {
   const space = Object.getOwnPropertyDescriptor(Element.prototype, "namespaceURI")!.get!
 
   interface Hidden { values: string[]; near: Set<Element> }
+  /** One way to write a text, whether it stood in JSON, in an address or with spaces in between. */
+  const plain = (text: string): string => text.replace(/\\u([0-9a-f]{4})/gi, (_, n: string) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/(%[0-9a-f]{2})+/gi, (coded) => { try { return decodeURIComponent(coded) } catch { return coded } }).replace(/[\s\\+-]/g, "")
   /**
-   * What the secret fields hold, in the ways a page may have written it, and the elements that stand for such a field.
-   * A page can repeat what a field holds in any attribute of any element, so it is looked for by what it says.
+   * What the secret fields hold, and the elements that stand for such a field. A page can repeat what a field holds in
+   * any attribute of any element, so it is looked for by what it says.
    */
   function hidden(): Hidden {
-    const values = new Set<string>(), near = new Set<Element>()
-    let digits = ""
-    const add = (text: string | null) => {
-      // One or two letters are in everything. The elements around the field are cleared all the same.
-      const whole = (text ?? "").toWellFormed()
-      for (const t of [whole, whole.trim(), whole.replace(/[ -]/g, "")]) if (t.length > 3) for (const way of [t, JSON.stringify(t).slice(1, -1), encodeURIComponent(t)]) values.add(way)
-    }
+    const values = new Set<string>(), near = new Set<Element>(), boxes = new Map<Node, string>()
+    const add = (text: string | null) => { const t = plain(text ?? ""); if (t) values.add(t) }
     for (const el of every("*")) {
-      const field = takesText(el), editor = editingHost(el) === el
-      if (!(field || editor ? secret(el) : /^password$/i.test(attr(el, "type") ?? ""))) continue
-      if (field) { add(el.value); add(el.defaultValue); if (el.maxLength === 1) digits += el.value } else add(editor ? get.text(el) : attr(el, "value"))
+      const field = takesText(el), list = el instanceof HTMLSelectElement, editor = editingHost(el) === el
+      if (!(field || list || editor ? secret(el) : /^password$/i.test(attr(el, "type") ?? ""))) continue
+      if (field && el.maxLength === 1) {
+        const root = rootOf(el), group = el.form ?? (root instanceof ShadowRoot ? root : up(up(el) ?? el)) ?? document
+        boxes.set(group, (boxes.get(group) ?? "") + el.value)
+      } else if (field) { add(el.value); add(el.defaultValue) }
+      else if (list) for (const o of el.selectedOptions) { add(o.value); add(o.text) }
+      else add(editor ? get.text(el) : attr(el, "value"))
       near.add(el)
       for (let at = up(el); at; at = up(at)) if (get.tag(at).includes("-") || shadow(at)) near.add(at)
     }
-    add(digits)
+    for (const digits of boxes.values()) add(digits)
     return { values: [...values], near }
+  }
+  /** Whether a text gives away what a secret field holds. A short value is in many texts by chance, so then it must be all of it. */
+  const repeats = (text: string, values: string[]): boolean => {
+    if (!values.length || !text) return false
+    const said = plain(text)
+    return values.some((v) => (v.length > 3 ? said.includes(v) : said === v))
   }
 
   /** The attributes, with what is in a field now in place of what the page was written with. */
   function told(el: Element, tag: string, { values, near }: Hidden): [string, string][] {
     const out = new Map<string, string>(), close = near.has(el)
-    for (const { name, value } of attributes.call(el) as NamedNodeMap) if (!/^on/i.test(name) && !(close && /^(value$|data-)/i.test(name)) && !values.some((v) => value.includes(v))) out.set(name, value)
+    for (const { name, value } of attributes.call(el) as NamedNodeMap) if (!/^on/i.test(name) && !(close && /^(value$|data-)/i.test(name))) out.set(name, value)
     const put = (name: string, on: boolean) => { if (on) out.set(name, ""); else out.delete(name) }
     if (HOLDS_ANOTHER.has(tag)) for (const name of ["src", "srcdoc", "data", "name"]) out.delete(name)
     if (el instanceof HTMLInputElement) {
@@ -47,10 +56,12 @@ namespace Page {
       else out.set("value", el.type === "file" ? "" : el.value)
     } else if (el instanceof HTMLOptionElement) {
       const list = Element.prototype.closest.call(el, "select")
+      // Every choice of a secret list is told, and never which one is made.
       if (list && secret(list)) { out.delete("selected"); return [...out] }
       put("selected", el.selected)
     }
-    return [...out]
+    // Last, so that nothing comes in after it. Short values are left in what the page finds its elements by.
+    return [...out].filter(([name, value]) => !repeats(value, /^(id|class|name|type|for|role)$/i.test(name) ? values.filter((v) => v.length > 7) : values))
   }
 
   /** As text, since the browser carries no more than so many levels of anything else. Undefined if it is too much. */
@@ -68,7 +79,7 @@ namespace Page {
           const inside = closed ? null : shadow(node)
           for (const [name, value] of attrs) size += name.length + value.length
           size += 20
-          const within = closed ? [] : node instanceof HTMLTextAreaElement ? [node.value] : nodes(node)
+          const within = closed ? [] : node instanceof HTMLTextAreaElement ? (repeats(node.value, secrets.values) ? [] : [node.value]) : nodes(node)
           if (node instanceof HTMLTextAreaElement) size += node.value.length
           const one: Copied = [tag, space.call(node) as string, attrs, within]
           if (inside) one.push(nodes(inside))
