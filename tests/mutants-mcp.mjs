@@ -33,6 +33,16 @@ const MUTANTS = [
   ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, known) {", "if false {", "wrong arguments"],
   ["a picture can be anything", "mcp.blood", '(mime != "image/png" && mime != "image/jpeg") ||', "", "a picture"],
   ["the version of a request is not looked at", "mcp.blood", "if version != MODERN {", "if false {", "each version"],
+  // Being let in.
+  ["a key is saved under any name", "keep.blood", "if !is_agent_name(agent) {", "if false {", "the host saves for the extension alone", "knock"],
+  ["what is no key is written over", "keep.blood", "if !(about.kind is .File) || about.len > KEY_FILE_MAX {", "if false {", "what is no key file stays", "knock"],
+  ["a key that was not wanted stays", "serve.blood", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(true) } }", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(false) } }", "the host saves for the extension alone", "knock"],
+  ["a browser that goes away leaves its key", "serve.blood", "defer hub.let_go(true)", "defer hub.let_go(false)", "the host saves for the extension alone", "knock"],
+  ["a key somebody else has written is put back", "keep.blood", "&& now == k.wrote {", "&& true {", "the host saves for the extension alone", "knock"],
+  ["others can read a new key", "keep.blood", "create(path, 0o600)", "create(path, 0o644)", "one call and one yes", "knock"],
+  ["asks though somebody has named the key's file", "main.blood", "let knocks = o.key_file is .None", "let knocks = true", "a key file that somebody has named", "knock"],
+  ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.knock_for) }", "if false { other_folder(file, c.knock_for) }", "the old key works until the yes", "knock"],
+  ["a false host can keep the door shut for ever", "call.blood", "if c.waits is .Some(_) { return }", "", "whoever answers at the port", "knock"],
 ]
 
 const run = (command, args, options) => new Promise((done) => {

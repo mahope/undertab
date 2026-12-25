@@ -26,7 +26,7 @@ The agents work under your tabs, and the windows are drawn that way: the thick l
 |---|---|---|
 | ![Two agents are working: shopping-helper reads shop.test and travel-planner fills in a form on rail.test](docs/screens/panel-working-light.png) | ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you, in dark colours](docs/screens/panel-handover-dark.png) |
 
-- **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and your first agent.
+- **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and that you can ask your agent to begin.
 - **The small window** under the icon has what waits for you first, then what each agent does now and for how long. Press an agent to see its tab. The button that stops all agents is always there (or Ctrl+Shift+Period), and each agent can be paused by itself. Nothing opens by itself: the icon changes, and there is a notification.
 - **History** has one line for each task, day by day. Final actions, refusals and what nobody knows the end of stand out, and the routine is folded. Search it, or take it out as a file.
 - **Settings** has agents with their keys and rights, a field that tells whether a site is open or closed and why, clicks with the browser's own input, and the language.
@@ -37,7 +37,11 @@ The windows are in English and Danish and follow the browser's language until yo
 
 All of the windows, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in `extension/src/words-en.ts` and `words-da.ts`, and a test requires that both have all of them. The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), cut down to Latin letters, under the [SIL Open Font License](extension/ui/schibsted-grotesk-OFL.txt). The icons are drawn in `extension/icons/`, and `make.mjs` there turns them into pictures.
 
-An agent begins like this: add it under Settings, run `undertab key NAME` where the agent runs, and paste its key when it asks.
+An agent begins like this: it makes its first call, and a question comes up under the icon. You press one button, and the call goes on. Nobody sees or copies a key.
+
+| An agent wants in | The same in Danish, in dark colours |
+|---|---|
+| ![A question: research-helper wants to use this browser. Allow and ask first, allow and never ask, or don't allow](docs/screens/panel-knock-light.png) | ![The same question in Danish and in dark colours](docs/screens/panel-knock-da-dark.png) |
 
 ## Layout
 
@@ -54,15 +58,16 @@ An agent begins like this: add it under Settings, run `undertab key NAME` where 
 `undertab --help` is all an agent needs. For the user:
 
 ```sh
-undertab install --dry-run    # what would be written to tell Chrome, Chromium and Vivaldi where the host is
-undertab install              # `undertab uninstall` removes exactly that again
-undertab key mail-helper      # asks for the agent's key and keeps it in a file only you can read
+undertab setup                # everything: tells the browsers where the program is, and waits while you add the extension
 undertab doctor               # says what is missing
+undertab install --dry-run    # only the first part of `setup`, and here only what it would write
+undertab uninstall            # removes exactly what `install` and `setup` wrote
+undertab key mail-helper      # keeps a key that the settings have shown you, for an agent that cannot be let in here
 ```
 
 ## MCP
 
-`undertab mcp` offers the same actions as tools to any MCP client that starts its servers itself and speaks to them on standard input and output. It speaks versions 2026-07-28, 2025-11-25 and 2025-06-18. Save the key with `undertab key` first. Many clients take settings of this form:
+`undertab mcp` offers the same actions as tools to any MCP client that starts its servers itself and speaks to them on standard input and output. It speaks versions 2026-07-28, 2025-11-25 and 2025-06-18. The first call asks you to let the agent in. Many clients take settings of this form:
 
 ```json
 {
@@ -80,13 +85,13 @@ A call that waits for the user can take minutes. The client hears of it every te
 
 ### Agents on another machine
 
-The browser and `undertab` stay on your computer, and the other machine only needs `ssh`. Make an agent and an ssh key for that machine alone, and let the ssh key do one thing. In `~/.ssh/authorized_keys` on your computer, on one line:
+The browser and `undertab` stay on your computer, and the other machine only needs `ssh`. Choose a name and an ssh key for that machine alone, and let the ssh key do one thing. In `~/.ssh/authorized_keys` on your computer, on one line:
 
 ```
 restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 AAAA… build-server
 ```
 
-`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer. The client on the other machine then starts `ssh`:
+`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer, and its first call asks you there. The client on the other machine then starts `ssh`:
 
 ```json
 {
@@ -111,7 +116,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press steps hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `script` runs an agent's code, and tries the ways in which such code could see what the user types. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press steps hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs knock`. `knock` is an agent that is let in with one press, and those who would like to misuse that. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `script` runs an agent's code, and tries the ways in which such code could see what the user types. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. The browser tests have not been run there.
 

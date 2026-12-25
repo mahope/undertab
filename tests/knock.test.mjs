@@ -224,13 +224,16 @@ test("whoever answers at the port instead of our extension gets nothing and cann
   const run = async (answer) => { const h = await startFalseHost(helper.secret, (m, reply) => hello(m, reply) || answer(m, reply)), r = await undertab(["--json", "list"], { dir: h.dir, env: { UNDERTAB_PORT_FILE: h.portFile, UNDERTAB_AGENT: "nova" } }); h.stop(); return { ...r, got: h.got } }
   // It says that the key is somewhere: it is not read from there.
   const decoy = path.join(home(), "decoy"); fs.writeFileSync(decoy, helper.secret, { mode: 0o600 })
+  let more
+  const give = setTimeout(() => clearInterval(more), 15_000)
   const [lied, old, silent, slow] = await Promise.all([
     run((m, reply) => m.type === "knock" && reply({ v: 2, type: "let_in", file: `${decoy}\u001b[2J` })),
     run((m, reply) => reply({ v: 2, type: "result", ok: false, error: { code: "bad_request", message: "neither a hello nor a call", sent: false } })),
     run(() => {}),
     // Asking for more time again and again gives no more.
-    run((m, reply) => { if (m.type === "knock") for (let i = 0; i < 50; i++) reply({ v: 2, type: "waiting", reason: "user_lets_in", expiresInMs: 100 }) }),
+    run((m, reply) => { if (m.type === "knock") more = setInterval(() => reply({ v: 2, type: "waiting", reason: "user_lets_in", expiresInMs: 100 }), 200) }),
   ])
+  clearTimeout(give); clearInterval(more)
   assert.deepEqual([lied.code, lied.json().error.code, lied.got.map((m) => m.type)], [6, "other_folder", ["hello", "knock"]])
   assert.ok(!lied.out.includes("\u001b"))
   assert.deepEqual(lied.got[1], { v: 2, type: "knock", session: "s", agent: "nova" })
