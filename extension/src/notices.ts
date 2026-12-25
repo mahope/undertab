@@ -37,7 +37,7 @@ export class Notices {
 
   /** Makes the mark and the notifications fit what waits now. */
   show(now: Status): void {
-    const { stopped, questions, handovers } = now, n = questions.length + handovers.length, { badge } = words, working = atWork(now).length > 0, icon = stopped ? "icon-stop" : n ? "icon-wait" : working ? "icon-work" : "icon"
+    const { stopped, questions, handovers, knocks } = now, n = questions.length + handovers.length + knocks.length, { badge } = words, working = atWork(now).length > 0, icon = stopped ? "icon-stop" : n ? "icon-wait" : working ? "icon-work" : "icon"
     void chrome.action.setIcon({ path: { 16: `${icon}-16.png`, 32: `${icon}-32.png` } })
     void chrome.action.setBadgeText({ text: stopped ? badge.stopped : n ? String(n) : "" })
     void chrome.action.setBadgeBackgroundColor({ color: stopped ? "#5b5f66" : "#ffc93c" })
@@ -51,6 +51,7 @@ export class Notices {
       void chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, requireInteraction: true, ...more }).catch(() => {})
     }
     for (const q of questions) tell(`ask:${q.ask}`, words.notice.ask(q.agent, siteText(q.site)), words.notice.askBody(q.action, plain(q.text || q.name, 80).text))
+    for (const k of knocks) tell(`knock:${k.knock}`, words.notice.knock(k.agent), words.notice.knockBody)
     for (const h of handovers) tell(`user:${h.tab}:${h.since}`, words.notice.user(h.agent, siteText(h.site)), words.notice.userBody(h.agent, plain(h.message, 240).text), { buttons: [{ title: words.handover.continue }, { title: words.handover.keep }] })
     for (const id of this.shown) if (!wanted.has(id)) { this.shown.delete(id); void chrome.notifications.clear(id) }
   }

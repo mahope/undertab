@@ -119,6 +119,7 @@ summary:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 code, kbd { font-family: ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace; font-size: 14px; }
 .copyable code { flex: 1 1 220px; min-height: 44px; background: var(--field); border: 1px dashed var(--rim); border-radius: 6px; padding: 10px 12px; user-select: all; }
 .copyable button { flex: none; }
+.copyable .prose { font: inherit; }
 
 /* A tab that has come up over the edge */
 .sheet { padding-top: 4px; }
@@ -140,6 +141,9 @@ figcaption { color: var(--quiet); font-size: 14px; margin-bottom: 2px; }
 .rises { animation: rise 160ms ease-out; }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rises { animation: none; } }
+
+.knock .allow { flex-basis: 100%; }
+.knock .no:last-child { flex-basis: 100%; }
 
 /* ---- The small window */
 
@@ -214,6 +218,7 @@ figcaption { color: var(--quiet); font-size: 14px; margin-bottom: 2px; }
 .steps-to-take > li { counter-increment: step; display: grid; gap: 8px; padding-left: 36px; position: relative; min-width: 0; }
 .steps-to-take > li::before { content: counter(step); position: absolute; left: 0; top: 0; font-weight: 650; font-size: 19px; line-height: 24px; }
 .run { display: grid; gap: 8px; }
+.place { background: var(--field); border: 1px dashed var(--rim); border-radius: 6px; padding: 10px 12px; }
 #heard { min-height: 24px; }
 #heard .mark { margin-right: 8px; }
 #found:not(:empty) { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
@@ -263,6 +268,8 @@ summary .closed, summary .is-open { color: var(--ink); }
 .history .end.quiet { padding: 24px var(--side) 0; max-width: none; }
 
 /* The first page */
+.welcome .sheet { max-width: 460px; }
+.welcome .next a { display: inline-flex; align-items: center; min-height: 44px; }
 .welcome { --side: max(24px, 50% - 380px); }
 .welcome .lead { display: grid; gap: 10px; justify-items: start; padding-top: 64px; padding-bottom: 28px; }
 .welcome .lead > p:last-child { font-size: 18px; max-width: 60ch; }

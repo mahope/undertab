@@ -7,6 +7,7 @@ import { detachAll } from "./debugging.js"
 import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, keepNew, ledToFile, letFilesGo, madeFile, watchFiles } from "./files.js"
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
+import { Keeper, Knocks } from "./knock.js"
 import { Notices } from "./notices.js"
 import { answerPages, askPage, framesOf, moves, onlyUser, pause as rest, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
@@ -18,7 +19,7 @@ import { Rules } from "./rules.js"
 import { readSettings } from "./settings.js"
 import type { Asked, Status } from "./status.js"
 import { appears, inFrame, inPage, loaded, locate, named, survey, traffic, type Where } from "./tabs.js"
-import { hearWindows } from "./windows.js"
+import { giveKey, hearWindows } from "./windows.js"
 import { loadWords } from "./words.js"
 
 const started = Date.now()
@@ -463,10 +464,13 @@ async function carryOut(work: Work): Promise<unknown> {
   }
 }
 
-const connection = new Connection((message) => void calls.receive(message), () => calls.end(), () => changed())
+const connection = new Connection((message) => { if (!keeper.heard(message)) void calls.receive(message) }, () => { keeper.ended(); calls.end() }, () => changed())
+const keeper = new Keeper((message) => connection.send(message))
+const knocks = new Knocks(() => ready!.core.state, (agent, finals, still) => giveKey(ready!, keeper, agent, finals ?? "AskFirst", still), changed)
 const calls = new Calls((client, response) => connection.send({ client, response }), keyOf, withPage,
   // Of steps, each has been noted by itself.
-  (work, outcome) => void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e)))
+  (work, outcome) => void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e)),
+  async (agent) => { await rules; return knocks.join(agent) })
 
 // ---- The user
 
@@ -487,6 +491,7 @@ async function status(): Promise<Status> {
       return { ...a, paused: paused.includes(a.id), tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
     }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
+    knocks: knocks.list(),
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
   }
 }
@@ -499,6 +504,7 @@ function changed(): void {
 export async function stop(): Promise<boolean> {
   const r = await rules, saved = r.stop()
   calls.endWhere(() => true, "stopped", "the user has stopped all agents")
+  knocks.endWhere(() => true, "stopped", "the user has stopped all agents")
   void detachAll()
   changed()
   userDid("stop")
@@ -510,6 +516,7 @@ async function pause(id: string): Promise<boolean> {
   const r = await rules, saved = r.pause(id)
   if (!r.core.state.paused.includes(id)) return saved
   calls.endWhere((c) => c.agent === id, "agent_paused", "the user has paused you")
+  knocks.endWhere((agent) => agent === id, "not_now", "the user is not to be asked about this now")
   void detachAll((tab) => r.ownerOf(tab) === id)
   changed()
   userDid("pause", { agent: id })
@@ -533,10 +540,11 @@ async function visit(tab: number): Promise<boolean> {
   if (windowId !== undefined) await chrome.windows.update(windowId, { focused: true })
   return true
 }
+const renewed = (agent: string) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key")
 const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
   status, stop,
-  changed,
+  changed, keeper, knocks,
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
   pauseAgent: ({ id }) => pause(id),
   async resumeAgent({ id }) { const done = await (await rules).unpause(id); if (done) userDid("unpause", { agent: id }); return done },
@@ -547,6 +555,21 @@ hearWindows(rules, {
     userDid(yes ? "approve" : "deny", { agent, tab, site, ask, reason: why, label: (text || name).slice(0, 200) })
     return true
   },
+  async letIn({ knock, known, finals }) {
+    try {
+      const came = await knocks.letIn(knock, known, known ? null : finals === "OnItsOwn" ? "OnItsOwn" : "AskFirst")
+      if (!came) return { came: false, problem: "" }
+      // Whoever has the old key may still have calls under way.
+      if (known) renewed(came.agent)
+      userDid(known ? "renew" : "admit", { agent: came.agent })
+      return { came: true, problem: "" }
+    } catch (e) { return { came: false, problem: e instanceof Failure && e.code !== "stopped" ? e.message : "" } }
+  },
+  turnAway({ knock }) {
+    const agent = knocks.turnAway(knock)
+    if (agent !== undefined) userDid("turn_away", { agent })
+    return agent !== undefined
+  },
   continue: ({ tab, since }) => handled("continue", tab, since),
   keep: ({ tab, since }) => handled("keep", tab, since),
   visit: ({ tab }) => visit(tab),
@@ -555,7 +578,7 @@ hearWindows(rules, {
     calls.endWhere((c) => c.agent === agent, "unknown_agent", "the user has removed the agent")
     for (const tab of tabs) void letFilesGo(tab).catch(() => {})
   },
-  renewed: (agent) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key"),
+  renewed,
 })
 chrome.commands.onCommand.addListener((command) => { if (command === "stop") void stop() })
 

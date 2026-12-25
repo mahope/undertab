@@ -183,6 +183,56 @@ pub fn install(names: Vec<str>, dry_run: bool) -> Vec<str> needs { std.sys.Env, 
     done
 }
 
+/// The folder with the extension that came with this program: beside it, or where the repository has it.
+priv fn extension_folder() -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let flavor = std.path.host_flavor()
+    let here = std.path.parent_in(flavor, std.sys.Process.self_path() ?? return .None) ?? return .None
+    let places: Vec<str> = [join(here, "extension")]
+    if (try std.path.parent_in(flavor, here)) is .Ok(above) { places.push(join(join(above, "extension"), "dist")) }
+    for folder in places { if std.sys.Fs.exists(join(folder, "manifest.json")) ?? false { return .Some(folder.clone()) } }
+    .None
+}
+
+/// Starts a program and leaves it to itself. Says whether it could be started.
+priv fn launch(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }) ?? return false
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => true
+        .Err(std.sys.IoDetachError { child: left, .. }) => { std.sys.IoChild.abort(move left); false }
+    }
+}
+
+/// Vivaldi opens the page with extensions when it is told to from outside. Chrome and Chromium do not:
+/// they open an empty tab instead, so there the user has to write the address.
+priv fn open_vivaldi() -> bool needs { std.sys.Env, std.sys.Process } {
+    let page: Vec<str> = ["chrome://extensions"]
+    if is_windows() {
+        for base in ["LOCALAPPDATA", "ProgramFiles"] {
+            if std.sys.Env.var(base) is .Some(folder) && launch("$folder\\Vivaldi\\Application\\vivaldi.exe", page) { return true }
+        }
+        return false
+    }
+    launch("vivaldi", page) || launch("vivaldi-stable", page)
+}
+
+/// What the user has to do to add the extension, line by line. Opens the page for it where that works.
+pub fn how_to_add(names: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let list = try { chosen(names)? } catch { Stuck { .. } => Vec.new<Browser>() }
+    let vivaldi = false
+    let others = false
+    for b in list { if b.name == "vivaldi" { vivaldi = true } else { others = true } }
+    let out: Vec<str> = ["Now add the extension to your browser:"]
+    let opened = vivaldi && open_vivaldi()
+    out.push(if opened && !others { "  1. The page with extensions opens in Vivaldi. If it does not, write vivaldi://extensions in the address bar." }
+        else if opened { "  1. In Vivaldi the page with extensions opens. In Chrome or Chromium, write chrome://extensions in the address bar." }
+        else { "  1. Write ${if others { "chrome" } else { "vivaldi" }}://extensions in the browser's address bar." })
+    out.push("  2. Turn on Developer mode, choose Load unpacked, and choose this folder:")
+    out.push("     ${clean_line(extension_folder() ?? "the folder `extension` that came with this program")}")
+    out
+}
+
 /// Whether the file is still the kind `install` writes.
 priv fn is_ours(path: str) -> bool needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) ?? return false

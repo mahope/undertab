@@ -1,15 +1,17 @@
-/** The first page: three short steps, one at a time. Whether agents ask, which sites to keep to oneself, and the first agent. */
+/** The first page: three short steps, one at a time. Whether agents ask, which sites to keep to oneself, and that the agent may begin. */
 import type { Finals } from "./policy.js"
+import { arm } from "./guard.js"
+import { knockCard, type KnockCard } from "./knock-card.js"
 import type { Group } from "./status.js"
-import { ask, begin, button, fault, fill, h, mark, page } from "./ui.js"
+import { ask, begin, button, copyable, fault, fill, follow, h, mark, page, renew, setUp } from "./ui.js"
 import { loadWords, words } from "./words.js"
 
 const shortcuts = chrome.commands.getAll().catch(() => [])
 await loadWords()
 const w = words.welcome, s = words.settings, main = document.querySelector("main")!
-const of = w.steps.length
+const of = 3
 
-const last = h("a", { className: "main", tabIndex: 0, href: page("settings", "#agents") }, w.add)
+const last = h("a", { tabIndex: 0, href: page("settings", "#agents") }, w.settings)
 /** Above the edge what the step is about, under it what one can do. */
 function step(n: number, title: string, text: string, ...content: (HTMLElement | string)[]): HTMLElement {
   return h("section", { id: `step-${n}`, hidden: true, aria: { labelledby: `title-${n}` } },
@@ -40,13 +42,31 @@ async function showGroups(): Promise<Group[]> {
 const choice = (f: Finals, now: Finals | null) => h("label", { className: "choice" }, h("input", { type: "radio", name: "finals", value: f, checked: now === f, on: { change: () => void ask("setNewAgents", { finals: f }).catch((e: Error) => fault(e.message)) } }),
   h("span", {}, h("strong", {}, words.finals[f].title), h("span", {}, w.finals[f])))
 
+/** What the last step shows: what is in the way, the question when an agent asks, and who has come in. */
+const door = h("div", { id: "door", aria: { live: "polite" } })
+let card: KnockCard | undefined, came = "", shown = ""
+async function showDoor(): Promise<void> {
+  const { connected, newAgents, knocks } = await ask("status"), first = knocks.find((k) => k.knock === card?.knock) ?? knocks[0]
+  if (!first) card = undefined
+  else if (card?.knock !== first.knock || card.known !== first.known) { card = knockCard(first, newAgents, async (agent) => { came = agent || came; await showDoor() }); card.el.dataset.key = `knock-${first.knock}` }
+  if (card && first) card.update(words.ask.left(Math.max(0, Math.floor((first.until - Date.now()) / 60_000))), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
+  const now = card ? card.el.dataset.key! : !connected ? "offline" : came ? `in ${came}` : "waiting"
+  if (now !== shown) {
+    shown = now
+    renew(door, card ? card.el : !connected ? h("div", { className: "empty" }, h("h2", {}, w.offline), ...await setUp())
+      : h("p", { className: "stop-hint" }, mark(came ? "work" : "rest"), h("span", {}, h("strong", {}, came ? w.letIn(came) : w.waiting), ...(came ? [" ", w.letInText] : []))))
+  }
+  arm()
+}
+
 begin(words.name)
 try {
   const [{ newAgents }, key, groups] = await Promise.all([ask("status"), shortcuts, showGroups()]).then(([status, all, groups]) => [status, all.find((c) => c.name === "stop")?.shortcut ?? "", groups] as const)
   main.append(
     step(1, w.title, w.lead, h("fieldset", { className: "choices" }, h("legend", { className: "unseen" }, w.title), choice("AskFirst", newAgents), choice("OnItsOwn", newAgents)), h("p", { className: "quiet" }, w.finalsNone)),
     step(2, w.sites, w.openText, opened, h("details", { className: "fold" }, h("summary", {}, h("strong", {}, w.closedNow), " ", h("span", {}, s.count(groups.filter((g) => !g.open).reduce((n, g) => n + g.sites.length, 0)))), h("p", {}, w.closedText), closed), h("p", { className: "quiet" }, w.may)),
-    step(3, w.agent, w.agentText, h("p", { className: "stop-hint" }, mark("stop"), h("span", {}, w.stopText, ...(key ? [" ", ...fill(w.stopKey, { key: h("kbd", {}, key) })] : [])))),
+    step(3, w.agent, w.agentText, h("div", { className: "empty" }, h("h2", {}, w.say), copyable(w.example, words.copy, "prose"), h("p", { className: "quiet" }, w.exampleNote)), door, h("p", { className: "stop-hint" }, mark("stop"), h("span", {}, w.stopText, ...(key ? [" ", ...fill(w.stopKey, { key: h("kbd", {}, key) })] : [])))),
     h("p", { className: "skip" }, h("a", { tabIndex: 0, href: page("settings") }, w.skip), " ", h("span", { className: "quiet" }, w.later)))
   go(Math.min(Math.max(Number(location.hash.slice(1)) || 1, 1), of), false)
+  follow(showDoor, 1000)
 } catch (e) { fault((e as Error).message) }

@@ -50,6 +50,9 @@ const ABOUT_THE_KEY: str = """
 not_signed_in
 unknown_agent
 agent_expired
+no_key
+key_not_saved
+other_folder
 """
 
 /// Codes that can come after something has been carried out, for an answer that does not say `sent`.

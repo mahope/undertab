@@ -8,7 +8,7 @@ export interface Entry {
   time: number
   /** Whose call it was, or whom the user's answer was for. Empty when it was for all. */
   agent: string
-  /** An action from the protocol, or what the user did: `approve`, `deny`, `continue`, `keep`, `stop`, `resume`. */
+  /** An action from the protocol, or what the user did: `approve`, `deny`, `continue`, `keep`, `stop`, `resume`, `admit`, `renew`, `turn_away`. */
   action: string
   by: "agent" | "user"
   site: string

@@ -8,6 +8,7 @@ import path from "node:path"
 import { after } from "node:test"
 import { Calls } from "../extension/dist/calls.js"
 import { newSecret } from "../extension/dist/keys.js"
+import { Keeper, Knocks } from "../extension/dist/knock.js"
 import { endAll, frame, HOST, reader, startHost, track } from "./host.mjs"
 
 process.setMaxListeners(0) // One temporary home, one listener.
@@ -54,18 +55,30 @@ export async function undertab(args, { dir, env = {}, input = "" }) {
   return { code, out, err, ms: Date.now() - began, json: () => JSON.parse(out) }
 }
 
-/** A host with the extension's side behind it. `run` gets each call that has been let in. */
-export async function startBrowser(agents, run) {
-  const dir = home(), portFile = path.join(dir, "port"), host = await startHost(undefined, portFile), seen = []
+/**
+ * A host with the extension's side behind it. `run` gets each call that has been let in. With `door` agents can ask to
+ * be let in, and the test answers for the user with `knocks`. What is let in is put in `agents`.
+ */
+export async function startBrowser(agents, run, { door = false, hostEnv = {} } = {}) {
+  const dir = home(), portFile = path.join(dir, "port"), host = await startHost(undefined, portFile, { HOME: dir, ...hostEnv }), seen = [], state = { stopped: false, paused: [] }
   await host.browser.next()
   const calls = new Calls((client, response) => { const text = JSON.stringify({ client, response }); printed.push(text); host.send(text) },
-    async (id) => agents[id]?.key, async (work) => { seen.push(work); return run(work) })
-  void (async () => { for (let m; (m = await host.browser.next()); ) { printed.push(m.toString()); void calls.receive(JSON.parse(m)) } calls.end() })()
+    async (id) => agents[id]?.key, async (work) => { seen.push(work); return run(work) }, undefined,
+    door ? async (agent) => knocks.join(agent) : undefined)
+  const keeper = new Keeper((message) => host.send(JSON.stringify(message)))
+  const knocks = new Knocks(() => ({ ...state, agents: Object.keys(agents).map((id) => ({ id })) }), async (agent, finals, still) => {
+    const made = await key(), { id, file } = await keeper.save(agent, made.secret)
+    if (!still()) { keeper.undo(id); throw new Error("stopped") }
+    agents[agent] = { ...made, finals }
+    keeper.done(id)
+    return file
+  }, () => {})
+  void (async () => { for (let m; (m = await host.browser.next()); ) { printed.push(m.toString()); const message = JSON.parse(m); if (!keeper.heard(message)) void calls.receive(message) } keeper.ended(); calls.end() })()
   void host.exit.then(({ stderr }) => printed.push(stderr))
   for (const [id, { secret }] of Object.entries(agents)) saveKey(dir, id, secret)
   open.add(() => calls.end())
   return {
-    dir, host, seen, calls, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" },
+    dir, host, seen, calls, state, knocks, keeper, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" },
     cli: (args, { agent = "helper", env, ...more } = {}) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: agent, ...env }, ...more }),
     /** `child` is started so that nothing cleans up after it. */
     kill: () => host.child.kill("SIGKILL"),
@@ -93,5 +106,5 @@ export async function startFalseHost(secret, answer) {
   open.add(() => { server.close(); for (const s of sockets) s.destroy() })
   fs.writeFileSync(portFile, `${server.address().port}\n`)
   saveKey(dir, "helper", secret)
-  return { got, dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" }, stop: () => server.close(), cli: (args) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" } }) }
+  return { got, dir, portFile, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" }, stop: () => server.close(), cli: (args) => undertab(args, { dir, env: { UNDERTAB_PORT_FILE: portFile, UNDERTAB_AGENT: "helper" } }) }
 }

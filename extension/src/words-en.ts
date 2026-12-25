@@ -16,6 +16,7 @@ export const en = {
   notice: {
     ask: (agent: string, site: string) => `${agent} asks for your permission on ${site}`,
     askBody: (action: Asked["action"], text: string) => `${{ Click: "Click", Check: "Change", Submit: "Send the form", Upload: "Upload files", Download: "Download a file" }[action]}${text ? ` “${text}”` : ""}. Open Undertab to answer.`,
+    knock: (agent: string) => `${agent} wants to use this browser`, knockBody: "Open Undertab to answer. Say yes only if you have just asked an agent to do something.",
     user: (agent: string, site: string) => `${agent} needs you${site ? ` on ${site}` : ""}`,
     userBody: (agent: string, message: string) => `${agent} writes: “${message}”`,
   },
@@ -36,11 +37,24 @@ export const en = {
     waits: (n: number) => (n === 1 ? "1 thing waits for you" : `${n} things wait for you`),
     working: (n: number) => (n === 1 ? "1 agent is working" : `${n} agents are working`),
     quiet: "All is quiet", quietText: "No agent is working. When one needs you, the icon gets a mark.",
-    noAgents: "No agents yet", noAgentsText: "Give your first agent a name and a key. Then it can work in tabs under yours.", addAgent: "Add an agent",
+    noAgents: "No agents yet", noAgentsText: "Just ask your agent to use Undertab. The first time, it asks here to be let in.", addAgent: "Add an agent",
     agents: "Agents", see: (agent: string) => `Show the tab of ${agent}`,
-    offline: "Agents cannot reach this browser", offlineText: "The Undertab program is not running. Type this once on this computer, and then restart the browser:", offlineWhy: "What the browser says",
+    offline: "Agents cannot reach this browser", offlineText: "The Undertab program is not running. This puts it right, and you need not restart the browser.", offlineWhy: "What the browser says",
     more: (n: number) => `${many(n, "more question waits", "more questions wait")} behind this one`,
     choose: "Choose what new agents may do", chooseText: "Until you have, they ask before they buy, send, delete or publish.", chooseButton: "Choose now",
+  },
+  /** Where to type the command that sets everything up. */
+  setUp: { windows: "Type this in PowerShell, in the folder where undertab.exe is:", others: "Type this in a terminal, in the folder where the program undertab is:" },
+  /** An agent without a key wants in. */
+  knock: {
+    title: (agent: string) => `${agent} wants to use this browser`,
+    text: "It gets tabs of its own and can use every site you are logged in to, except the closed ones. It never sees your own tabs.",
+    finals: "Buying, sending, deleting and publishing cannot be undone. Should it ask you before it does that? You can change this later.",
+    known: (agent: string) => `You already have an agent called ${agent}. This gives it a new key, and the old one stops working. What it may do stays as it is.`,
+    onlyIf: "Say yes only if you have just asked an agent to do something. Any program on this computer can call itself this.",
+    allow: { AskFirst: "Allow, and ask first", OnItsOwn: "Allow, and never ask" } as Record<Finals, string>, newKey: "Give it a new key", no: "Don’t allow",
+    wait: "You can allow in a moment", more: (n: number) => `${many(n, "more agent waits", "more agents wait")} to be let in`,
+    gone: "This question is gone. Nobody was let in.", notSaved: "Nobody was let in, because the key could not be saved. The program says:",
   },
   /** What an agent does right now. */
   doing: {
@@ -79,13 +93,16 @@ export const en = {
     title: "Settings", agents: "Agents", agentsText: "Choose for each agent whether it may finish things without you.", sites: "Sites", clicks: "Real clicks", history: "History", language: "Language",
     add: "Add an agent", id: "Name", idHint: "Lower-case letters, digits and hyphens, such as mail-helper", idBad: "Use 1 to 64 lower-case letters, digits and hyphens, and begin with a letter or a digit.", idTaken: "There is already an agent with that name.",
     newAgents: "New agents", newAgentsText: "What an agent gets when you add it. Those you already have stay as they are.", newAgentsNow: (finals: string) => `Begin as “${finals}”`, newAgentsNone: "Not chosen yet, so they ask first",
+    ready: (id: string) => `${id} has its key`, readyText: "The key is saved on this computer, where only you can read it. There is nothing to copy. It is in this file:", readyName: "The agent only has to know its name:",
+    notReady: (id: string) => `The key for ${id} could not be saved`, notReadyText: "Nothing has changed. The program says:", notRunning: "Undertab’s program is not running.",
+    elsewhere: "Show a key instead", elsewhereText: "Only for an agent that cannot use the program on this computer. You then copy the key and put it where the agent needs it.",
     secret: (id: string) => `Connect ${id}`, secretText: "Nothing shows as you paste it. Just press Enter. The key is shown this once. Undertab cannot show it again, but you can always make a new one.",
     stepRun: "Start the command that keeps the key", stepKey: "Copy the key, and paste it when the command asks", stepTry: "Try it", platform: "The agent runs on",
     platforms: { mac: "Mac", windows: "Windows", linux: "Linux", server: "A server, over ssh" },
     runMac: "Type this in Terminal. It then asks for the key.", runWindows: "Type this in PowerShell. It then asks for the key.", runLinux: "Type this in a terminal on this computer. It then asks for the key.", runServer: "Type this on this computer, the one with the browser. It then asks for the key. The README says how the server then connects over ssh.",
     tryText: "Type this, or let the agent begin.", copyKey: "Copy the key", copyCommand: "Copy the command",
     waitingFor: (id: string) => `Waiting to hear from ${id}`, connected: (id: string) => `${id} is connected`, connectedText: "It can begin. You see what it does under the icon.", secretDone: "Done",
-    none: "No agents yet", noneText: "Give one a name above, and it gets a key of its own.",
+    none: "No agents yet", noneText: "Just ask your agent to use Undertab. The first time, it asks to be let in, and then it stands here.",
     rights: "Rights", rightsOf: (id: string) => `Rights of ${id}`, level: "What it may do", readWrite: "Read and change pages", readOnly: "Only read pages", scope: "On which sites", everywhere: "Every site that is not closed", only: "Only these sites", onlyHint: "One site on each line, such as shop.example. What lies under it counts too.",
     until: "Access ends", forever: "Never", at: "On a date", ends: (date: string) => `Ends ${date}`, script: "May run its own code on", scriptHint: "One site on each line. Empty means nowhere. The code gets a copy of the page to read, and cannot touch the page or the site.",
     save: "Save", saved: "Saved", unsaved: "Not saved yet", bad: "One of the sites cannot be read, so nothing was changed. Write them like shop.example, one on each line.", moved: "The agent has been changed in another window, so nothing was saved. Reload the page and try again.", noDate: "Choose the last day it may have access.",
@@ -126,7 +143,7 @@ export const en = {
       upload: "Tried to upload", download: "Tried to download", script: "Tried to run code",
     } as Record<string, string>,
     did: {
-      approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on", pause: (agent: string) => `You paused ${agent}`, unpause: (agent: string) => `You let ${agent} go on`,
+      approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on", pause: (agent: string) => `You paused ${agent}`, admit: (agent: string) => `You let ${agent} in`, renew: (agent: string) => `You gave ${agent} a new key`, turn_away: (agent: string) => `You did not let ${agent} in`, unpause: (agent: string) => `You let ${agent} go on`,
     } as Record<string, (agent: string) => string>,
     results: {
       ok: "Done", denied: "You said no", ask_expired: "Nobody answered", approval_void: "Changed meanwhile, not done", blocked_site: "Closed site", outside_sites: "Outside its sites", read_only: "May only read", stopped: "Stopped", agent_paused: "Paused", timeout: "Out of time", cancelled: "Cancelled",
@@ -135,7 +152,7 @@ export const en = {
     } as Record<string, string>,
   },
   welcome: {
-    steps: ["Your choice", "Sites", "First agent"], step: (n: number, of: number) => `Step ${n} of ${of}`,
+    step: (n: number, of: number) => `Step ${n} of ${of}`,
     title: "May agents finish things without you?", lead: "Agents use this browser with your logins, in tabs of their own under yours. Buying, sending, deleting and publishing cannot be undone.",
     finals: {
       OnItsOwn: "It finishes the whole task and gives you a tab only when it cannot go on without you, such as at a login. But if a page fools it, it can buy, send or delete on every site that is open to it, and you see it afterwards.",
@@ -144,9 +161,11 @@ export const en = {
     finalsNone: "If you do not choose, agents ask first. You can change it for each agent later.",
     sites: "Which sites do you keep to yourself?", openText: "Agents can use these with your login unless you close them.", closedNow: "Closed from the start", closedText: "No agent can open these until you say so in Settings.",
     may: "All other sites are open. Agents never see your own tabs or what is in password fields, and they cannot change these choices.",
-    agent: "Now add your first agent", agentText: "It gets a name and a key of its own, so you can see what it did and remove it alone.",
+    agent: "Now ask your agent to begin", agentText: "The first time an agent wants to use this browser, you are asked here and under the Undertab icon. One press, and it goes on by itself.",
+    say: "Say this to your agent, for example", example: "Open example.com with undertab. Run undertab --help first to see how.", exampleNote: "If it cannot find undertab, tell it which folder the program is in.",
+    waiting: "Waiting for an agent", letIn: (agent: string) => `${agent} is in`, letInText: "It goes on by itself. You see what it does under the icon.", offline: "First, the program has to run",
     stopText: "You can stop all agents at any time from the Undertab icon.", stopKey: "Or press {key}.",
-    next: "Next", back: "Back", add: "Add an agent", skip: "Skip the introduction", later: "You find this again under Settings.",
+    next: "Next", back: "Back", settings: "See the settings", skip: "Skip the introduction", later: "You find this again under Settings.",
   },
 }
 /** What every language must have. */

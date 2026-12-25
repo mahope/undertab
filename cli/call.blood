@@ -88,6 +88,8 @@ pub enum Answer {
 @derive(Eq)
 pub enum Said {
     Welcome(str)
+    /// The user has let the agent in, and the key is in this file.
+    LetIn(str)
     Waiting { reason: str, ms: u64 }
     Result(Answer)
     /// For another call, or something from a later version.
@@ -100,6 +102,7 @@ pub fn read_message(body: [u8], id: str) -> Said {
     let m = std.json.Value.parse_bytes(body) ?? return .Other
     let kind = field_text(m, "type")
     if kind == "welcome" { return .Welcome(field_text(m, "session")) }
+    if kind == "let_in" { return .LetIn(field_text(m, "file")) }
     let about = m.get_view("id")
     if about is .Some(v) && !v.is_null() && (v.as_str() ?? "") != id { return .Other }
     if kind == "waiting" { return .Waiting { reason: field_text(m, "reason"), ms: match m.get_view("expiresInMs") { .Some(v) => v.as_u64() ?? 0, .None => 0 } } }
@@ -145,6 +148,8 @@ enum Stage {
     Idle
     /// Waiting for the welcome.
     Hello
+    /// Waiting for the user to let the agent in. Nothing else has been asked for yet.
+    Knocking
     /// The call is on its way or carried out.
     Sent
 }
@@ -168,6 +173,8 @@ pub struct Call {
     pub waits: Option<str> = .None
     /// How many times the extension has said so.
     asked: u64 = 0
+    /// Where the key will be when the user has let the agent in, for one that has none. Otherwise empty.
+    pub knock_for: str = ""
     pub answer: Option<Answer> = .None
 }
 
@@ -175,6 +182,9 @@ pub struct Call {
 pub fn Call.new(agent: str, move secret: Vec<u8>, move request: Request) -> Call {
     Call { agent: agent.clone(), secret, request, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
 }
+
+/// Whether it waits for the user to let the agent in.
+pub fn Call.is_knocking(c: Call) -> bool { c.stage is .Knocking }
 
 /// Connects and says hello. `token` is what the events for this call carry.
 pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll } {
@@ -197,11 +207,11 @@ pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std
 
 /// The answer never comes. What that means depends on whether the call was on its way.
 priv fn Call.lose(mut c: Call, why: str) {
-    c.answer = .Some(if c.stage is .Sent { Answer.Lost(why.clone()) } else { .Unreachable("the $NAME extension does not answer") })
+    c.answer = .Some(if c.stage is .Sent { Answer.Lost(why.clone()) } else { .Unreachable(if c.stage is .Knocking { "the browser went away before the user had answered" } else { "the $NAME extension does not answer" }) })
 }
 
 /// Sends and receives what `event` allows, and reads what has come. `answer` is set when it is over.
-pub fn Call.turn(mut c: Call, mut poll: std.sys.Poller, event: std.sys.PollEvent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+pub fn Call.turn(mut c: Call, mut poll: std.sys.Poller, event: std.sys.PollEvent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
     if (c.stage is .Idle) || (c.answer is .Some(_)) { return }
     let closed = false
     let fd = std.os.from_raw(c.fd)
@@ -251,13 +261,14 @@ priv fn Call.watch(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { st
     }
 }
 
-priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
+priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if c.stage is .Hello {
         match read_message(body, "") {
             .Welcome(session) => {
                 if !is_session(session) { c.answer = .Some(.Unreachable("what answers at the port is not the $NAME extension")); return }
-                if c.secret.is_empty() { c.answer = .Some(.Value(.Null)); return }
                 c.session = session
+                if !c.knock_for.is_empty() { c.knock(); return }
+                if c.secret.is_empty() { c.answer = .Some(.Value(.Null)); return }
                 c.send()
             }
             .Result(answer) => c.answer = .Some(answer)
@@ -265,6 +276,7 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
         }
         return
     }
+    if c.stage is .Knocking { c.heard_at_door(read_message(body, "")); return }
     match read_message(body, c.request.id) {
         .Result(answer) => c.answer = .Some(answer)
         .Waiting { reason, ms } => {
@@ -277,6 +289,43 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock } {
         }
         _ => {}
     }
+}
+
+/// Asks to be let in. It is not signed, for there is nothing to sign with, and all it can do is to put a
+/// question to the user.
+priv fn Call.knock(mut c: Call) needs { std.sys.Clock } {
+    push_frame(mut c.tx, std.bytes.of_str("{\"v\":2,\"type\":\"knock\",\"session\":\"${c.session}\",\"agent\":\"${c.agent}\"}"))
+    c.stage = .Knocking
+    c.until = std.sys.Clock.now() + HELLO_NS
+}
+
+priv fn Call.heard_at_door(mut c: Call, move said: Said) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    match move said {
+        .Waiting { reason, ms } => {
+            if c.waits is .Some(_) { return }
+            c.waits = .Some(reason)
+            c.until = std.sys.Clock.now() + std.num.min(ms, USER_MS) * 1_000_000 + GRACE_NS
+        }
+        // The key itself never comes this way: anybody can knock, and only this user can read the file.
+        .LetIn(file) => {
+            try { c.secret = read_secret(c.knock_for)? } catch { NoKey { why, missing } => {
+                c.answer = .Some(if missing { other_folder(file, c.knock_for) } else { Answer.Refused { code: "no_key", message: why, sent: .Some(false), needs: "", steps: .None } })
+                return
+            } }
+            c.waits = .None
+            c.knock_for = ""
+            c.send()
+        }
+        // An extension from before there was a door does not know the message.
+        .Result(.Refused { code, .. }) if code == "bad_request" => c.answer = .Some(.Refused { code: "unsupported_version", message: "the extension is too old to ask the user to let you in", sent: .Some(false), needs: "", steps: .None })
+        .Result(answer) => c.answer = .Some(answer)
+        _ => {}
+    }
+}
+
+/// The browser and this program have been started with different folders for settings.
+priv fn other_folder(theirs: str, ours: str) -> Answer {
+    .Refused { code: "other_folder", message: "the browser saved the key at ${clean_line(theirs)}, and this program looks for it at $ours", sent: .Some(false), needs: "", steps: .None }
 }
 
 priv fn Call.send(mut c: Call) needs { std.sys.Clock } {
@@ -332,13 +381,22 @@ pub fn Call.end(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, std.
 }
 
 /// Makes one call and waits for what comes of it.
-pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
-    let c = Call.new(agent, move secret, move r)
+pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
+    converse(Call.new(agent, move secret, move r))
+}
+
+/// The same for an agent without a key, which asks to be let in first. The key will be at `path`.
+pub fn knock_and_speak(agent: str, path: str, move r: Request) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
+    let c = Call.new(agent, [], move r)
+    c.knock_for = path.clone()
+    converse(move c)
+}
+
+priv fn converse(move c: Call) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
     let poll = std.sys.Poll.open() ?? { c.secret.zeroize(); return .Unreachable("the system gives no way to wait for an answer") }
     defer { let _ = try std.sys.Poll.close(mut poll) }
     let events: Vec<std.sys.PollEvent> = []
-    let said = false
+    let said = ""
     c.begin(mut poll, 0)
     while c.answer is .None {
         let now = std.sys.Clock.now()
@@ -346,9 +404,10 @@ pub fn speak(agent: str, move secret: Vec<u8>, move r: Request) -> Answer
         if c.until > now && (try std.sys.Poll.wait(mut poll, mut events, .Some(std.num.min(c.until - now, NAP_NS)))) is .Err(_) { c.lose("the connection to the browser ended before the answer came"); break }
         for event in events { c.turn(mut poll, event) }
         c.late(std.sys.Clock.now())
-        if !said && c.waits is .Some(reason) {
-            said = true
-            std.sys.Stdio.eprintln(if c.request.is_for_user() {
+        let reason = c.waits ?? ""
+        if !reason.is_empty() && reason != said {
+            said = reason.clone()
+            std.sys.Stdio.eprintln(if c.is_knocking() { "waiting for the user to let ${c.agent} in; the question is in the browser" } else if c.request.is_for_user() {
                 "the user has the tab; this waits until they give it back. You can give up and wait again later with `$NAME wait TAB --user`"
             } else { "waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${c.request.id}" })
         }

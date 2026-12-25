@@ -67,7 +67,8 @@ test("a missing or wrong key is a result, and a new one works at once", limit, a
   fs.chmodSync(file, 0o644); assert.equal(await code(), "no_key"); fs.chmodSync(file, 0o600)
   fs.writeFileSync(file, `${helper.secret}x`); assert.equal(await code(), "no_key")
   fs.writeFileSync(file, other.secret); assert.equal(await code(), "not_signed_in")
-  fs.rmSync(file); assert.equal(await code(), "no_key")
+  // It then asks to be let in, and nobody can be asked here. See `knock.test.mjs`.
+  fs.rmSync(file); assert.equal(await code(), "not_now")
   saveKey(b.dir, "helper", helper.secret); assert.equal(await code(), undefined)
   // Put where it does not belong, it is not repeated.
   assert.equal((await s.ask(helper.secret)).error.code, -32601)

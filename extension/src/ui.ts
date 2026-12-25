@@ -49,6 +49,12 @@ export function copyable(text: string, label: string, className = "code"): HTMLE
   return h("div", { className: "copyable" }, h("code", { className }, text), copy)
 }
 
+/** The command that sets everything up, with where to type it: the two ways of naming a program in a folder are not the same. */
+export async function setUp(): Promise<HTMLElement[]> {
+  const windows = (await chrome.runtime.getPlatformInfo()).os === "win"
+  return [h("p", {}, windows ? words.setUp.windows : words.setUp.others), copyable(windows ? ".\\undertab.exe setup" : "./undertab setup", words.copy)]
+}
+
 /** How long, in words that are short enough for a column. */
 export function span(ms: number): string {
   const minutes = Math.floor(ms / 60_000), hours = Math.floor(minutes / 60)
