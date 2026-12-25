@@ -1,12 +1,12 @@
 // Removes one check at a time from the MCP server and shows that a test notices.
 //   node tests/mutants-mcp.mjs [part of a name]
-// Every mutant is a program of its own under .blood/mutants-mcp. `blood` must be on PATH.
+// Every mutant is a program of its own under build/mutants-mcp. `blood` must be on PATH.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-const root = path.resolve(import.meta.dirname, ".."), area = path.join(root, ".blood/mutants-mcp")
+const root = path.resolve(import.meta.dirname, ".."), area = path.join(root, "build/mutants-mcp")
 // [name, file, text to replace, replacement, start of the test that must fail, and its file if it is another]
 const MUTANTS = [
   ["a page's words are not marked", "show.blood", "if is_from_page(keys[i], values[i]) { page.push", "if false { page.push", "a page's words"],
@@ -44,13 +44,13 @@ const run = (command, args, options) => new Promise((done) => {
 
 async function attempt([name, file, from, to, test, by = "mcp"], n) {
   const dir = path.join(area, String(n)), program = path.join(dir, "undertab")
-  fs.mkdirSync(path.join(dir, ".blood"), { recursive: true })
+  fs.mkdirSync(dir, { recursive: true })
   fs.cpSync(path.join(root, "cli"), path.join(dir, "cli"), { recursive: true })
   fs.writeFileSync(path.join(dir, "workspace.blood"), 'Workspace {\n    members: ["cli"]\n}\n')
   const target = path.join(dir, "cli", file), source = fs.readFileSync(target, "utf8")
   if (source.split(from).length !== 2) return `PROBLEM  ${name}: the text to replace is not there exactly once`
   fs.writeFileSync(target, source.replace(from, () => to))
-  const built = await run("blood", ["build", "host.main", "-o", program], { cwd: dir })
+  const built = await run("blood", ["--db", "store", "build", "host.main", "-o", program], { cwd: dir })
   if (built.code !== 0) return `PROBLEM  ${name}: does not compile:\n${built.out.slice(0, 600)}`
   const { out } = await run(process.execPath, ["--test", "--test-reporter=tap", `tests/${by}.test.mjs`], { cwd: root, timeout: 60_000, env: { ...process.env, HOST_PROGRAM: program } })
   const failed = [...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])

@@ -1,13 +1,13 @@
 // Removes one rule at a time from the real source of the policy core and shows that a test notices.
 //   node tests/mutants.mjs [part of a name]
-// Every mutant is a copy of core/ under .blood/mutants with its own store. `blood` must be on PATH.
+// Every mutant is a copy of core/ under build/mutants with its own store. `blood` must be on PATH.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "..")
-const area = path.join(root, ".blood/mutants")
+const area = path.join(root, "build/mutants")
 
 // [name, file, text to replace, replacement, test that must fail, what the model must say]
 const MODEL = [
@@ -146,16 +146,15 @@ function run(args, cwd) {
 
 async function attempt(kind, [name, file, from, to, test, says], n) {
   const dir = path.join(area, String(n))
-  fs.mkdirSync(path.join(dir, ".blood"), { recursive: true })
+  fs.mkdirSync(dir, { recursive: true })
   fs.cpSync(path.join(root, "core"), path.join(dir, "core"), { recursive: true })
   fs.copyFileSync(path.join(root, "package.lock"), path.join(dir, "package.lock"))
-  fs.cpSync(path.join(root, ".blood/pkgs"), path.join(dir, ".blood/pkgs"), { recursive: true })
   fs.writeFileSync(path.join(dir, "workspace.blood"), 'Workspace {\n    members: ["core"]\n}\n')
   const source = fs.readFileSync(path.join(root, "core", file), "utf8")
   // A rule that has been rewritten must not silently leave its mutant behind.
   if (source.split(from).length !== 2) return { name, ok: false, why: "the text to replace is not there exactly once" }
   fs.writeFileSync(path.join(dir, "core", file), source.replace(from, () => to))
-  const { code, out } = await run(["test", "core", "-k", test, "--show-output"], dir)
+  const { code, out } = await run(["--db", "store", "test", "core", "-k", test, "--show-output"], dir)
   const refused = /refused=(\d+)/.exec(out)?.[1]
   const seen = /browser breaks (.+?) custom:reached after (\d+) steps/.exec(out)
   if (refused !== "0") return { name, ok: false, why: `does not compile:\n${out.slice(0, 500)}` }
