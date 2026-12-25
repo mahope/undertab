@@ -6,7 +6,8 @@
 #   alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
-# Each script takes about a minute at most.
+# Each script takes about a minute at most. On a busy machine SLOWER=3 gives it three times as long before
+# it is given up. What the tests measure and ask for stays the same.
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -15,7 +16,7 @@ names=" ${*:-messaging frames typing clicks outline fill press steps recover hos
 mkdir -p build/results
 one() { # result name, script, arguments
   local name=$1; shift
-  if timeout 175 node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
+  if timeout $((175 * ${SLOWER:-1})) node "tests/browser/$1.mjs" "${@:2}" > "build/results/$name.json" 2> "build/results/$name.err"
   then echo "done   $name"; else echo "FAILED $name: $(grep -m1 -E 'Error|limit' "build/results/$name.err")"; return 1; fi
 }
 browser() {
