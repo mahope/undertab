@@ -32,6 +32,11 @@ export async function ours(lab) {
       text: () => run("return document.body.innerText"),
       /** Presses the first button or link with exactly this text, and says whether there was one that could be pressed. */
       press: (text, within = "body") => run(`const b=[...document.querySelectorAll(${JSON.stringify(`${within} button,${within} a,${within} summary`)})].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getClientRects().length);if(!b||b.disabled)return false;b.click();return true`),
+      /** A press with the browser's own input where the element is, whatever state it is in. The window has to be in front. */
+      tap: async (selector) => {
+        const at = await run(`const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}`)
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, ...(type !== "mouseMoved" && { button: "left", clickCount: 1 }) }, sessionId)
+      },
       // A tab that the browser has put another in place of never answers. Without the race, neither would this.
       until: (what, name) => until(() => Promise.race([run(`return ${what}`).catch(() => false), sleep(3000)]), name ?? what, 8000),
       close: () => send("Target.closeTarget", { targetId }),

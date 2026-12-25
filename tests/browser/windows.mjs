@@ -6,6 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { load, report, said, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
+import { asProgram } from "./program.mjs"
 
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
@@ -23,7 +24,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   for (const i of [0, 1, 2]) { await welcome.run(`document.querySelectorAll('.groups')[0].children[${i}].querySelector(':scope>button').click()`); await until(async () => (await groups())[i][1], "the group to close") }
   same("one press closes each", await groups(), [["webmail", true], ["public", true], ["health", true]])
 
-  // An agent, and its key.
+  // An agent, and its key, which goes to its file without being shown.
+  const keyFile = (id) => path.join(lab.env.HOME, ".config/undertab", `${id}.key`), saves = (id) => page.until(`document.querySelector('#secret .place')?.textContent===${JSON.stringify(keyFile(id))}`), keyIn = (id) => fs.readFileSync(keyFile(id), "utf8").trim()
   const page = await us.page("settings.html#agents")
   const type = (selector, text) => page.run(`const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.value=${JSON.stringify(text)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))`)
   await page.until("document.querySelector('#add-form button').textContent")
@@ -33,12 +35,15 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await page.until("document.querySelector('#agent-id-problem').textContent")
   same("a name that cannot be used is told at the field", await page.run("return [document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]"), ["agent-id", "true"])
   await addAgent("early")
-  await page.until("document.querySelector('.key')")
+  await saves("early")
+  same("the key of a new agent is saved and not shown, and the agent needs its name alone", [fs.statSync(keyFile("early")).mode & 0o777, await page.run(`return document.documentElement.outerHTML.includes(${JSON.stringify(keyIn("early"))})`), (await asProgram(lab, { id: "early" }, lab.env.HOME).cli("list")).error], [0o600, false, undefined])
   same("before the choice, a new agent asks first", (await us.tell("status")).agents.map((a) => [a.id, a.finals]), [["early", "AskFirst"]])
   await page.run("document.querySelector('[name=new-agents][value=OnItsOwn]').click()")
   await until(async () => (await us.tell("status")).newAgents, "the choice")
   await addAgent("helper")
-  await page.until("document.querySelector('#secret h3')?.textContent.includes('helper')")
+  await saves("helper")
+  await page.run("document.querySelector('#secret .fold').open=true"); await page.press("Show a key instead", "#secret .fold .buttons")
+  await page.until("document.querySelector('.key')")
   const secret = await page.run("return document.querySelector('.key').textContent")
   same("after it, a new agent gets what was chosen, and the others keep what they had", (await us.tell("status")).agents.map((a) => [a.id, a.finals]), [["early", "AskFirst"], ["helper", "OnItsOwn"]])
   const a = await lab.agent("helper", secret)
@@ -137,8 +142,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const waits = a.ask({ do: "wait", tab, for: { text: "never" } }), asks = a.ask({ do: "click", tab, selector: "#delete" })
   const { ask } = await until(async () => (await us.tell("status")).questions[0], "a question")
   await sure(0)
-  await page.until("document.querySelector('.key')")
-  const next = await page.run("return document.querySelector('.key').textContent")
+  await saves("helper"); await page.until("document.querySelector('#secret h3').textContent.includes('helper')")
+  const next = keyIn("helper")
   same("a new key ends the old one", [next !== secret, (await a.ask({ do: "list" })).error, said(await (await lab.agent("helper", next)).ask({ do: "read", tab }))], [true, "not_signed_in", "ok"])
   const soon = (call) => Promise.race([call, sleep(3000).then(() => ({ error: "goes on" }))])
   same("and the calls that came with it", [await us.tell("answer", { ask, yes: true }), said(await soon(asks)), said(await soon(waits)), (await us.tell("status")).questions.length, site.hits.has("deleted")], [false, "not_signed_in", "not_signed_in", 0, false])

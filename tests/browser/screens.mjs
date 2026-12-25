@@ -1,7 +1,9 @@
 // How the user's windows look: contrast, names, order, room, and that what others wrote stands apart, in light and dark,
 // wide and narrow, in English and Danish. With a folder, the pictures are written there.
-// node screens.mjs <vivaldi|chrome> <panel|pages|files> [folder]
+// node screens.mjs <vivaldi|chrome> <panel|pages|knock|files> [folder]
 import fs from "node:fs"
+import { HELLO } from "../client.mjs"
+import { connect } from "../host.mjs"
 import { load, report, sleep, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours, question } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -120,7 +122,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     for (const [n, name] of [[1, "welcome"], [2, "welcome-sites"], [3, "welcome-agent"]]) { await go(n); await look(welcome, name, 1000) }
     await go(2); await keys(welcome, "the first page")
     await danish(welcome, steps)
-    for (const [n, name] of [[1, "welcome-da"], [2, "welcome-sites-da"], [3, "welcome-agent-da"]]) { await go(n); await look(welcome, name, 1000, n === 1) }
+    for (const [n, name] of [[1, "welcome-da"], [2, "welcome-sites-da"], [3, "welcome-agent-da"]]) { await go(n); await look(welcome, name, 1000, n !== 2) }
     await english()
 
     const empty = await us.page("history.html")
@@ -147,6 +149,10 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await settings.run("for(const d of document.querySelectorAll('details'))d.open=false")
     await keys(settings, "the settings")
     await settings.run("document.querySelector('#agent-id').value='note-taker';document.querySelector('#add-form button').click()")
+    await settings.until("document.querySelector('#secret .place')")
+    await settings.run("document.querySelector('#secret .place').textContent='/home/you/.config/undertab/note-taker.key'")
+    await look(settings, "settings-new-agent", 1000)
+    await settings.run("const f=document.querySelector('#secret .fold');f.open=true;f.querySelector('.buttons button').click()")
     await settings.until("document.querySelector('.key')")
     // The picture shows a key that was never one.
     await settings.run("document.querySelector('.key').textContent='example-key-example-key-example-key-example'")
@@ -162,6 +168,37 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await look(settings, "settings-da-opened", 1000, false)
     await empty.until("document.documentElement.lang==='da'&&document.querySelectorAll('.task').length>6")
     await look(empty, "history-da", 1000, false)
+    return { kind, part, version: lab.version, load: load(), cases }
+  }
+
+  if (part === "knock") {
+    await agents()
+    const panel = await us.page("panel.html#test"), welcome = await until(() => us.find("welcome.html"), "the first page"), armed = "document.querySelector('.knock .allow:not(:disabled)')"
+    const ask = async (agent) => {
+      const c = await connect(lab.port), next = async () => JSON.parse(await c.replies.next())
+      c.send(JSON.stringify(HELLO)); c.send(JSON.stringify({ v: 2, type: "knock", session: (await next()).session, agent })); await next()
+      return (await us.tell("status")).knocks.find((k) => k.agent === agent).knock
+    }
+    // Pictures of what a user sees at first: nothing has been chosen for new agents.
+    await us.inHidden("const {settings}=await chrome.storage.local.get('settings');delete settings.newAgents;await chrome.storage.local.set({settings})")
+    for (const [agent, name] of [["research-helper", "panel-knock"], ["travel-planner", "panel-knock-known-name"]]) {
+      const n = await ask(agent), there = `document.querySelector('.knock h2')?.textContent.startsWith('${agent}')&&${armed}`
+      await panel.send("Page.bringToFront"); await panel.until(there); await look(panel, name, 400)
+      if (agent === "research-helper") await keys(panel, "the question who may come in")
+      await danish(panel, there); await look(panel, `${name}-da`, 400); await english()
+      await panel.until(`document.documentElement.lang==='en'&&${there}`)
+      if (agent === "research-helper") {
+        await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
+        await welcome.send("Page.bringToFront"); await welcome.until(armed); await look(welcome, "welcome-knock", 1000)
+        await danish(welcome, "document.querySelector('.knock')"); await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'"); await welcome.until(armed)
+        await look(welcome, "welcome-knock-da", 1000, false); await english()
+      }
+      await us.tell("turnAway", { knock: n })
+    }
+    // As long as a name can be, with others behind it.
+    await ask("a".repeat(64)); await ask("second")
+    await panel.send("Page.bringToFront"); await panel.until(`document.querySelector('.knock h2')?.textContent.startsWith('aaaa')&&${armed}`)
+    await look(panel, "panel-knock-long-name", 400, false)
     return { kind, part, version: lab.version, load: load(), cases }
   }
 
