@@ -169,6 +169,16 @@ test("the host saves for the extension alone, by name alone, and takes back what
   assert.equal(fs.readFileSync(file, "utf8"), `${second.secret}\n`)
   assert.deepEqual(leaks([stderr]), [])
   assert.equal(stderr, "")
+  // Or before it could even be told that the file is there.
+  const deaf = await startHost(undefined, undefined, { HOME: dir })
+  await deaf.browser.next()
+  deaf.child.stdout.destroy()
+  await new Promise((ok) => setTimeout(ok, 100))
+  deaf.send(JSON.stringify({ key: { id: 10, agent: "nova", secret: first.secret } }))
+  setTimeout(() => deaf.child.stdin.end(), 500)
+  const end = await deaf.exit
+  assert.equal(fs.readFileSync(file, "utf8"), `${second.secret}\n`)
+  assert.deepEqual(leaks([end.stderr]), [])
 })
 
 test("what is no key file stays, and a link is not followed", linux, async () => {
@@ -219,13 +229,13 @@ test("over MCP all calls wait for one question, the client hears why, and one th
   assert.deepEqual(leaks(), [])
 })
 
-test("whoever answers at the port instead of our extension gets nothing and cannot hold the call", linux, async () => {
+test("whoever answers at the port instead of our extension gets nothing and cannot hold the call", { ...linux, timeout: 45_000 }, async () => {
   const helper = await key(), hello = (m, reply) => m.type === "hello" && reply({ v: 2, type: "welcome", session: "s" })
   const run = async (answer) => { const h = await startFalseHost(helper.secret, (m, reply) => hello(m, reply) || answer(m, reply)), r = await undertab(["--json", "list"], { dir: h.dir, env: { UNDERTAB_PORT_FILE: h.portFile, UNDERTAB_AGENT: "nova" } }); h.stop(); return { ...r, got: h.got } }
   // It says that the key is somewhere: it is not read from there.
   const decoy = path.join(home(), "decoy"); fs.writeFileSync(decoy, helper.secret, { mode: 0o600 })
   let more
-  const give = setTimeout(() => clearInterval(more), 15_000)
+  const give = setTimeout(() => clearInterval(more), 12_000)
   const [lied, old, silent, slow] = await Promise.all([
     run((m, reply) => m.type === "knock" && reply({ v: 2, type: "let_in", file: `${decoy}\u001b[2J` })),
     run((m, reply) => reply({ v: 2, type: "result", ok: false, error: { code: "bad_request", message: "neither a hello nor a call", sent: false } })),
@@ -241,7 +251,7 @@ test("whoever answers at the port instead of our extension gets nothing and cann
   assert.equal(silent.code, 4)
   assert.ok(silent.ms < 6000, String(silent.ms))
   assert.equal(slow.code, 4)
-  assert.ok(slow.ms < 9000, String(slow.ms))
+  assert.ok(slow.ms < 29_000, String(slow.ms)) // As long as the browser may need to save a key.
 })
 
 /** The questions alone, on a clock that the test moves. */

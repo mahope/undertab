@@ -21,10 +21,12 @@ function step(n: number, title: string, text: string, ...content: (HTMLElement |
   )
 }
 function go(n: number, focus = true): void {
-  for (const el of main.querySelectorAll<HTMLElement>("section")) el.hidden = el.id !== `step-${n}`
+  for (const el of main.querySelectorAll<HTMLElement>(":scope > section")) el.hidden = el.id !== `step-${n}`
   history.replaceState(null, "", `#${n}`)
   if (focus) by(`title-${n}`).focus()
   scrollTo(0, 0)
+  // A yes that was drawn while its step was hidden is new to the user now.
+  arm()
 }
 const by = (id: string) => document.getElementById(id)!
 

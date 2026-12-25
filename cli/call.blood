@@ -11,6 +11,8 @@ const CONNECT_S: i64 = 1
 const HELLO_NS: u64 = 3 * SECOND
 /// How long after its own time limit the extension may take to say so.
 const GRACE_NS: u64 = 5 * SECOND
+/// The extension waits up to 20 seconds for the host to save a key, and the yes may come in the last one.
+const SAVING_NS: u64 = 25 * SECOND
 /// The longest the user may think, however long the host says it is.
 const USER_MS: u64 = 300_000
 /// Steps in one call.
@@ -304,7 +306,7 @@ priv fn Call.heard_at_door(mut c: Call, move said: Said) needs { std.sys.Clock, 
         .Waiting { reason, ms } => {
             if c.waits is .Some(_) { return }
             c.waits = .Some(reason)
-            c.until = std.sys.Clock.now() + std.num.min(ms, USER_MS) * 1_000_000 + GRACE_NS
+            c.until = std.sys.Clock.now() + std.num.min(ms, USER_MS) * 1_000_000 + SAVING_NS
         }
         // The key itself never comes this way: anybody can knock, and only this user can read the file.
         .LetIn(file) => {

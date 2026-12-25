@@ -49,7 +49,11 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await welcome.until("document.querySelector('#door').innerText.includes('Waiting for an agent')")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })
     await welcome.send("Page.bringToFront")
-    await welcome.until("document.querySelector('#door .knock .allow.main:not(:disabled)')")
+    // It came while the user was at the step before, whose button may be where a yes comes up.
+    await welcome.run("document.querySelector('#step-3 .next button').click()")
+    await welcome.until("document.querySelector('#door .knock .allow')"); await sleep(1500)
+    same("a yes cannot be pressed as its step comes up either", await welcome.run("document.querySelector('#step-2 .next .main').click();return [document.querySelector('#step-3').hidden,...[...document.querySelectorAll('#door .knock .allow')].map(b=>b.disabled)]"), [false, true, true])
+    await welcome.until("document.querySelector('#door .knock .allow.main:not(:disabled)')?.getClientRects().length", "the question on the first page")
     same("the first page shows it too, with what the user has chosen for new agents", await welcome.run("return document.querySelector('.knock .allow.main').textContent"), "Allow, and never ask")
     await welcome.tap("#door .knock .allow.main")
     same("the call over MCP goes on too", (await over).error, undefined)

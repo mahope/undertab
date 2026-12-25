@@ -39,6 +39,7 @@ const MUTANTS = [
   ["a key that was not wanted stays", "serve.blood", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(true) } }", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(false) } }", "the host saves for the extension alone", "knock"],
   ["a browser that goes away leaves its key", "serve.blood", "defer hub.let_go(true)", "defer hub.let_go(false)", "the host saves for the extension alone", "knock"],
   ["a key somebody else has written is put back", "keep.blood", "&& now == k.wrote {", "&& true {", "the host saves for the extension alone", "knock"],
+  ["a browser that cannot be told leaves its key", "serve.blood", "write_out_no_sigpipe(out)", "write_out(out)", "the host saves for the extension alone", "knock"],
   ["others can read a new key", "keep.blood", "create(path, 0o600)", "create(path, 0o644)", "one call and one yes", "knock"],
   ["asks though somebody has named the key's file", "main.blood", "let knocks = o.key_file is .None", "let knocks = true", "a key file that somebody has named", "knock"],
   ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.knock_for) }", "if false { other_folder(file, c.knock_for) }", "the old key works until the yes", "knock"],

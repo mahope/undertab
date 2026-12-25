@@ -107,7 +107,7 @@ After trying it by hand:
 
 1. Press *Remove* at Undertab in the browser's extensions, or delete the whole profile below. The rights, the history and
    the agents' keys that the extension keeps go with it.
-2. `undertab uninstall` removes exactly what `setup` made, and says what. `--dry-run` only says it.
+2. `undertab uninstall` removes exactly what `setup` made, and says what, but not the agents' keys. `--dry-run` only says it.
 3. Delete the agents' keys: `%APPDATA%\undertab` on Windows, `~/.config/undertab` on Linux.
 4. Close the browser window of the trial, and delete the profile's folder (`%TEMP%\undertab-profile` above) and the folder
    you unpacked.

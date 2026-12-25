@@ -119,7 +119,8 @@ priv fn Client.forward(mut c: Client) needs { std.sys.Stdio } fails { std.sys.Io
 priv fn send_browser(body: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let out = std.bytes.Bytes.with_capacity(body.len() + 4)
     push_frame(mut out, body)
-    std.sys.Stdio.write_out(out)?
+    // An error and not a signal when the browser has gone: a key may have to be taken back first.
+    std.sys.Stdio.write_out_no_sigpipe(out)?
 }
 
 priv fn Hub.accept(mut h: Hub, listener: std.os.Fd, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
@@ -164,7 +165,12 @@ priv fn Hub.keep_key(mut h: Hub, id: u64, order: KeyOrder) needs { std.sys.Env, 
         .Save { agent, secret } => {
             h.let_go(true)
             match try keep(id, agent, secret) {
-                .Ok(kept) => { send_browser(std.bytes.of_str(kept_message(id, kept.path)))?; h.kept = .Some(kept) }
+                .Ok(kept) => {
+                    // Remembered first: a browser that has gone cannot be told, and then it is taken back.
+                    let there = kept_message(id, kept.path)
+                    h.kept = .Some(kept)
+                    send_browser(std.bytes.of_str(there))?
+                }
                 .Err(NoKey { why, .. }) => send_browser(std.bytes.of_str(not_kept_message(id, why)))?
             }
         }

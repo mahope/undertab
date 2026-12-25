@@ -61,7 +61,7 @@ An agent begins like this: it makes its first call, and a question comes up unde
 undertab setup                # everything: tells the browsers where the program is, and waits while you add the extension
 undertab doctor               # says what is missing
 undertab install --dry-run    # only the first part of `setup`, and here only what it would write
-undertab uninstall            # removes exactly what `install` and `setup` wrote
+undertab uninstall            # removes exactly what `install` and `setup` wrote, but not agents' keys
 undertab key mail-helper      # keeps a key that the settings have shown you, for an agent that cannot be let in here
 ```
 

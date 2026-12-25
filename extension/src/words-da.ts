@@ -45,7 +45,7 @@ export const da: Words = {
     title: (agent) => `${agent} vil bruge denne browser`,
     text: "Den får sine egne faner og kan bruge alle de websteder, du er logget ind på, undtagen de lukkede. Den ser aldrig dine egne faner.",
     finals: "Køb, afsendelse, sletning og offentliggørelse kan ikke fortrydes. Skal den spørge dig først? Du kan ændre det senere.",
-    known: (agent) => `Du har allerede en agent, der hedder ${agent}. Nu får den en ny nøgle, og den gamle holder op med at virke. Det, den må, bliver ikke ændret.`,
+    known: (agent) => `Du har allerede en agent, der hedder ${agent}. Hvis du siger ja, får den en ny nøgle, og den gamle holder op med at virke. Det, den må, bliver ikke ændret.`,
     onlyIf: "Sig kun ja, hvis du lige har bedt en agent om noget. Alle programmer på denne computer kan kalde sig det her.",
     allow: { AskFirst: "Tillad, og spørg først", OnItsOwn: "Tillad, og spørg aldrig" }, newKey: "Giv den en ny nøgle", no: "Tillad ikke",
     wait: "Du kan tillade om et øjeblik", more: (n) => `${many(n, "agent mere venter", "agenter mere venter")} på at komme ind`,

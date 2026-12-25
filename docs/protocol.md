@@ -136,7 +136,7 @@ client                               extension                    host
 
 **The knock is not signed, so it can do one thing:** put a question with a name in it. A field more, or a name that breaks the rule for names, is `bad_request`, and nobody is asked. Nothing else about the sender is shown. A connection has one knock at a time. An extension from before this answers `bad_request`, and the client says that it is too old.
 
-**The question** stands where the others do: in the window under the icon, on the first page while that is open, as a mark on the icon and as a notification, which can only open the window. It says what a yes gives: tabs of its own, and every site the user is logged in to except the closed ones. The buttons are allow and ask first, allow and never ask, and no. The one that fits what the user has chosen for new agents stands out. No has the focus, and a yes cannot be pressed for the first second, nor for a second after the window has come to the front or the button has moved.
+**The question** stands where the others do: in the window under the icon, at the last step of the first page while that is open, as a mark on the icon and as a notification, which can only open the window. It says what a yes gives: tabs of its own, and every site the user is logged in to except the closed ones. The buttons are allow and ask first, allow and never ask, and no. The one that fits what the user has chosen for new agents stands out. In the small window no has the focus. In both, a yes cannot be pressed for the first second, nor for a second after the window has come to the front or the button has moved.
 
 **After a yes:**
 
@@ -166,7 +166,8 @@ What a client sends reaches the extension wrapped in `{"client": N, …}`, and w
 - The name is only what the sender calls itself. Any program that can reach loopback can knock, also one of another user on the computer. That one gets nothing from a yes: it is told a path, and cannot read the file. But the agent it named has been let in then, and a program of the user's own that finds the file can use it.
 - A program that runs as the user can read the key, as it can read every other. It could also knock in the name of an agent the user trusts, just as the user expects that one.
 - A stranger can fill the three questions, or use up the six, so that an honest agent has to wait. The user can still add it in the settings.
-- If the computer loses its power between the file and step 3, a file is left with a key that lets nobody in, or in place of one that did. `undertab setup --agent NAME` puts that right.
+- If the computer loses its power between the file and step 3, a file is left with a key that lets nobody in, or in place of one that did. If the browser is killed in the instant between saving the agent and saying so, it is the other way round: the host has put the old file back, and the extension knows the new key. Either way the agent gets `not_signed_in`, nobody else gets in, and `undertab setup --agent NAME` puts it right.
+- While a key is being saved, other changes to agents wait, up to 20 seconds if the host hangs. Stop and pause do not.
 - Two browsers of one user share the file, so an agent let in to one of them under a name that the other knows has the key of the last. Use two names.
 
 ## Naming a tab, a frame and an element

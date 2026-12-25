@@ -50,7 +50,7 @@ export const en = {
     title: (agent: string) => `${agent} wants to use this browser`,
     text: "It gets tabs of its own and can use every site you are logged in to, except the closed ones. It never sees your own tabs.",
     finals: "Buying, sending, deleting and publishing cannot be undone. Should it ask you before it does that? You can change this later.",
-    known: (agent: string) => `You already have an agent called ${agent}. This gives it a new key, and the old one stops working. What it may do stays as it is.`,
+    known: (agent: string) => `You already have an agent called ${agent}. If you say yes, it gets a new key, and the old one stops working. What it may do stays as it is.`,
     onlyIf: "Say yes only if you have just asked an agent to do something. Any program on this computer can call itself this.",
     allow: { AskFirst: "Allow, and ask first", OnItsOwn: "Allow, and never ask" } as Record<Finals, string>, newKey: "Give it a new key", no: "Don’t allow",
     wait: "You can allow in a moment", more: (n: number) => `${many(n, "more agent waits", "more agents wait")} to be let in`,
