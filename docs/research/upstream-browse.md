@@ -8,7 +8,7 @@ Read from source at commit `6da3e6c` (2026-12-22) of [anomalyco/browse](https://
 
 Four of the problems we set out to solve are not solved by it:
 
-1. **Keyboard input goes to the wrong tab in Vivaldi**, also in 0.5.1. Reported as [#704](https://github.com/anomalyco/browse/issues/704).
+1. **Keyboard input goes to the wrong tab in Vivaldi**, also in 0.5.1. Reported as [#704](https://github.com/anomalyco/browse/issues/704). In 0.5.2 it is the same, and [this is what it means for forms](speed.md#fields-and-forms).
 2. **Calls from another session on Windows are killed.** A small bug with a small fix there. Reported as [#705](https://github.com/anomalyco/browse/issues/705).
 3. **No policy that covers all agents.** Site lists are optional and set by the agent itself, per tab. No central block list, no agent identity, no approval step.
 4. **No record of what agents did.** Only errors, warnings and slow calls are logged.

@@ -1,6 +1,6 @@
 # Speed: what a whole task costs
 
-Measured 2026-12-24 on Linux in Chrome for Testing 159.0.8154.112 and Vivaldi 8.3.4191.64, on empty profiles and pages of our own. "Before" is version 1 of the protocol, before `steps` and before answers told what is on the page.
+Down to the comparison with Browse, measured 2026-12-24 on Linux in Chrome for Testing 159.0.8154.112 and Vivaldi 8.3.4191.64, on empty profiles and pages of our own. "Before" is version 1 of the protocol, before `steps` and before answers told what is on the page. Tasks have become faster since: the newest times are [in the comparison](#compared-with-opencode-browse).
 
 | Question | Answer |
 |---|---|
@@ -97,25 +97,98 @@ Copies of the front page or an article of 43 public sites, Danish and foreign: n
 
 ## Compared with OpenCode Browse
 
-Version 0.5.1 ([what it does](upstream-browse.md)), its plain tools over MCP, on the same pages in Chrome, in a container without a network. "Hand" is its default, which types and moves as a person would, and "plain" is with that turned off. Rounds: 20, but 15 for cleaning up and, with the hand, 12 for the form and 8 for the last two.
+Measured 2026-12-25 against version 0.5.2, the published program and extension ([what it does](upstream-browse.md)), one program at a time on the same machine and the same pages, in empty profiles without a network. Browse can be set up in three ways: "hand" is its default, which types and points as a person would, "plain" has that turned off, and "script" gives the model one tool that runs a script. We compare with the fastest of them unless it says otherwise.
 
-| Task | Calls, ours / Browse | Characters read, ours / Browse | ms, ours | Browse, plain | Browse, hand |
+| Question | Answer |
+|---|---|
+| Are fields filled in right? | In Chrome **both**: we 52 of 52, Browse 51. In Vivaldi **we 52, Browse 28**, and 22 of its 24 mistakes were told as done |
+| Is the user left alone? | In Chrome **both**. In Vivaldi **not by Browse**: text for its fields ended in the field where the user was writing |
+| At least five times as fast? | **On most things, not on all.** 4.3 to 10.6 times as fast on whole tasks, about 7 on single fields |
+| Less disk? | **Yes**, 2.4 MB and 13.0 MB |
+| Less memory? | **The program, 0.9 MB and 10 to 17 MB.** With the browser counted in, the difference is small once it has rested, and in Vivaldi we can use more right after work |
+| Less processor time? | **Yes, but not five times**: about a third in the programs and extensions themselves, and 15 to 50 % less when the browser is counted in |
+
+### Fields and forms
+
+`tests/bench/hard.mjs` fills in 52 fields, one at a time, first try only: dates, masks, code boxes, suggestions, lists that wait for another, frames, shadow roots, React, Vue, AngularJS, Angular and the editors ProseMirror, Lexical and Quill. What counts is what the page itself holds afterwards. Then four agents fill in 16 forms of twelve fields at the same time, while the user types in another tab.
+
+| | | Undertab | Browse, plain | script | hand |
 |---|---|---|---|---|---|
-| Search and read | 3 / 6 | 6,040 / **4,817** | 281 | 889 | not finished |
-| Form, 12 fields | 2 / 5 | 2,672 / **2,633** | 316 | 2,716 | 6,519 |
-| Purchase, three steps | 6 / 15 | 6,212 / **4,654** | 584 | 3,472 | 9,517 |
-| One row of 300 | 4 / 7 | 6,351 / **2,104** | 460 | 1,520 | not finished |
-| Clean up 10 of 25 | 2 / 13 | **3,865** / 4,667 | 720 | 4,788 | 9,284 |
+| Chrome | Fields right | **52** | 51 | 51 | 51 |
+|  | Seconds for all of them | **2.0 to 2.3** | 16.8 to 18.5 | 14.5 | 35.5 |
+|  | Forms right | 16 of 16 | 16 of 16 | 16 of 16 | 16 of 16 |
+|  | Seconds for the forms | **1.9 to 2.4** | 11.3 to 12.5 | 15.3 | 29.5 |
+|  | The user noticed | nothing | nothing | nothing | nothing |
+| Vivaldi | Fields right | **52** | 28 | 28 | 28 |
+|  | Told as done, and was not | **0** | 22 | 22 | 22 |
+|  | Forms right | **16 of 16** | 0 | 0 | 0 |
+|  | The user noticed | nothing | text in their field, and the focus gone | the same | the same |
 
-**Where it is better:** its answers are shorter in four of the five tasks, and by far on the page with 300 rows. It shows only the main part of a page and says what it left out, and an agent can choose the part it wants. That is worth learning from. It also fills a form in one call, as we now do.
+The one that Browse misses in Chrome is a field that the page makes anew as it gets the focus. It says so. It also reports an error for a checkbox made of a `div` in Angular that it did set.
 
-**Where it is not:** it takes three to nine times as long even without the hand, and its list of 26 tools is 54,541 characters against our 20,264, which weighs more than all of its savings in a short session. With the hand on, its click missed the row after the page had scrolled, and searching stopped after a few rounds because the article was not there. We did not look into whether that was Browse or our way of using it. The comparison did not run in Vivaldi, where our script could not pair the two.
+In Vivaldi the browser sends what an extension types through the debugger to the tab the user is in ([#704](https://github.com/anomalyco/browse/issues/704)). Browse types that way. We write in the page itself and do not have the problem. Dates, sliders, lists and checkboxes are not typed, and those Browse gets right.
 
-The times are not a judgement of the rules. Browse does not ask the user in the same places, and the script for it is not kept here.
+### Whole tasks
+
+`tests/bench/versus.mjs`, median milliseconds in all calls of a task. In Chrome 7 rounds twice for each way of using Browse, and 12 rounds twice for us; in Vivaldi 5 and 7 rounds. We show the faster way. The hand got one round, so take that column as a hint.
+
+| Task | Chrome: Undertab | Browse | | hand | Vivaldi: Undertab | Browse | |
+|---|---|---|---|---|---|---|---|
+| Search and read | 190 | 971 | 5.1 × | 3,049 | 247 | 1,074 | 4.3 × |
+| Form, 12 fields | 236 | 2,515 | 10.6 × | 6,339 | 280 | fails | |
+| Purchase, three steps | 435 | 3,403 | 7.8 × | 9,306 | 530 | 3,545 | 6.7 × |
+| One row of 300 | 322 | 1,442 | 4.5 × | fails | 323 | 1,576 | 4.9 × |
+| Clean up 10 of 25 | 626 | 4,767 | 7.6 × | 9,025 | 690 | 5,045 | 7.3 × |
+
+What a model reads and writes for it, in characters:
+
+| Task | Calls: Undertab | plain | script | Reads: Undertab | plain | script |
+|---|---|---|---|---|---|---|
+| Search and read | 3 | 7 | 3 | 6,036 | 4,856 | **4,408** |
+| Form, 12 fields | 2 | 5 | 2 | 2,672 | 2,616 | **1,200** |
+| Purchase, three steps | 6 | 15 | 6 | 6,213 | 4,772 | **3,223** |
+| One row of 300 | 3 | 7 | 5 | **907** | 1,855 | 4,195 |
+| Clean up 10 of 25 | 2 | 13 | 2 | **3,864** | 4,660 | 4,608 |
+| The list of tools, once | 1 | 1 | 1 | 21,019 | 54,769 | **9,982** |
+
+**Here Browse is better.** Its answers are shorter in three of the five tasks: it shows the main part of a page and says what it left out. With the script tool its list of tools is half of ours.
+
+### Disk, memory and processor
+
+| | Undertab | Browse |
+|---|---|---|
+| Program | 1.54 MB | 12.49 MB |
+| Extension, unpacked | 0.86 MB | 0.54 MB |
+
+Memory in MB that belongs to the processes alone, after seven rounds of the five tasks in Chrome and six in Vivaldi. "Rested" is 40 seconds later. The browser with an empty extension uses 349 to 357 in Chrome and 410 in Vivaldi.
+
+| | Undertab | Browse |
+|---|---|---|
+| The program | 0.9 to 1.1 | 10 to 17 |
+| Chrome with all of it, right after work | 403 to 432 | 550 to 567 |
+| Chrome with all of it, rested | 389 | 397 to 402 |
+| Vivaldi with all of it, right after work | 497 to 553 | 482 to 508 |
+| Vivaldi with all of it, rested | 462 to 477 | 479 to 495 |
+
+After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why.
+
+Processor time for a task in Chrome: 470 to 950 ms with us and 700 to 1,550 with Browse, of which our own processes take 50 to 140 and those of Browse 150 to 410. With nothing to do, neither can be told from zero.
+
+### What this does not show
+
+- The pages are our own, and that favours us. The 32 fields in frameworks and editors come from tests that we had already passed. Of the 20 others we failed one at first and mended it. Browse has not had that chance.
+- No model took part. Each call also costs the time a model takes to think, so fewer calls weigh more than the times here say.
+- The times are not a judgement of the rules. Browse does not ask the user in the same places.
+- Only on Linux.
 
 ## Do it again
 
 ```sh
 node tests/bench/run.mjs chrome form 20        # search, form, purchase, row, cleanup
 node tests/bench/run.mjs vivaldi form 20 load
+
+# With Browse: its program and its extension, unpacked. Then undertab, browse-plain, browse-hand, browse-execute or none
+export BROWSE_PROGRAM=/path/to/browse BROWSE_EXTENSION=/path/to/extension
+node tests/bench/versus.mjs browse-plain 7 chrome
+node tests/bench/hard.mjs browse-plain 4 vivaldi
 ```
