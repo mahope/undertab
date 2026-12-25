@@ -32,9 +32,10 @@ const BROWSERS = {
  * default one inside a temporary home folder. The host is registered in the same folder. `args` are more
  * arguments for the browser. `bare` is the extension as it ships, without agents or the tests' own actions.
  * `prefs` are settings of the browser, and `beside` is the folder of another extension. With `distrusted` the
- * browser gets a host that does what the test says, as `lab.host`.
+ * browser gets a host that does what the test says, as `lab.host`. `instead` is the folder of an extension that is
+ * loaded in place of ours, to measure another program in the same surroundings.
  */
-export async function startLab(kind, { where = "profile", args = [], bare = false, prefs = {}, beside, distrusted = false } = {}) {
+export async function startLab(kind, { where = "profile", args = [], bare = false, prefs = {}, beside, distrusted = false, instead } = {}) {
   if (PLAIN) return startPlain(kind, { args, prefs, beside })
   const { program, display } = BROWSERS[kind]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lab-${kind}-`))
@@ -58,7 +59,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
   for (const [n, p] of Object.entries(hosts))
     fs.writeFileSync(`${folder}/${n}.json`, JSON.stringify({ name: n, description: "test", path: p, type: "stdio", allowed_origins: [origin] }))
 
-  const extension = extensionIn(dir, bare)
+  const extension = instead ?? extensionIn(dir, bare)
   const site = await startSite()
   const children = []
   const run = (cmd, args) => { const c = spawn(cmd, args, { env, detached: true, stdio: "ignore" }); c.on("error", (e) => console.error(cmd, e.message)); children.push(c); return c }
@@ -74,7 +75,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
     await until(() => fs.existsSync(`/tmp/.X11-unix/X${display}`), "the display")
     run("fluxbox", [])
     const start = () => run(program, [...(where === "home" ? [] : [`--user-data-dir=${profile}`]), `--load-extension=${[extension, ...(beside ? [beside] : [])].join()}`, "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--host-resolver-rules=MAP *.test 127.0.0.1", "--window-size=1400,900", ...args, `${site.url}/user`])
-    const browser = start(), portNow = () => until(() => fs.existsSync(portFile) && Number(fs.readFileSync(portFile, "utf8").trim()), "the host's port", 25_000), port = await portNow()
+    const browser = start(), portNow = () => until(() => fs.existsSync(portFile) && Number(fs.readFileSync(portFile, "utf8").trim()), "the host's port", 25_000), port = instead ? 0 : await portNow()
     /** Ends the browser as a user does. `restart` starts it with the same profile. */
     const quit = async () => {
       const old = lab.browser, gone = new Promise((r) => old.on("close", r))

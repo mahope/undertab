@@ -70,12 +70,53 @@ namespace Page {
   }
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
   function unseen(el: Element, style: CSSStyleDeclaration, position: string): boolean {
-    if (Number(style.opacity) < 0.05 || /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(style.clipPath)) return true
-    if ((style.transform !== "none" || style.scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
+    const { opacity, clipPath, transform, scale } = style
+    if ((opacity !== "1" && Number(opacity) < 0.05) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
+    if ((transform !== "none" || scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
     if (!loose(position)) return false
     const at = box(el)
     return folded(el, style) || /^rect\((0px|1px)(,? (0px|1px)){3}\)$/.test(style.clip)
       || (position === "absolute" && (at.right + scrollX <= 0 || at.bottom + scrollY <= 0))
+  }
+
+  // ---- Rows that are as they were
+  //
+  // Most of a long table is the same after a click, and to go through all of it again is most of what the answer costs.
+  // So a row that nothing has happened to is told as it was the last time, but only in what is new after an action: a
+  // `read` goes through everything. Whatever may change how rows look, and not only what is in one of them, drops them all.
+  // A row is not kept if something in it can change without a word: what is in a component, or a name that stands elsewhere.
+
+  /** What a row came to. `links`: the name of each, where it leads, and whether that was told, which depends on the links before it. */
+  interface Kept { text: string; whole: string; told: number; unsaid: number; pointer: boolean; links: [string, string, boolean][] }
+  let kept = new WeakMap<Element, Kept>(), keptIn = "", focused: Element | null = null
+  const dropAll = () => { kept = new WeakMap(); listener.disconnect(); listening = false }
+  const dropAround = (node: Node | null) => { for (let at = node; at; at = get.parent(at)) if (at instanceof Element) kept.delete(at) }
+  const STYLES = "style,link,head", ROWS = "tr,[role=row]", UNSURE = "[aria-labelledby],:not(:defined)"
+  /** How many rules there are, and whether they are in use. Of a sheet from another site only that it is there. */
+  const rules = (sheet: CSSStyleSheet) => { try { return sheet.disabled ? "-" : sheet.cssRules.length } catch { return "?" } }
+  const styles = (node: Node | null) => node instanceof Element && (matches(node, STYLES) || all(node, STYLES).length > 0)
+  const heard = (records: MutationRecord[]) => {
+    for (const { type, target, addedNodes, removedNodes } of records) {
+      const on = target instanceof Element ? target : up(target)
+      if (type === "attributes" || (on && matches(on, STYLES)) || [...addedNodes, ...removedNodes].some(styles)) return dropAll()
+      dropAround(target)
+      // A row can be taken out, written anew and put back.
+      for (const node of addedNodes) if (node instanceof Element) { kept.delete(node); for (const row of all(node, ROWS)) kept.delete(row) }
+    }
+  }
+  const listener = new MutationObserver(heard)
+  let listening = false
+  /** What can change the look of a row without a word to who listens. */
+  const surroundings = () => [state.nonce, location.href, innerWidth, innerHeight, [...document.styleSheets, ...document.adoptedStyleSheets].map(rules).join(),
+    [...all(document, "input:checked,option:checked")].map(idOf).join()].join(" ")
+  function heedRows(): void {
+    if (listening) heard(listener.takeRecords())
+    const now = surroundings(), active = activeElement()
+    if (now !== keptIn) kept = new WeakMap()
+    // While something moves or fades its look is another the next time, and nobody is told when it ends.
+    keptIn = document.getAnimations().length ? "" : now
+    if (active !== focused) { dropAround(active); dropAround(focused); focused = active }
+    if (!listening) { kept = new WeakMap(); listener.observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); listening = true }
   }
 
   /**
@@ -85,6 +126,7 @@ namespace Page {
    */
   export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean }): Part | Problem {
     forget()
+    for (const root of inner.roots) if (!root.isConnected) inner.roots.delete(root)
     const only = ask.ref || ask.selector ? find(ask) : null
     if (only && !(only instanceof Element)) return only
     const limit = ask.limit ?? 20_000, [nonce, line = "0", earlier] = (ask.from ?? state.nonce).split(".")
@@ -97,6 +139,9 @@ namespace Page {
     let size = 0, looked = 0, full = false as boolean, text = "", whole = "", prefix = "", depth = 0, inRow = 0, told = 0, unsaid = 0, heading = ""
     /** Links by name, and where the first one with that name leads. */
     const named = new Map<string, string>()
+    /** The row that is gone through now, if it can be kept. */
+    let keeping: { plain: boolean; links: Kept["links"] } | null = null
+    heedRows()
 
     const tell = (line: string) => {
       if (full) return
@@ -147,11 +192,12 @@ namespace Page {
       // The label is what the outline goes by. If the eye reads something else, say that too.
       const seen = takesText(el) || what === "select" || what === "rich text" ? "" : others[0]
       const differs = seen && !name.includes(seen) && !seen.includes(name) ? ` (also ${quote(seen)})` : ""
-      const leaf = !["clickable", "link", "button", "option", "treeitem", "tab", "menuitem"].includes(what) || (textOf(el).length <= LONGEST_NAME && !all(el, ACTIONABLE).length)
+      const leaf = !["clickable", "link", "button", "option", "treeitem", "tab", "menuitem"].includes(what) || ((called.text || textOf(el)).length <= LONGEST_NAME && !all(el, ACTIONABLE).length)
       const value = valueOf(el), to = what === "link" ? whereTo(el) : ""
       // Where a link leads is told when it is needed: without a name, or when another link with the same one leads elsewhere.
       const first = named.get(name), needed = !name || (first !== undefined && first !== to)
       if (to && first === undefined) named.set(name, to)
+      if (keeping) { if (what === "link") keeping.links.push([name, to, needed]); else if (what !== "button" && what !== "clickable") keeping.plain = false }
       add(` [${refer(el, rows, called)}] ${what}${name && leaf ? ` ${quote(name)}` : ""}${differs}${value && ` ${value}`}${stateOf(el, what)}${needed ? to : ""}`, needed ? "" : to)
       add(" ")
       return leaf
@@ -167,8 +213,10 @@ namespace Page {
       if (!(node instanceof Element) || node === modal) return
       const tag = get.tag(node)
       const style = getComputedStyle(node), { display } = style
+      if (keeping && tag.includes("-")) keeping.plain = false
       if (display === "none") return
       if (tag === "iframe" || tag === "frame") {
+        if (keeping) keeping.plain = false
         const at = [...Array(length).keys()].find((i) => window[i] === (node as HTMLIFrameElement).contentWindow)
         if (quiet < 2) { edge(); add(`frame ${at === undefined ? "" : at} ${quote(attr(node, "title") ?? attr(node, "name") ?? "")}`); edge() }
         return
@@ -189,7 +237,7 @@ namespace Page {
       if (!what && seen && quiet < 2 && pointing && !pointer) {
         const control = node instanceof HTMLLabelElement ? node.control : null
         if (!control) what = node instanceof HTMLLabelElement ? null : "clickable"
-        else if (control instanceof HTMLInputElement && getComputedStyle(control).display === "none") { add(` [${refer(control, rows)}] ${kind(control)} ${quote(names(control).all[0] ?? "")}${stateOf(control, "")} `); return }
+        else if (control instanceof HTMLInputElement && getComputedStyle(control).display === "none") { if (keeping) keeping.plain = false; add(` [${refer(control, rows)}] ${kind(control)} ${quote(names(control).all[0] ?? "")}${stateOf(control, "")} `); return }
       }
       const block = !/^(inline|contents|ruby|table-cell)/.test(display)
       if (block) edge()
@@ -207,6 +255,18 @@ namespace Page {
       if (tag === "td" || tag === "th" || role === "cell" || role === "gridcell" || role === "columnheader") { if (inRow && text.trim()) add(" | ") }
       if (tag === "dialog" || role === "dialog" || role === "alertdialog") { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
       if (list) depth++
+      const alone = row && !inRow && !quiet && !fold && seen && !text && !prefix && rootOf(node) === document
+      if (alone) {
+        const was = before && !allOfIt ? kept.get(node) : undefined
+        if (was?.pointer === pointing && was.links.every(([name, to, needed]) => { const first = named.get(name); return needed === (!name || (first !== undefined && first !== to)) })) {
+          for (const [name, to] of was.links) if (to && !named.has(name)) named.set(name, to)
+          ;({ text, whole, told, unsaid } = was)
+          flush()
+          return
+        }
+        keeping = { plain: !matches(node, UNSURE) && !all(node, UNSURE).length, links: [] }
+      }
+      const linesThen = short.length, innerThen = inner.count
       if (row) inRow++
       const closed = node instanceof HTMLDetailsElement && !node.open
       if (style.contentVisibility !== "hidden") {
@@ -220,6 +280,11 @@ namespace Page {
           visit(child, mute && words ? 2 : quiet, pointing, fold)
           if (enough()) break
         }
+      }
+      if (alone && keeping) {
+        if (keeping.plain && short.length === linesThen && inner.count === innerThen && !enough()) kept.set(node, { text, whole, told, unsaid, pointer: pointing, links: keeping.links })
+        else kept.delete(node)
+        keeping = null
       }
       if (row) { inRow--; if (!inRow) flush() }
       if (list) depth--

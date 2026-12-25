@@ -67,7 +67,10 @@ pub struct Element {
 @derive(cli.Command)
 pub enum Command {
     /// Open an address in a new tab behind the user's, and print its number.
-    Open { @cli.Command(positional: true, help: "Full address, with https://") url: str }
+    Open {
+        @cli.Command(positional: true, help: "Full address, with https://") url: str
+        @cli.Command(value_name: "TEXT", help: "Tell only the lines with this text, such as one row of a long table") find: Option<str>
+    }
     /// List your tabs.
     List
     /// Close a tab.
@@ -246,7 +249,7 @@ priv fn files(paths: Vec<str>) -> str needs { std.sys.Fs } fails { Wrong } {
 priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio } fails { Wrong } {
     let r = Request.new("")
     match c {
-        .Open(url) => { r.action = "open"; r.text("url", url) }
+        .Open { url, find } => { r.action = "open"; r.text("url", url); r.maybe("find", find) }
         .List => { r.action = "list" }
         .Close(tab) => { r.action = "close"; r.raw("tab", "$tab") }
         .Handoff { tab, message } => { r.action = "handoff"; r.raw("tab", "$tab"); r.text("message", message) }

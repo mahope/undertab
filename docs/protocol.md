@@ -128,7 +128,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 | `do` | Fields | `value` in the result | Level |
 |---|---|---|---|
-| `open` | `url` | `tab`, `url`, `title`, `loading` | read |
+| `open` | `url`. `find`, optional: of the page tell only the lines with this text, as for `read` | `tab`, `url`, `title`, `loading`, `missing` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own. One that the user has says `withUser: true`, with `url` and `title` empty | read |
 | `close` | | | read |
 | `handoff` | `message`, required, 1 to 500 characters: what the user should do | `back` | read |
@@ -136,27 +136,30 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `wait` | `for`: `"load"`, `"user"`, or `{selector, frame}`, or `{text, frame}` | `met`, and `loading` for `"load"`. `back` for `"user"` | read |
 | `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
-| `select` | element, `options`: values to choose | `selected` | write |
+| `select` | element, `options`: values to choose, more than one only in a list that takes several | `selected` | write |
 | `check` | element, `checked` | `checked` | write or final |
-| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `loading`, `opened`: new tabs | write or final |
+| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `unclicked`, `loading`, `opened`: new tabs | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed`, `changes`, `loading` | final |
 | `upload` | element, `files`: `[{name, mime, data}]`, `data` in base64, `name` without a path | `files`: `[{name, size}]` that the field holds, and `emptied: true` if it holds none | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | write, and a right of its own |
-| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `opened`: new tabs | that of each step |
+| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `unclicked`: of clicks that were only a press, `opened`: new tabs | that of each step |
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
 - `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`.
 - `click` is refused if it could get to more than one link or submit button, and the error names them. It says what could happen, not what would: the browser may stop before some of them.
 - `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
+- `unclicked` is `true` if what was pressed was gone before the click, so that it only got the press. A list of suggestions takes a choice like that. Other pages may not have done anything with it: look at what is new. In `steps` it holds the numbers of those steps.
+- After an action, rows of a table that nothing was seen to happen to are told as they were. A change can be missed then if it is in the rules of a style sheet the page already has, or in a label that stands outside the row. `read` always goes through all of it.
 - What the page fetches because of a click is waited for, so that the answer can tell of it: for up to two seconds when nothing has changed yet, and when something has, until the page has not changed for 0.4 seconds. `loading` is `true` if something was still on its way. Then `wait` for it, or `read` again. A page that says `Loading` and stands still is answered with that word on it, which is the price of not waiting two seconds on pages that send something with every click and never hear back. When another step follows in `steps`, the two seconds are always given, since that step may need what comes. Put a `wait` between if it can take longer.
 - `select` goes by the text the user sees in the list, and by the option's `value` if no text matches.
 - `wait` ends with `timeout` if what it waits for does not come.
 - `open` and `wait` for `"load"` answer when the page is done, or when it can be read, has some text on it and has not changed for 0.4 seconds, and at the latest two seconds after it could be read. `loading` is then `true`. Some pages are never done in the background.
 - `read` in its short form cuts each line of text after 500 characters and says how many are left out. It says where a link leads only if the link has no name, or if another with the same name leads elsewhere. It leaves out no element and no handle. `full`, or asking for one element, gives everything. `find` looks through the whole text, whatever its case, and gives each line whole, under the heading it stands under.
+- `open` with `find` waits up to two seconds for a line with the text. If none comes, it tells the start of the page, and `missing` is `true`. Later answers tell what is new compared with the whole page, also with the lines it was not told.
 - `read` puts each frame's text after the page's, under a line with the frame's handle. Of a refused frame it says only that there is one, with `frame` and `url` empty.
-- `fill` and `select` read the value back and fail with `not_kept` if the page changed it.
+- `fill` and `select` read the value back and fail with `not_kept` if the page changed it. A page that only adds spaces, dashes, slashes or brackets to a number, such as that of a phone, has not changed it. In a field for a password, card or code even that is `not_kept`.
 - `read` writes `(hidden)` in place of what is in fields for passwords, cards and codes. Everything from a page (`outline`, `title`, `text`, `returned`) is the page's words. A client marks it as such for its model, and does the same with any text in a field that it does not know.
 - `handoff` and `wait` for `"user"`: see [When only the user can go on](#when-only-the-user-can-go-on).
 - A final action asks the user first or is carried out and noted as final, whichever the user has chosen for the agent. The agent is not told which.
@@ -190,7 +193,7 @@ An element that only looks different now is in `now` alone. After a restart of t
 5. If the fields of one step are wrong, the call is a `bad_request`, and none is begun.
 6. `waiting` comes once for each step that waits for the user.
 
-A click with the next step right after it is waited for until the page has what the click made it fetch, at most two seconds. If the next needs something that comes later, put a `wait` between them.
+A click with the next step right after it is waited for until the page has what the click made it fetch, at most two seconds. If the next needs something that comes later, put a `wait` between them. A step after the first also waits up to two seconds for a button or a field that is disabled, and for a choice that is not in the list yet. A call by itself is answered at once.
 
 ## Results
 

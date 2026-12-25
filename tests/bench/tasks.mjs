@@ -26,8 +26,9 @@ export const TASKS = {
     let text = await a.look()
     await a.all([{ do: "fill", ref: ref(text, '"Search the site"'), text: "hill" }, { do: "click", ref: ref(text, 'button "Search"') }])
     text = await a.look()
+    must(text.replaceAll("\\", ""), 'about "hill"')
     await a.all([{ do: "click", ref: ref(text, 'link "Klintetop"') }])
-    must(await a.look(), "Height | 1259 m")
+    must((await a.look()).replace("Height: ", "Height | "), "Height | 1259 m")
   },
 
   /** Twelve fields and a button. */
@@ -60,12 +61,13 @@ export const TASKS = {
     must(text, "Total: 948 kr.")
     await a.all([{ do: "click", ref: ref(text, 'button "Place order"') }])
     must(await a.look(), `number ${5000 + run}`)
+    for (const n of ["name", "email", "address", "zip", "city"]) if (done().address[n] !== VALUES[n]) throw new Error(`the address came with ${JSON.stringify(done().address)}`)
     if (done().ordered !== 1 || done().way !== "home") throw new Error(`ordered ${JSON.stringify(done())}`)
   },
 
   /** One row among 300: finds it, changes its status and saves. */
   async row(a, at, run, done) {
-    await a.open(at(`/orders?run=${run}`))
+    await a.open(at(`/orders?run=${run}`), "21645")
     let text = await a.look("21645")
     await a.all([{ do: "click", ref: ref(text, 'button "Edit"', "21645") }])
     text = await a.look("21645", "Save")

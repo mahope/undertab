@@ -31,16 +31,28 @@ export interface Entry {
 /** As many are kept. The oldest go first. */
 export const MOST = 10_000
 
-function use<T>(mode: IDBTransactionMode, work: (all: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/** Opened once and kept: opening it takes longer than writing an entry. */
+let open: Promise<IDBDatabase> | undefined
+const history = () => open ??= new Promise<IDBDatabase>((ok, no) => {
+  const opening = indexedDB.open("history", 1)
+  opening.onupgradeneeded = () => opening.result.createObjectStore("entries", { keyPath: "n", autoIncrement: true })
+  opening.onerror = () => { open = undefined; no(opening.error) }
+  opening.onsuccess = () => {
+    const db = opening.result
+    // When the user clears what the browser has stored, or another version of us wants in.
+    db.onclose = () => { open = undefined }
+    db.onversionchange = () => { open = undefined; db.close() }
+    ok(db)
+  }
+})
+async function use<T>(mode: IDBTransactionMode, work: (all: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const begin = async () => (await history()).transaction("entries", mode)
+  // It can have been closed since, and nobody was told.
+  const change = await begin().catch(() => { open = undefined; return begin() })
   return new Promise((ok, no) => {
-    const opening = indexedDB.open("history", 1)
-    opening.onupgradeneeded = () => opening.result.createObjectStore("entries", { keyPath: "n", autoIncrement: true })
-    opening.onerror = () => no(opening.error)
-    opening.onsuccess = () => {
-      const db = opening.result, change = db.transaction("entries", mode), asked = work(change.objectStore("entries"))
-      change.oncomplete = () => { db.close(); ok(asked.result) }
-      change.onabort = () => { db.close(); no(change.error) }
-    }
+    const asked = work(change.objectStore("entries"))
+    change.oncomplete = () => ok(asked.result)
+    change.onabort = () => no(change.error)
   })
 }
 

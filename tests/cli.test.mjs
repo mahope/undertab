@@ -25,6 +25,7 @@ test("every command sends its call", limit, async () => {
   const tab = 12
   const commands = [
     [["open", "https://shop.example/"], "open", { url: "https://shop.example/" }],
+    [["open", "https://shop.example/", "--find", "Order 7"], "open", { url: "https://shop.example/", find: "Order 7" }],
     [["list"], "list", {}],
     [["close", "12"], "close", { tab }],
     [["handoff", "12", "Log in, \"please\""], "handoff", { tab, message: "Log in, \"please\"" }],

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Downloads the pinned Blood compiler into .tools/ and prints its folder. Checks SHA-256 first.
 set -euo pipefail
-version=0.0.19
-sha256=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+version=0.0.23
+sha256=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=$root/.tools/blood-$version
 if [ ! -x "$dir/blood" ]; then

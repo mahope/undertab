@@ -6,6 +6,8 @@ namespace Page {
     ref?: string
     selector?: string
     value?: string
+    /** For "select": all that are to be chosen. */
+    values?: string[]
     /** For "look": what is to be done. "real" is a click with the browser's own input. */
     what?: "click" | "real" | "check" | "submit" | "upload" | "download"
     from?: string
@@ -34,6 +36,8 @@ namespace Page {
     problem?: string
     /** The protocol's code for the problem. */
     code?: string
+    /** The page can make it possible by itself. */
+    soon?: true
     /** For "find" and "text": it is on the page. */
     there?: boolean
     /** For "find": it is not there, and the page is still being written. */
@@ -92,7 +96,7 @@ namespace Page {
       case "watch": { const hit = facts(el), why = unfit(el, hit, ask.token); if (why) return why; observe(el); return { facts: hit } }
       case "arm": arm(el); return {}
       case "fill": return (await fill(el, ask.value ?? "", go)) ?? {}
-      case "select": return (await select(el, ask.value ?? "", go)) ?? {}
+      case "select": return (await select(el, ask.values!, go)) ?? {}
       case "check": choose(ask, el); return (await check(el, ask.value !== "false", go, ask.token)) ?? {}
       case "checked": return checked(el, ask.value !== "false") ? {} : { later: true }
       case "click": { const click = await Page.click(el, go, ask.token, ask.position); return "problem" in click ? click : { click } }

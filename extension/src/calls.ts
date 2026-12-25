@@ -9,6 +9,8 @@ export const VERSION = 2
 
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
+  /** The page can make it possible by itself, so it may be worth another try. */
+  soon = false
   /** `needs`: what on the page only the user can do. */
   constructor(readonly code: string, message: string, readonly needs?: Needs) { super(message) }
 }
@@ -33,6 +35,8 @@ export interface Work {
   progress?: { done: number; of: number; unsure: boolean }
   /** It is a step, and another comes right after it. */
   more?: boolean
+  /** It is a step, and another was carried out right before it. */
+  follows?: boolean
   /** Called when the agent has been sent the answer. */
   told?: () => void
   /** Ends when the call is cancelled or out of time, or its client has left. */
@@ -82,7 +86,8 @@ const step = (v: unknown): boolean => {
 
 /** The actions, and what each takes. Anything else in a call is refused. */
 export const FIELDS: Record<string, Record<string, Check>> = {
-  open: { url: is("string") },
+  // `find` as for `read`.
+  open: { url: is("string"), find: optional(text(200)) },
   list: {},
   close: tab,
   handoff: { ...tab, message: text(500) },
