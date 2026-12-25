@@ -23,7 +23,7 @@ namespace Page {
   const KNOWN_BY: [{ prototype: object }, string][] = [
     [Document, "compatMode"], [DocumentFragment, "childElementCount"], [ShadowRoot, "host"], [Text, "wholeText"], [Element, "localName"], [HTMLElement, "lang"], [SVGElement, "ownerSVGElement"], [SVGAElement, "href"], [SVGUseElement, "href"], [MathMLElement, "tabIndex"],
     [HTMLAnchorElement, "href"], [HTMLAreaElement, "href"], [HTMLButtonElement, "type"], [HTMLDetailsElement, "open"], [HTMLFormElement, "method"], [HTMLFrameElement, "src"], [HTMLIFrameElement, "src"], [HTMLInputElement, "type"],
-    [HTMLLabelElement, "htmlFor"], [HTMLOptGroupElement, "label"], [HTMLSelectElement, "type"], [HTMLSlotElement, "name"], [HTMLTextAreaElement, "type"],
+    [HTMLLabelElement, "htmlFor"], [HTMLOptGroupElement, "label"], [HTMLOptionElement, "selected"], [HTMLSelectElement, "type"], [HTMLSlotElement, "name"], [HTMLTextAreaElement, "type"],
   ]
   const ours = Function.prototype[Symbol.hasInstance], OurNode = Node
   if (!Object.hasOwn(Element, Symbol.hasInstance)) for (const [type, property] of KNOWN_BY) {
