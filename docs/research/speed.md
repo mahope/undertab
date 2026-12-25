@@ -105,7 +105,7 @@ Measured 2026-12-25 against version 0.5.2, the published program and extension (
 | Is the user left alone? | In Chrome **both**. In Vivaldi **not by Browse**: text for its fields ended in the field where the user was writing |
 | At least five times as fast? | **On most things, not on all.** 4.5 to 10.7 times as fast on whole tasks, about 7 on single fields |
 | Less disk? | **Yes**, 2.4 MB and 13.0 MB |
-| Less memory? | **The program, 0.9 MB and 10 to 17 MB.** With the browser counted in, the difference is small once it has rested, and in Vivaldi we can use more right after work |
+| Less memory? | **The program: 7 to 8 MB and 24 to 34 MB** with its code, 0.9 to 1.1 and 10 to 17 without. With the browser counted in, the difference is small once it has rested, and in Vivaldi we can use more right after work |
 | Less processor time? | **Yes, but not five times**: about a third in the programs and extensions themselves, and 15 to 50 % less when the browser is counted in |
 
 ### Fields and forms
@@ -172,7 +172,7 @@ Memory in MB that belongs to the processes alone, after the five tasks, 7 to 12 
 | Vivaldi with all of it, right after work | 497 to 572 | 482 to 508 |
 | Vivaldi with all of it, rested | 462 to 477 | 479 to 495 |
 
-After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why.
+After 2, 6 and 25 rounds in Vivaldi we rest at the same level, so nothing piles up. In work our extension uses more there for a while, and we have not looked into why. The numbers for Vivaldi are not for equal work either: Browse could not do the search and the form there and was stopped after three failures of each.
 
 Processor time for a task in Chrome: 470 to 950 ms with us and 700 to 1,550 with Browse, of which our own processes take 50 to 140 and those of Browse 150 to 410. With nothing to do, neither can be told from zero.
 

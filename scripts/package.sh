@@ -40,8 +40,8 @@ sums "$linux"
 
 windows=$out/undertab-windows; mkdir -p "$windows/program"
 common "$windows"; trial "$windows"
-cp build/windows/{*.ll,MANIFEST.txt,bootstrap.ps1} "$windows/program/"
-find build/windows -maxdepth 1 -name '*.c' -exec cp {} "$windows/program/" \;
+# Everything the compiler wrote, whatever it is: a new version can add a kind of file that linking needs.
+find build/windows -maxdepth 1 -type f ! -name bootstrap.sh -exec cp {} "$windows/program/" \;
 cp scripts/windows-link.ps1 "$windows/link.ps1"; cp scripts/windows-trial.ps1 "$windows/trial.ps1"
 rmdir "$windows/trial/scripts"
 sums "$windows"
