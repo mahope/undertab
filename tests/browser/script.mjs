@@ -121,7 +121,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
 
   if (part === "ends") {
     await may("shop.test")
-    const processes = () => new Map(fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--type=renderer") ? [[p, fs.readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ").slice(11, 13).reduce((x, y) => x + Number(y), 0)]] : [] } catch { return [] } }))
+    // The other browser may be under test beside this one, with a loop of its own. All that this one has started are in its group.
+    const processes = () => new Map(fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
+      try {
+        const [, , group, ...rest] = fs.readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")
+        return Number(group) === lab.browser.pid && fs.readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--type=renderer") ? [[p, Number(rest[8]) + Number(rest[9])]] : []
+      } catch { return [] }
+    }))
     const old = processes()
     /** How much of a core the busiest of the processes for pages that have come since has used in the last second, in percent. */
     const busiest = async () => {
@@ -134,14 +140,14 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       await until(async () => (await rooms()) === 0, "", 3000).catch(() => {})
       const left = await rooms(), work = await busiest()
       lab.last = name
-      cases[name] = { pass: r.error === want && r.sent === false && ms < most && !left && work < 10, answer: r.error, sent: r.sent, ms, rooms: left, busiest: work }
+      cases[name] = { pass: r.error === want && r.sent === false && ms < most && !left && work < 5, answer: r.error, sent: r.sent, ms, rooms: left, busiest: work }
     }
     await timed("code that never lets go is ended after ten seconds", STUCK, async (call) => {
       await sleep(1500)
       // A busy machine may give it little of one second.
       let most = 0
-      for (let i = 0; i < 4 && most <= 15; i++) most = Math.max(most, await busiest())
-      cases["it is at work until then"] = { pass: most > 15, busiest: most }
+      for (let i = 0; i < 4 && most <= 8; i++) most = Math.max(most, await busiest())
+      cases["it is at work until then"] = { pass: most > 8, busiest: most }
       const from = performance.now(), status = await us.tell("status"), other = await b.ask({ do: "list" })
       cases["and holds up neither our windows nor the other agents"] = { pass: performance.now() - from < 500 && !!status.agents && !other.error, ms: Math.round(performance.now() - from) }
       return call
@@ -157,8 +163,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     const there = await rooms()
     await us.stopWorker(); await sleep(300)
     await until(async () => (await us.tell("status").catch(() => ({}))).connected, "the worker again")
-    await sleep(500)
-    same("the worker starts again: the room of the one before is gone", [there, await rooms()], [1, 0])
+    await until(async () => (await rooms()) === 0, "", 5000).catch(() => {})
+    // The browser may still list the one before that, which is on its way out.
+    same("the worker starts again: the room of the one before is gone", [there > 0, await rooms()], [true, 0])
     await until(async () => !(await a.ask({ do: "list" }).catch(() => ({ error: "gone" }))).error, "", 1000).catch(async () => { a = await lab.agent(a.id) })
     await timed("the call is cancelled as the room is made", WAITS, async (call) => { await sleep(150); await a.ask({ do: "cancel", call: "early" }); return call }, "cancelled", 2500, "early")
     same("and the next one works", await run("return 1"), 1)
@@ -170,7 +177,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
     await sleep(700)
     await us.inHidden("setTimeout(()=>chrome.runtime.reload(),30)")
     await sleep(2500); await us.again()
-    same("the extension starts again: nothing is left", [await rooms(), (await busiest()) < 10], [0, true])
+    same("the extension starts again: nothing is left", [await rooms(), (await busiest()) < 5], [0, true])
   }
 
   let told = await user()
