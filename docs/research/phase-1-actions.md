@@ -79,7 +79,7 @@ A sandbox shuts everything, but it takes the site's name from the page, which mu
 So the page stays as it is, and the code gets a copy:
 
 1. The page script writes down the elements as they stand, with what is in the fields now and what is in shadow roots. It leaves out programs, styles and the addresses of frames, and what is in fields that are hidden or for passwords, cards and codes. It also leaves out `meta` with `http-equiv`, whose rules would hold in the room: a page that allows only its own scripts would stop all code, and one that reloads itself would take the room away.
-2. The worker makes a document that no window shows (`chrome.offscreen`), with a frame that has the sandbox of the extension's manifest: no origin, no net, no windows, no frames, nothing of the extension's.
+2. The worker makes a document that no window shows (`chrome.offscreen`), with a frame that has the sandbox of the extension's manifest: no origin, no requests, no windows, no frames, nothing of the extension's.
 3. The frame builds the copy, runs the code and gives back one text. Then the document is closed, whatever came of it.
 
 With that none of the attacks saw anything in either browser. Nor did a seventh, where the agent runs code again and again in its own tab while the user goes there and types.

@@ -14,7 +14,7 @@ namespace Page {
   interface Hidden { values: string[]; near: Set<Element> }
   /** One way to write a text, whether it stood in JSON, in an address or with spaces in between. */
   const plain = (text: string): string => text.replace(/\\u([0-9a-f]{4})/gi, (_, n: string) => String.fromCharCode(parseInt(n, 16)))
-    .replace(/(%[0-9a-f]{2})+/gi, (coded) => { try { return decodeURIComponent(coded) } catch { return coded } }).replace(/[\s\\+-]/g, "")
+    .replace(/(%[0-9a-f]{2})+/gi, (coded) => { try { return decodeURIComponent(coded) } catch { return coded } }).replace(/\\[nrt]|[\s\\+-]/g, "")
   /**
    * What the secret fields hold, and the elements that stand for such a field. A page can repeat what a field holds in
    * any attribute of any element, so it is looked for by what it says.
@@ -26,11 +26,12 @@ namespace Page {
       const field = takesText(el), list = el instanceof HTMLSelectElement, editor = editingHost(el) === el
       if (!(field || list || editor ? secret(el) : /^password$/i.test(attr(el, "type") ?? ""))) continue
       if (field && el.maxLength === 1) {
-        const root = rootOf(el), group = el.form ?? (root instanceof ShadowRoot ? root : up(up(el) ?? el)) ?? document
-        boxes.set(group, (boxes.get(group) ?? "") + el.value)
+        // A form may hold a code and the same code again.
+        const root = rootOf(el), groups = [el.form, root instanceof ShadowRoot ? root : null, up(up(el) ?? el)]
+        for (const group of new Set(groups)) if (group) boxes.set(group, (boxes.get(group) ?? "") + el.value)
       } else if (field) { add(el.value); add(el.defaultValue) }
-      else if (list) for (const o of el.selectedOptions) { add(o.value); add(o.text) }
-      else add(editor ? get.text(el) : attr(el, "value"))
+      // A list always has a choice, and it is a common word or a small number. Only the elements around it are cleared.
+      else if (!list) add(editor ? get.text(el) : attr(el, "value"))
       near.add(el)
       for (let at = up(el); at; at = up(at)) if (get.tag(at).includes("-") || shadow(at)) near.add(at)
     }
@@ -57,7 +58,7 @@ namespace Page {
     } else if (el instanceof HTMLOptionElement) {
       const list = Element.prototype.closest.call(el, "select")
       // Every choice of a secret list is told, and never which one is made.
-      if (list && secret(list)) { out.delete("selected"); return [...out] }
+      if (list && secret(list)) return [...out].filter(([name]) => /^(value|label)$/i.test(name))
       put("selected", el.selected)
     }
     // Last, so that nothing comes in after it. Short values are left in what the page finds its elements by.
