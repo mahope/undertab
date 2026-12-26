@@ -64,6 +64,13 @@ async function noted(work: Work): Promise<void> {
   begun.set(work, writing)
   await writing
 }
+/** Ends what was written down of an attempt that did nothing, before the same call tries again. */
+async function unfinished(work: Work, code: string): Promise<void> {
+  const n = await begun.get(work)
+  if (n === undefined) return
+  await keep({ ...asEntry(work, { ok: false, code, sent: false, ms: 0 }), n })
+  begun.delete(work)
+}
 async function finished(work: Work, outcome: Outcome): Promise<void> {
   doings.over(work, outcome.ok ? "ok" : outcome.code!)
   const n = await begun.get(work)?.catch(() => undefined)
@@ -99,6 +106,8 @@ const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefine
 const FETCHING_MS = 2000, LEADING_MS = 10_000
 /** How long a frame is asked whether it holds a box about cookies. One that is busy is passed over. */
 const COOKIES_MS = 1000
+/** How long a box that has been answered gets to go away. Many fade out. */
+const FADING_MS = 3000
 /** A page that has shown something and then not changed for this long is not waited for, though something is still on its way. */
 const SHOWN_MS = 400
 /** A page is done with something when it has not changed for this long, and one that never rests is not waited for longer than the other. */
@@ -117,10 +126,15 @@ async function patient<T>(work: Work, attempt: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. `seen`: it has been looked at already. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string, seen?: Seen): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
+/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. `seen`: it has been looked at already. `among`: only in one of these documents. */
+export async function act(work: Work, request: Omit<Request, "where">, token?: string, seen?: Seen, among?: Set<string>): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
   const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
-  const allowed = await decide(work, target, r, questions!, seen ? async () => seen : () => patient(work, lookAt(work, target, whole)), () => noted(work))
+  const look_ = async () => {
+    const there = seen ?? await patient(work, lookAt(work, target, whole))
+    if (among && there && !among.has(there.deed.document)) throw new Failure("page_gone", `${COOKIES_CHOSEN}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
+    return there
+  }
+  const allowed = await decide(work, target, r, questions!, look_, () => noted(work))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
   const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
@@ -158,26 +172,37 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
 const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
   const tab = work.fields.tab as number
-  const once = async () => {
+  const once = async (among?: Set<string>) => {
     const page = await addressOf(work), net = traffic(tab)
     try {
-      const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
+      const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token, undefined, among))!
       return { ...(await outcome(work, page, at, await kept(), answer.click!, net, look)), opened: await openedFrom(tab, at) }
     } finally { net.end() }
   }
   try { return await once() } catch (e) {
     // It was only looked at, so nothing has been pressed yet.
     if (!(e instanceof Failure && e.covered)) throw e
-    const cookies = await answerCookies(work, tab)
+    // An answer can load the page again, and then what has been filled in is gone.
+    const among = new Set((await survey(await allow(work, "Read"))).map((f) => f.document)), cookies = await answerCookies(work, tab)
     if (cookies === "left") throw new Failure(e.code, `${e.message}. ${COOKIES_LEFT}`)
     if (!cookies) throw e
-    return { ...(await once()), cookies }
+    for (const until = Date.now() + FADING_MS; ;) {
+      await unfinished(work, e.code)
+      try { return { ...(await once(among)), cookies } } catch (again) {
+        if (!(again instanceof Failure && again.covered)) throw again
+        // Once it has been written down, the user may have been asked, and is not asked over and over.
+        if (begun.has(work) || Date.now() > until) throw new Failure(again.code, `${COOKIES_CHOSEN}, but ${again.message}`)
+        await new Promise((r) => setTimeout(r, 150))
+        work.signal.throwIfAborted()
+      }
+    }
   }
 }
 
 // ---- Boxes about cookies
 
-const COOKIES_LEFT = "A box about cookies has no button that is known to take only the necessary ones, so it was left. If it is in the way, use handoff"
+const COOKIES_LEFT = "There is a box about cookies too, and it was left: no button was pressed that is known to take only the necessary ones and that did so. If it is in the way, use handoff"
+const COOKIES_CHOSEN = "A box about cookies was answered with only the necessary ones"
 /**
  * Presses the button for only the necessary cookies, if a box asks and the user has left this on. "left": there is a box, and
  * no button that the core knows to do that. Then nothing is pressed. Nobody is asked, and it is written down by itself.
@@ -188,9 +213,10 @@ async function answerCookies(work: Work, tab: number): Promise<"necessary" | "le
   // Answering again does no harm, so the call does not count it as something that has been sent.
   const step: Work = { ...work, action: "consent", fields: { tab }, note: {}, more: false, follows: false, careful: false, release: () => {}, begin: () => { work.signal.throwIfAborted(); sent = true } }
   const target = await allow(step, "Read"), { core } = await rules
-  for (const frame of (await survey(target)).filter((f) => !f.why)) {
-    const { asks: here, choices = [] } = await askPage(target, frame, { do: "cookies" }, COOKIES_MS).catch(() => ({}) as Page.Answer)
-    asks ||= !!here
+  const open = (await survey(target)).filter((f) => !f.why), looks = await Promise.all(open.map((frame) => askPage(target, frame, { do: "cookies" }, COOKIES_MS).catch(() => ({}) as Page.Answer)))
+  asks = looks.some((l) => l.asks)
+  for (const [i, { choices = [] }] of looks.entries()) {
+    const frame = open[i]!
     for (const { ref, token, newTab, deed: { target: element, page } } of choices) {
       const seen: Seen = { frame, place: frame.touches, token, newTab, deed: { agent: work.agent, action: "Consent", tab, document: frame.document, touches: frame.touches, target: element, page, detail: "" } }
       if (refusal(core, seen.deed)) continue

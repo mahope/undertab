@@ -237,7 +237,7 @@ pub fn how_far(s: Steps) -> str {
     if s.unsure { out.push("Step $next may have been carried out all the same: look at the page first. ") }
     if !s.also.is_empty() { out.push("${named_steps(s.also)} after that ${if s.also.len() == 1 { "was" } else { "were" }} carried out. ") }
     if s.begun > 0 { out.push("Step ${s.begun} was under way when the call ended, and may have been carried out. ") }
-    if !s.skipped.is_empty() { out.push("${named_steps(s.skipped)} ${if s.skipped.len() == 1 { "was" } else { "were" }} skipped, since ${if s.skipped.len() == 1 { "it" } else { "they" }} may rest on what failed. ") }
+    if !s.skipped.is_empty() { out.push("${named_steps(s.skipped)} ${if s.skipped.len() == 1 { "was" } else { "were" }} skipped. ") }
     if !none { out.push("Do not send again what was carried out.") }
     out.trim().clone()
 }

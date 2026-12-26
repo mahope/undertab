@@ -126,6 +126,15 @@ test("steps that went on after a failure say what became of each", async () => {
   assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, progress])
 })
 
+test("a call that is cut off after a failure accounts for the steps that were left", async () => {
+  const s = start(async (work) => { work.progress = { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4], begun: 5 }; work.begin(); await new Promise(() => {}) }), session = await s.hello()
+  void s.send(exact(a.secret, { session, body: { id: "long", do: "steps", tab: 1, steps: Array(7).fill({ do: "click", ref: "e1" }) } }))
+  await turn()
+  await s.send(exact(a.secret, { session, seq: 2, body: { id: "c", do: "cancel", call: "long" } }))
+  const { error } = s.answers.find((m) => m.id === "long")
+  assert.deepEqual([error.code, error.steps], ["cancelled", { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4, 6, 7], begun: 5 }])
+})
+
 test("an agent can cancel its own calls from another connection, and nobody else's", async () => {
   let late
   const s = start(async (work) => { await new Promise((r) => { late = r }); work.begin() }), one = await s.hello(1), two = await s.hello(2)

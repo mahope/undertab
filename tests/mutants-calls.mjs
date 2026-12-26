@@ -22,6 +22,7 @@ const MUTANTS = [
   ["a step waits for the user", "calls.js", ' && fields.for !== "user"', "", "fields nobody knows"],
   ["steps without end", "calls.js", "v.length <= MOST_STEPS && ", "", "fields nobody knows"],
   ["nobody says how far the steps got", "calls.js", /\.\.\.\(work\.progress && [^\n]*?\}\)/, "", "steps that end"],
+  ["steps left when a call is cut off are not told", "calls.js", ".filter((n) => !told.has(n))", ".slice(0, 0)", "a call that is cut off after a failure"],
   ["the version is not checked", "calls.js", "if (m.v !== VERSION)", "if (false)", "another version"],
   ["an id can be used twice", "calls.js", "if (c.ids.has(id))", "if (false)", "fields nobody knows"],
   ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],

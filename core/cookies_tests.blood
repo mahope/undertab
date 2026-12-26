@@ -1,6 +1,6 @@
 namespace policy
 
-const BANNER: str = "Contoso og vores 842 partnere bruger cookies til at måle trafikken. Læs mere om skrædderne bag."
+const BANNER: str = "Contoso og vores 842 partnere bruger cookies til at måle trafikken. Læs mere om skrædderne bag. Accepter alle"
 
 priv fn in_box(text: str, context: str) -> Target {
     Target { kind: .Button, element: "e", text: text.clone(), name: "", href: "", download: false, context: context.clone(), form: .NoForm, unnamed_image: false, loose_changes: false }
@@ -36,8 +36,21 @@ test "the box has to be about cookies, and to cost nothing" {
     let t = in_box("Afvis alle", BANNER)
     for context in ["", "Tre invitationer venter", "Vi bruger cookies. Uden cookies koster det 29 kr. om måneden", "Pay €2 or accept cookies"] {
         expect(!only_necessary(Target { context: context.clone(), ..t.clone() }), context)
+        expect(!only_necessary(Target { text: "Kun nødvendige", context: context.clone(), ..t.clone() }), context)
     }
-    for context in ["Cookieindstillinger", "We use cookies", "Læs vores cookiepolitik fra 2026"] { expect(only_necessary(Target { context: context.clone(), ..t.clone() }), context) }
+    for context in ["Cookieindstillinger", "We use cookies", "Læs vores cookiepolitik fra 2026"] { expect(only_necessary(Target { text: "Kun nødvendige", context: context.clone(), ..t.clone() }), context) }
+}
+
+test "a refusal of all counts only in a box that asks about cookies" {
+    for text in ["Reject all", "Afvis alle", "Decline all", "Reject optional", "Continue without accepting"] {
+        for context in [
+            "Requests 3 pending Approve all Reject all Cookie policy", "Three invitations. Accept all, Decline all. Cookie policy", "Tre anmodninger. Godkend alle, Afvis alle. Cookiepolitik"
+            "We use cookies on this site. Read more. Three requests", "Accept the terms. Cookie policy"
+        ] { expect(!only_necessary(in_box(text, context)), "$text: $context") }
+        expect(only_necessary(in_box(text, "Contoso and 842 partners use cookies to measure the traffic. Accept all")), text)
+    }
+    // These name what they are about.
+    for text in ["Only necessary cookies", "Reject cookies", "Afvis alle cookies"] { expect(only_necessary(in_box(text, "Contoso asks. Cookie policy")), text) }
 }
 
 test "what the button is counts as much as what it says" {
@@ -48,6 +61,7 @@ test "what the button is counts as much as what it says" {
     assert !only_necessary(Target { unnamed_image: true, ..t.clone() })
     assert !only_necessary(Target { name: "Accepter alle", ..t.clone() })
     assert !only_necessary(Target { text: "Kun nød\u{ad}vendige", ..t.clone() })
+    assert !only_necessary(Target { text: "Kun nødvendige \u{ad}", ..t.clone() })
     assert only_necessary(Target { text: "", name: "Only necessary cookies / Reject all", ..t.clone() })
     let form = Form.Form { method: "post", address: "https://shop.example/cookies", changed: false, search: false, password: false }
     assert only_necessary(Target { kind: .Submit, form, ..t.clone() })

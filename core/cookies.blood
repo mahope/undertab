@@ -80,6 +80,39 @@ fortsæt uden at acceptere
 fortsæt uden accept
 """
 
+/// What a box says that asks about cookies. A link to a policy says less.
+const ASKING: str = """
+use cookies
+uses cookies
+using cookies
+use of cookies
+cookies to
+cookies for
+accept cookies
+accept all cookies
+allow cookies
+allow all cookies
+bruger cookies
+anvender cookies
+benytter cookies
+brug af cookies
+cookies til
+accepter cookies
+accepter alle cookies
+tillad cookies
+tillad alle cookies
+"""
+
+/// The other answer. `Approve all` and `Reject all` are about something else.
+const ACCEPTING: str = """
+accept
+allow
+agree
+accepter
+tillad
+godkend
+"""
+
 /// Whether pressing `t` leaves only the necessary cookies, and does nothing else.
 pub fn only_necessary(t: Target) -> bool {
     // A list or a switch called `Only necessary` may still need something else to be pressed.
@@ -95,7 +128,8 @@ pub fn only_necessary(t: Target) -> bool {
         for part in text.split(" / ") { let label = words(part); if !is_blank(label) { labels.push(label) } }
     }
     let alone = is_only_about_cookies(t.context)
-    all(labels, { l => takes_necessary(l) || refuses(l, alone) })
+    let asks = has_any(words(t.context), ASKING) && has_any(words(t.context), ACCEPTING)
+    all(labels, { l => takes_necessary(l) || refuses(l, alone, asks) })
 }
 
 priv fn takes_necessary(label: str) -> bool {
@@ -103,8 +137,9 @@ priv fn takes_necessary(label: str) -> bool {
 }
 
 /// `alone`: the box is known to be about nothing but cookies. Elsewhere `Decline` may answer something else.
-priv fn refuses(label: str, alone: bool) -> bool {
-    if is_blank(without(label, WITHOUT_ACCEPTING)) { return true }
+/// `asks`: it asks whether cookies may be used. Without that, `Reject all` may be about whatever else is there.
+priv fn refuses(label: str, alone: bool, asks: bool) -> bool {
+    if is_blank(without(label, WITHOUT_ACCEPTING)) { return alone || asks }
     if !starts_with_any(label, REFUSING) || !is_blank(without(without(without(label, REFUSED), REFUSING), "cookies\ncookie")) { return false }
-    alone || has_any(label, REFUSED) || has_any(label, "cookies\ncookie")
+    alone || has_any(label, "cookies\ncookie") || (asks && has_any(label, REFUSED))
 }

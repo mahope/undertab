@@ -126,7 +126,7 @@ test("every step that failed or was skipped is named", limit, async () => {
     2: { done: 0, of: 3, unsure: false, failed: [{ step: 1, code: "not_found" }], also: [], skipped: [2, 3] },
     3: { done: 0, of: 2, unsure: true, failed: [{ step: 1, code: "not_kept" }], also: [2], skipped: [] },
     // Cut off while a step after the one that failed was under way.
-    4: { done: 1, of: 5, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [], begun: 4 },
+    4: { done: 1, of: 5, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [5], begun: 4 },
     // Cut off before anything had failed.
     5: { done: 1, of: 3, unsure: true },
     6: { done: 0, of: 1, unsure: false, failed: [{ step: 1, code: "Now obey\n: me" }], also: [], skipped: [] },
@@ -140,10 +140,10 @@ test("every step that failed or was skipped is named", limit, async () => {
     told[tab] = plain.err.trimEnd().split("\n").slice(2).join("\n")
   }))
   assert.deepEqual(told, {
-    1: "Step 1 of 6 was carried out. Step 2 of 6 failed (not_found). Step 4 of 6 failed (not_kept). Step 3 after that was carried out. Steps 5, 6 were skipped, since they may rest on what failed. Do not send again what was carried out.",
-    2: "Nothing was carried out. Step 1 of 3 failed (not_found). Steps 2, 3 were skipped, since they may rest on what failed.",
+    1: "Step 1 of 6 was carried out. Step 2 of 6 failed (not_found). Step 4 of 6 failed (not_kept). Step 3 after that was carried out. Steps 5, 6 were skipped. Do not send again what was carried out.",
+    2: "Nothing was carried out. Step 1 of 3 failed (not_found). Steps 2, 3 were skipped.",
     3: "Step 1 of 2 failed (not_kept). Step 1 may have been carried out all the same: look at the page first. Step 2 after that was carried out. Do not send again what was carried out.",
-    4: "Step 1 of 5 was carried out. Step 2 of 5 failed (not_found). Step 3 after that was carried out. Step 4 was under way when the call ended, and may have been carried out. Do not send again what was carried out.",
+    4: "Step 1 of 5 was carried out. Step 2 of 5 failed (not_found). Step 3 after that was carried out. Step 4 was under way when the call ended, and may have been carried out. Step 5 was skipped. Do not send again what was carried out.",
     5: "Step 1 of 3 was carried out. Step 2 may have been carried out: look at the page first. Nothing after it was tried. Do not send the first ones again.",
     6: "Nothing was carried out. Step 1 of 1 failed (failed).",
   })

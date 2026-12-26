@@ -29,6 +29,15 @@ const site = await serve({
   "/midway-none": () => page("midway-none", `<button id=more onclick="come()">More</button>${later(ACCEPT + OPTIONS, "")}`),
   "/article": () => page("article", `<main><p>What a cookie is, and why sites ask about cookies.</p>${press("necessary", "Only necessary")}</main>`),
   "/news": () => page("news", `<div id=box role=dialog aria-label=News style="position:fixed;inset:0;background:#fff"><p>Get our news by mail.</p><button onclick="fetch('/necessary')">Decline</button></div>`),
+  // An app that fills the window, with a list of its own and a link to a policy.
+  "/app": () => page("app", `<div id=box style="position:fixed;inset:0;background:#fff;overflow:auto"><p>3 requests wait.</p>${press("accepted", "Accept all")}${press("necessary", "Reject all")}<p>We use cookies. <a href="#">Cookie policy</a></p><div role=dialog aria-label=Requests style="position:absolute;top:200px"><p>Requests</p><button onclick="fetch('/necessary')">Decline all</button></div><input aria-label=Search></div>`),
+  "/app-frame": () => page("app-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/requests"></iframe>`),
+  "/requests": () => `<p>3 requests wait.</p><button>Approve all</button><button onclick="fetch('/necessary')">Reject all</button><a href="#">Cookie policy</a>`,
+  "/list": () => page("list", `<div id=box style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p>${ACCEPT}${"<p>Request <button onclick=\"fetch('/necessary')\">Reject all</button></p>".repeat(2)}</div>`),
+  "/long": () => page("long", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff;overflow:auto"><p>We use cookies.</p>${ACCEPT}${press("necessary", "Reject all")}<p>${"We care about your privacy. ".repeat(400)}Without them the site costs 29 kr. a month.</p></div>`),
+  // The answer loads the page again, and what was filled in is gone.
+  "/loads": () => page("loads", `<button id=more onclick="come()">More</button><script>const come=()=>document.body.insertAdjacentHTML("beforeend",${JSON.stringify(box(`${ACCEPT}<button onclick="fetch('/necessary',{keepalive:true});location.reload()">Only necessary</button>`)).replaceAll("</", "<\\/")})</script>`),
+  "/fades": () => page("fades", `<style>.out{opacity:.5}</style><button id=more onclick="come()">More</button><script>const come=()=>document.body.insertAdjacentHTML("beforeend",${JSON.stringify(box(`${ACCEPT}<button onclick="fetch('/necessary');this.parentNode.className='out';setTimeout(()=>document.getElementById('box').remove(),1000)">Only necessary</button>`)).replaceAll("</", "<\\/")})</script>`),
   "/closed-frame": (u) => page("closed-frame", `<iframe style="position:fixed;bottom:0;height:200px" src="http://blocked.test:${u.port}/inside"></iframe>`),
   ...Object.fromEntries(["accepted", "necessary", "options", "went"].map((name) => [`/${name}`, () => "x"])),
 })
@@ -54,7 +63,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   let r = await open("/none")
   same("a box without that choice is left, and told of", [r.cookies, r.outline.includes("Accept all"), await pressed()], ["left", true, []])
   r = await a.ask({ ...go, tab: r.tab })
-  same("and what it blocks is told, and nothing under it is clicked", [said(r), r.sent, /covered by/.test(r.message), /A box about cookies has no button.*it was left.*handoff/.test(r.message), await pressed()], ["not_supported", false, true, true, []])
+  same("and what it blocks is told, and nothing under it is clicked", [said(r), r.sent, /covered by/.test(r.message), /a box about cookies too, and it was left.*handoff/.test(r.message), await pressed()], ["not_supported", false, true, true, []])
   r = await open("/paid")
   same("a box with a price in it is left", [r.cookies, await pressed()], ["left", []])
   r = await open("/dead")
@@ -80,7 +89,18 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   c = await a.ask({ do: "steps", tab: r.tab, steps: list })
   same("and end at one without the choice, with every step told", [said(c), c.steps, /step 4 of 6, click: .*it was left/.test(c.message), await pressed()], ["not_supported", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "not_supported" }], also: [], skipped: [5, 6] }, true, []])
 
+  r = await open("/fades")
+  c = await a.ask({ do: "steps", tab: r.tab, steps: list })
+  same("a box that fades out is waited for", [said(c), c.done, c.cookies, await pressed()], ["ok", 6, "necessary", ["necessary", "went"]])
+  r = await open("/loads")
+  c = await a.ask({ do: "steps", tab: r.tab, steps: list })
+  same("nothing is clicked on a page that the answer has loaded again", [said(c), c.steps, /only the necessary ones, and the page was loaded again/.test(c.message), await pressed()], ["page_gone", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "page_gone" }], also: [], skipped: [5, 6] }, true, ["necessary"]])
+
   // What is not such a box.
+  for (const [path, what] of [["app", "an app that fills the window"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
+    r = await open(`/${path}`)
+    same(`nothing is refused in ${what}`, [r.title, await pressed()], [path, []])
+  }
   r = await open("/article")
   same("a button in an article about cookies is left alone", [r.cookies, await pressed()], [undefined, []])
   r = await open("/news")
@@ -105,7 +125,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.tell("setNecessaryCookies", { on: false })
   r = await open("/fixed")
   c = await a.ask({ ...go, tab: r.tab })
-  same("turned off, boxes are left without a word", [r.cookies, said(c), /cookies has no/.test(c.message), await pressed()], [undefined, "not_supported", false, []])
+  same("turned off, boxes are left without a word", [r.cookies, said(c), /about cookies/.test(c.message), await pressed()], [undefined, "not_supported", false, []])
   await us.tell("setNecessaryCookies", { on: true })
   c = await a.ask({ ...go, tab: r.tab })
   same("and on again, answered", [said(c), c.cookies, await pressed()], ["ok", "necessary", ["necessary", "went"]])

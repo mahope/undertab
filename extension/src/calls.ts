@@ -265,6 +265,12 @@ export class Calls {
     }
     const fail = (code: string, message: string, needs?: Needs) => {
       if (over) return
+      const { progress } = work
+      // The call can end while there are steps left, and then each of them is accounted for too.
+      if (progress?.failed) {
+        const told = new Set([...progress.failed.map((f) => f.step), ...progress.also!, progress.begun])
+        progress.skipped = Array.from({ length: progress.of - progress.done }, (_, i) => progress.done + 1 + i).filter((n) => !told.has(n))
+      }
       answer({ ok: false, error: { code, message: needs ? `${message}. ${ONLY_USER[needs]}` : message, sent, ...(needs && { needs }), ...(work.progress && { steps: { ...work.progress } }) } })
       this.over(work, { ok: false, code, sent, ms: Date.now() - came })
     }
