@@ -255,7 +255,7 @@ An element that only looks different now is in `now` alone. After a restart of t
    - a step on the same element, named in the same way
    - a `check` that is final, also for an agent that is not asked. Nobody is asked about a step after a failure.
 
-   After any other failure all the rest is skipped: a refusal, a no from the user, a login, or a click that did not succeed. So nothing is bought, sent or deleted on the strength of a step that failed.
+   After any other failure all the rest is skipped: a refusal, a no from the user, a click that did not succeed, or a page that seems to ask for a login when none of the fields has been found. So nothing is bought, sent or deleted on the strength of a step that failed.
 4. A call with a failed step is an error, whatever else was carried out. `code` is that of the first failure, `message` has them all, each with its number, and `steps` accounts for every step: `{"done": 1, "of": 6, "unsure": false, "failed": [{"step": 2, "code": "not_found"}], "also": [3], "skipped": [4, 5, 6]}`. `done` counts those before the first failure, `also` has those that were carried out after it, and `unsure` is `true` if the first that failed may have been carried out. `sent` counts for all of them.
 5. `cancel`, stop, a handover and the call's time limit end it between two steps as well as within one, and then no more is tried. The time limit is for all steps together. The error is that of the ending. `failed` is only there if a step had failed before, and `begun` is the number of one after it that was under way.
 6. If the fields of one step are wrong, the call is a `bad_request`, and none is begun.

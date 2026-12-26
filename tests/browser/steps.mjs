@@ -1,4 +1,4 @@
-// Several steps in one call: each is judged and written down by itself, and nothing comes after the first that fails.
+// Several steps in one call: each is judged and written down by itself, and after one that fails only other fields are filled in.
 // And what an answer tells of the page. Somebody types in their own tab all the while. node steps.mjs <vivaldi|chrome>
 import { load, report, said, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours, question } from "./ours.mjs"
@@ -59,11 +59,30 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the answer tells what is new, and no password", [["\"Anna\"", "\"Aarhus\"", "Pick up", "Opened", "(hidden)", "pw-Zebra"].map((w) => told.includes(w)), told.includes("Show more")], [[true, true, true, true, true, false], false])
   same("each is written down by itself, and the call is not one more", (await noted(tab)).map((e) => e.join(" ")), ["fill", "fill", "select", "check", "click", "wait", "fill"].map((what) => `${what} ${what === "check" || what === "click" ? "final" : "allowed"} ok ${what !== "wait"}`))
   r = await steps(tab, [fill("n", "Bo"), click("none"), fill("m", "Odense")])
-  same("nothing comes after a step that fails", [how(r), (await page(tab)).slice(0, 2), r.message?.startsWith("step 2 of 3, click: ")], [["not_found", 1, 3, false, true], ["Bo", "Aarhus"], true])
+  same("nothing comes after a click that fails", [how(r), (await page(tab)).slice(0, 2), r.message?.startsWith("step 2 of 3, click: ")], [["not_found", 1, 3, false, true], ["Bo", "Aarhus"], true])
   r = await steps(tab, [fill("n", "Carl"), click("bank"), fill("m", "Odense")])
   same("nor after one that is refused", [how(r), (await page(tab)).slice(0, 2)], [["blocked_site", 1, 3, false, true], ["Carl", "Aarhus"]])
   r = await steps(tab, [click("bank")])
   same("nothing is sent when the first is refused", how(r), ["blocked_site", 0, 1, false, false])
+  // A field that cannot be filled in does not keep the others from it, and nothing that may rest on it is done.
+  const all_ = async (name, list, code, steps_, more, want) => { const before = (await page(tab))[6]; r = await steps(tab, list); same(name, [said(r), r.steps, r.sent, (await page(tab))[6] - before, await more?.()], [code, steps_, want?.sent ?? true, 0, want?.more]) }
+  const choose = (what) => ({ do: "select", selector: "#how", options: [what] }), before = (await noted(tab)).length
+  await all_("the other fields are filled in after one that is not there, and nothing is clicked, waited for or filled in after a click",
+    [fill("n", "Eva"), fill("none", "x"), fill("m", "Ribe"), choose("By post"), click("del"), fill("m", "Odense"), { do: "wait", for: { selector: "#n" } }], "not_found",
+    { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3, 4], skipped: [5, 6, 7] }, async () => (await page(tab)).slice(0, 4), { more: ["Eva", "Ribe", "pw-Zebra", "By post"] })
+  same("the message has the number of the step", r.message?.startsWith("step 2 of 7, fill: "), true)
+  same("what was skipped is not in the history", (await noted(tab)).slice(before).map(([what, , result]) => `${what} ${result}`), ["fill ok", "fill not_found", "fill ok", "select ok"])
+  await all_("each that fails is told of", [choose("By air"), fill("none", "x"), fill("m", "Skive")], "not_supported",
+    { done: 0, of: 3, unsure: false, failed: [{ step: 1, code: "not_supported" }, { step: 2, code: "not_found" }], also: [3], skipped: [] }, async () => [(await page(tab))[1], r.message.includes("step 1 of 3, select: "), r.message.includes("step 2 of 3, fill: ")], { more: ["Skive", true, true] })
+  await all_("the same field is not tried again", [choose("By air"), choose("Pick up"), fill("m", "Vejen")], "not_supported",
+    { done: 0, of: 3, unsure: false, failed: [{ step: 1, code: "not_supported" }], also: [3], skipped: [2] }, async () => (await page(tab)).slice(1, 4), { more: ["Vejen", "pw-Zebra", "By post"] })
+  await all_("a mark that may take effect at once is not set", [fill("n", "Ida"), fill("none", "x"), { do: "check", selector: "#ok", checked: false }, { do: "submit", selector: "#n" }], "not_found",
+    { done: 1, of: 4, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [], skipped: [3, 4] }, async () => (await page(tab))[4], { more: true })
+  await us.tell("setFinals", { id: a.id, finals: "AskFirst" })
+  await all_("and the user is not asked about it", [fill("n", "Ida"), fill("none", "x"), { do: "check", selector: "#ok", checked: false }, fill("m", "Varde")], "not_found",
+    { done: 1, of: 4, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [4], skipped: [3] }, async () => [(await page(tab))[4], (await us.tell("status")).questions.length], { more: [true, 0] })
+  await us.tell("setFinals", { id: a.id, finals: "OnItsOwn" })
+  await steps(tab, [fill("n", "Carl"), fill("m", "Aarhus")])
   // Whatever is wrong with one of them, none is begun.
   const wrong = [[], [fill("n", "X"), { do: "steps", steps: [click("more")] }], [fill("n", "X"), { do: "open", url: "https://shop.example/" }], [fill("n", "X"), { do: "handoff", message: "x" }], [fill("n", "X"), { do: "wait", for: "user" }], [fill("n", "X"), { ...click("more"), tab }], [fill("n", "X"), { ...click("more"), timeoutMs: 5000 }], [fill("n", "X"), { ...click("del"), approved: true }], Array(51).fill(fill("n", "X"))]
   same("steps that are not as they should be: none is begun", [await Promise.all(wrong.map(async (list) => said(await steps(tab, list)))), (await page(tab))[0]], [wrong.map(() => "bad_request"), "Carl"])
@@ -187,6 +206,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("a step that waits behind a login says so when the time runs out", [said(r), r.needs, /handoff/.test(r.message)], ["timeout", "login", true])
   r = await steps(tab, [{ do: "wait", for: { selector: "form" } }, { do: "wait", for: "load" }, click("none")])
   same("and so does one that finds nothing there", [said(r), r.needs], ["not_found", "login"])
+  r = await steps(tab, [fill("none", "x"), { do: "fill", selector: "[name=user]", text: "me" }])
+  same("behind a login no other field is filled in", [said(r), r.needs, r.steps, (await a.must({ do: "read", tab })).outline.includes('"me"')], ["not_found", "login", { done: 0, of: 2, unsure: false, failed: [{ step: 1, code: "not_found" }], also: [], skipped: [2] }, false])
 
   // A long page.
   opened = await open("/rows"); tab = opened.tab

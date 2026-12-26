@@ -472,6 +472,8 @@ async function steps(work: Work): Promise<unknown> {
   let changes: string[] | undefined, loading = false, cookies: string | undefined
   /** What the call fails with once the others have had their turn: the first failure, in the words of them all. */
   let first: { code: string; needs: Work["needs"] } | undefined, end = false
+  /** Whether a step has found its element. Then a field that is not there is not missing because the page wants a login. */
+  let found = false
   const words: string[] = [], failed = new Set<string>(), nameOf = ({ ref, selector, frame }: Fields) => JSON.stringify([ref, selector, frame])
   for (const [i, { do: action, ...fields }] of all.entries()) {
     const number = i + 1
@@ -490,6 +492,7 @@ async function steps(work: Work): Promise<unknown> {
       const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[]; unclicked?: boolean; loading?: boolean; cookies?: string }
       void over()
       work.note.site = step.note.site ?? ""
+      found = true
       if (first) { progress.also!.push(number); delete progress.begun } else { progress.done++; progress.unsure = false }
       if (value.changed === false) unchanged.push(number)
       if (value.unclicked) unclicked.push(number)
@@ -511,8 +514,9 @@ async function steps(work: Work): Promise<unknown> {
       progress.also ??= []; progress.skipped ??= []
       words.push(`step ${number} of ${progress.of}, ${action}: ${message}`)
       failed.add(nameOf(fields))
+      found ||= COULD_NOT.has(code) && code !== "not_found"
       // A click may have been what brings the next page, and a refusal or a login is not about one field.
-      end ||= !FILLS.has(action) || !COULD_NOT.has(code) || !!needs
+      end ||= !FILLS.has(action) || !COULD_NOT.has(code) || (!!needs && !found)
     }
   }
   if (first) throw new Failure(first.code, words.join("; "), first.needs)

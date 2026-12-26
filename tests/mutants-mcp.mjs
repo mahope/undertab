@@ -46,6 +46,10 @@ const MUTANTS = [
   ["any place a host names for a key is repeated", "call.blood", "if is_key_place(theirs, agent)", "if true", "whoever answers at the port", "knock"],
   ["a place can end its own quotes", "call.blood", '!file.contains("\\"") && ', "", "whoever answers at the port", "knock"],
   ["a false host can keep the door shut for ever", "call.blood", "if c.waits is .Some(_) { return }", "", "whoever answers at the port", "knock"],
+  ["what failed and was skipped is not told", "show.blood", "if s.failed.is_empty() {\n        out.push(if s.unsure", "if true {\n        out.push(if s.unsure", "the model hears of every step"],
+  ["a program does not hear what failed and was skipped", "show.blood", "if !s.failed.is_empty() {\n        let failed", "if false {\n        let failed", "every step that failed", "cli"],
+  ["a step under way when the call ended is not told", "show.blood", 'if s.begun > 0 { out.push("Step ${s.begun}', 'if false { out.push("Step ${s.begun}', "every step that failed", "cli"],
+  ["a step's code can be any text", "show.blood", 'if is_code(f.code) { f.code.clone() } else { "failed" }', "f.code.clone()", "every step that failed", "cli"],
 ]
 
 const run = (command, args, options) => new Promise((done) => {

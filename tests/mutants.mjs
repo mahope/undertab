@@ -133,6 +133,20 @@ const OTHER = [
   ["a thing named anywhere excuses a final word", "clicks.blood", "label.ends_with(\" $thing \")", "label.contains(\" $thing \")", "names what is shown"],
   ["a thing excuses a final word whatever comes first", "clicks.blood", "!starts_with_any(label, \"show\\nview\\nsee\\nvis\\nse\") || has_any(label, JOINING)", "has_any(label, JOINING)", "names what is shown"],
   ["a thing excuses two deeds", "clicks.blood", "\\nvis\\nse\") || has_any(label, JOINING)", "\\nvis\\nse\")", "names what is shown"],
+  // The button for only the necessary cookies.
+  ["any button answers a box about cookies", "policy.blood", "if d.action is .Consent && !only_necessary(t) { return .Some(.NotNecessary) }", "", "allowed or refused, and never asked"],
+  ["a box about cookies can be answered without naming the button", "policy.blood", ".Check | .Click | .Submit | .Upload | .Consent => false", ".Check | .Click | .Submit | .Upload => false", "allowed or refused, and never asked"],
+  ["a heading is taken for a choice", "cookies.blood", "has_any(label, NECESSARY) && has_any(label, TAKING) &&", "has_any(label, NECESSARY) &&", "nothing else is taken"],
+  ["other words beside the necessary ones are let through", "cookies.blood", " && is_blank(without(without(without(label, TAKING), AROUND_NECESSARY), NECESSARY))", "", "nothing else is taken"],
+  ["other words beside a refusal are let through", "cookies.blood", '|| !is_blank(without(without(without(label, REFUSED), REFUSING), "cookies\\ncookie"))', "", "nothing else is taken"],
+  ["a refusal of anything counts", "cookies.blood", "    alone || has_any(label, REFUSED)", "    true || has_any(label, REFUSED)", "a refusal without an object"],
+  ["any box can be about cookies", "cookies.blood", '!words(t.context).contains(" cookie") || ', "", "about cookies, and to cost nothing"],
+  ["a box about cookies may have a price", "cookies.blood", " || has_price(t.context) { return false }", " { return false }", "about cookies, and to cost nothing"],
+  ["a switch answers a box about cookies", "cookies.blood", "!(t.kind is .Button | .Submit | .Link | .Other) || ", "", "what the button is"],
+  ["a link that leads away answers a box about cookies", "cookies.blood", " || (t.kind is .Link && leads_somewhere(t.href))", "", "what the button is"],
+  ["what is hidden in the button's text says nothing", "cookies.blood", "t.unnamed_image || hides_something(t.text) || hides_something(t.name)", "t.unnamed_image", "what the button is"],
+  ["what the user has written is sent with the choice", "cookies.blood", "(changed || password)", "password", "what the button is"],
+  ["only the text of the button counts", "cookies.blood", "for text in [t.text.clone(), t.name.clone()]", "for text in [t.text.clone()]", "what the button is"],
 ]
 
 function run(args, cwd) {

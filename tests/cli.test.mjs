@@ -135,7 +135,7 @@ test("every step that failed or was skipped is named", limit, async () => {
   const list = JSON.stringify([{ do: "click", ref: "e1" }]), told = {}
   await Promise.all(Object.keys(HOW).map(async (tab) => {
     const [plain, json] = await Promise.all([b.cli(["steps", tab, list]), b.cli(["--json", "steps", tab, list])])
-    assert.deepEqual(json.json().error.steps, HOW[tab], tab)
+    assert.deepEqual(json.json().steps, HOW[tab], `${tab}: ${json.out}`)
     assert.notEqual(plain.code, 0)
     told[tab] = plain.err.trimEnd().split("\n").slice(2).join("\n")
   }))
