@@ -16,7 +16,7 @@ const out = await withLab(kind, { where }, async (lab) => {
 
   // One connection made by hand, so the size of its first call is known to the byte.
   const big = await connect(lab.port)
-  big.send(JSON.stringify({ v: 2, type: "hello" }))
+  big.send(JSON.stringify({ v: 3, type: "hello" }))
   const { session } = JSON.parse(await big.replies.next()), last = await lab.agent()
   const call = (seq, value) => ({ client: 1, request: signed(last.secret, { agent: last.id, session, seq, body: { id: `${seq}`, do: "echo", value } }) })
   // The host adds 23 bytes, so 110 more is over the limit with them and under it without.

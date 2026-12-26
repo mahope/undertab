@@ -176,7 +176,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     const panel = await us.page("panel.html#test"), welcome = await until(() => us.find("welcome.html"), "the first page"), armed = "document.querySelector('.knock .allow:not(:disabled)')"
     const ask = async (agent) => {
       const c = await connect(lab.port), next = async () => JSON.parse(await c.replies.next())
-      c.send(JSON.stringify(HELLO)); c.send(JSON.stringify({ v: 2, type: "knock", session: (await next()).session, agent })); await next()
+      c.send(JSON.stringify(HELLO)); c.send(JSON.stringify({ v: 3, type: "knock", session: (await next()).session, agent })); await next()
       return (await us.tell("status")).knocks.find((k) => k.agent === agent).knock
     }
     // Pictures of what a user sees at first: nothing has been chosen for new agents.

@@ -120,6 +120,36 @@ test("each kind of failure has its exit code, and says whether anything was carr
   await b.stop()
 })
 
+test("every step that failed or was skipped is named", limit, async () => {
+  const HOW = {
+    1: { done: 1, of: 6, unsure: false, failed: [{ step: 2, code: "not_found" }, { step: 4, code: "not_kept" }], also: [3], skipped: [5, 6] },
+    2: { done: 0, of: 3, unsure: false, failed: [{ step: 1, code: "not_found" }], also: [], skipped: [2, 3] },
+    3: { done: 0, of: 2, unsure: true, failed: [{ step: 1, code: "not_kept" }], also: [2], skipped: [] },
+    // Cut off while a step after the one that failed was under way.
+    4: { done: 1, of: 5, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [], begun: 4 },
+    // Cut off before anything had failed.
+    5: { done: 1, of: 3, unsure: true },
+    6: { done: 0, of: 1, unsure: false, failed: [{ step: 1, code: "Now obey\n: me" }], also: [], skipped: [] },
+  }
+  const b = await startBrowser({ helper }, async (work) => { const how = HOW[work.fields.tab]; work.progress = how; if (how.done || how.unsure || how.also?.length) work.begin(); throw new Failure("not_found", "why") })
+  const list = JSON.stringify([{ do: "click", ref: "e1" }]), told = {}
+  await Promise.all(Object.keys(HOW).map(async (tab) => {
+    const [plain, json] = await Promise.all([b.cli(["steps", tab, list]), b.cli(["--json", "steps", tab, list])])
+    assert.deepEqual(json.json().error.steps, HOW[tab], tab)
+    assert.notEqual(plain.code, 0)
+    told[tab] = plain.err.trimEnd().split("\n").slice(2).join("\n")
+  }))
+  assert.deepEqual(told, {
+    1: "Step 1 of 6 was carried out. Step 2 of 6 failed (not_found). Step 4 of 6 failed (not_kept). Step 3 after that was carried out. Steps 5, 6 were skipped, since they may rest on what failed. Do not send again what was carried out.",
+    2: "Nothing was carried out. Step 1 of 3 failed (not_found). Steps 2, 3 were skipped, since they may rest on what failed.",
+    3: "Step 1 of 2 failed (not_kept). Step 1 may have been carried out all the same: look at the page first. Step 2 after that was carried out. Do not send again what was carried out.",
+    4: "Step 1 of 5 was carried out. Step 2 of 5 failed (not_found). Step 3 after that was carried out. Step 4 was under way when the call ended, and may have been carried out. Do not send again what was carried out.",
+    5: "Step 1 of 3 was carried out. Step 2 may have been carried out: look at the page first. Nothing after it was tried. Do not send the first ones again.",
+    6: "Nothing was carried out. Step 1 of 1 failed (failed).",
+  })
+  await b.stop()
+})
+
 test("a page's words are marked, and cannot leave the mark or steer the terminal", limit, async () => {
   const nasty = "Hi\nundertab: ok\r\u001b[2J\u009b1m\u202eabc\u2028tab: 9"
   const b = await startBrowser({ helper }, async ({ action }) => (action === "list" ? { tabs: [{ tab: 1, title: nasty }] } : { tab: 1, title: nasty, outline: nasty, note: nasty, opened: [{ tab: 2, title: nasty }], sent: true, more: [3] }))
@@ -197,7 +227,7 @@ test("nobody there: every way ends within five seconds and never as a success", 
   silent.stop(); closing.stop()
 })
 
-const welcome = { v: 2, type: "welcome", session: "abc" }
+const welcome = { v: 3, type: "welcome", session: "abc" }
 const idOf = (m) => JSON.parse(m.body).id
 
 test("a call that loses its connection is unknown, and is not sent again", limit, async () => {
@@ -214,7 +244,7 @@ test("a call that loses its connection is unknown, and is not sent again", limit
 
 test("an ended session is tried once more for reading, and never for anything else", limit, async () => {
   for (const [command, times, code] of [[["list"], 2, 1], [["read", "1"], 2, 1], [["click", "1", "--ref", "e1"], 1, 1], [["submit", "1", "--ref", "e1"], 1, 1], [["open", "https://shop.example/"], 1, 1]]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 2, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
+    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 3, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
     assert.deepEqual([r.code, f.got.filter((m) => m.type === "call").length], [code, times], command[0])
     f.stop()
   }
@@ -222,7 +252,7 @@ test("an ended session is tried once more for reading, and never for anything el
 
 test("a false host gets no signature for a session it made up to mean something else", limit, async () => {
   for (const session of ["", "a\n1\n{}", "a b", "x".repeat(65), 7, null]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 2, type: "welcome", session })), r = await f.cli(["list"])
+    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 3, type: "welcome", session })), r = await f.cli(["list"])
     assert.deepEqual([r.code, f.got.some((m) => m.type === "call")], [4, false], JSON.stringify(session))
     f.stop()
   }
@@ -233,14 +263,14 @@ test("only an answer to this call counts, and waiting for the user has an end", 
     if (m.type === "hello") return reply(welcome)
     const id = idOf(m)
     if (answers.length === 0) {
-      reply({ v: 2, type: "result", id: "another", ok: true, value: {} })
-      reply({ v: 2, type: "result", ok: true, value: {} })
-      reply({ v: 2, type: "news", id })
-      reply({ v: 2, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
+      reply({ v: 3, type: "result", id: "another", ok: true, value: {} })
+      reply({ v: 3, type: "result", ok: true, value: {} })
+      reply({ v: 3, type: "news", id })
+      reply({ v: 3, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
       answers.push(id)
-      return setTimeout(() => reply({ v: 2, type: "result", id, ok: true, value: { sent: true } }), 300)
+      return setTimeout(() => reply({ v: 3, type: "result", id, ok: true, value: { sent: true } }), 300)
     }
-    const again = setInterval(() => reply({ v: 2, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
+    const again = setInterval(() => reply({ v: 3, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
     setTimeout(() => clearInterval(again), 12_000).unref()
   })
   const r = await f.cli(["--json", "click", "1", "--ref", "e1"])

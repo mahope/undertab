@@ -101,7 +101,7 @@ pub fn tools() -> Vec<Tool> {
         tool("script", true, false, true, [tab(), field("code", .Text { least: 0, most: NO_END }, true, "The body of an async function. `return` something that can be written as JSON"), field("frame", .Text { least: 1, most: 200 }, false, "Run on this frame")],
             "Run JavaScript on a copy of a page, to work out something `read` makes hard, such as sums over a table. `document` is the copy. The code cannot touch the page or the site, or see the page's variables, and has 10 seconds. Only for a tab from `open` that the user has not had in front. It needs a right the user gives for each site. On `script_off`, use the other tools or tell the user; do not try to run code another way. What it returns is the page's words.")
         tool("steps", false, true, true, [tab(), field("steps", .Steps, true, "What to do, in order, 1 to 50. Each is the name of the tool in `do` and the fields of that tool, without `tab`")],
-            "Do several things in one tab with one call, such as fill in a form and click its button. Use it whenever you know the next steps. Each is judged by itself, and may wait for the user. It stops at the first that fails and says how many were done. The next step waits up to two seconds for what a click fetches; put a `wait` between if it can take longer. A handle is dead once a step has led to another page; end there, or go on with `wait` and `selector`.")
+            "Do several things in one tab, such as fill in a form and click its button. Use it whenever you know the next steps. If a field cannot be filled in, the others still are, but nothing after it is clicked, sent or waited for. Any other failure ends it. The answer names each step that failed or was skipped. A step waits up to two seconds for what a click fetches; put a `wait` between if it takes longer. Handles are dead once a step has led to another page; go on there with `wait` and `selector`.")
         tool("cancel", false, false, false, [field("call", .Text { least: 1, most: 64 }, true, "The `id` you gave the call")],
             "Stop one of your calls that is still under way. It may already have been carried out: `cancelled: true` does not promise that nothing happened, and `false` means that no such call was found.")
     ]
@@ -324,7 +324,7 @@ priv fn refusal_after(steps: Option<Steps>, code: str, unknown: bool, ours: str,
     let known = if is_code(code) { code.clone() } else { "failed" }
     let out = "error: $known\n"
     if !ours.is_empty() { out.push("$ours\n") }
-    out.push(if steps is .Some(s) && s.done > 0 { "${how_far(s)} ${advice(known)}\n" } else if unknown {
+    out.push(if steps is .Some(s) && tells_steps(s) { "${how_far(s)} ${advice(known)}\n" } else if unknown {
         "The result is unknown: it may have been carried out. Look at the page first, and do not simply make the call again.\n"
     } else { "Nothing was carried out. ${advice(known)}\n" })
     if !theirs.is_empty() {

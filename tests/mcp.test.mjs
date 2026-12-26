@@ -7,7 +7,7 @@ import { LEGACY, meta, startServer, until, VERSIONS, words } from "./mcp.mjs"
 
 const limit = { timeout: 30_000 }
 const helper = await key(), other = await key()
-const welcome = { v: 2, type: "welcome", session: "abc" }
+const welcome = { v: 3, type: "welcome", session: "abc" }
 
 after(() => {
   assert.ok(printed.length > 100, "nothing was collected")
@@ -143,8 +143,8 @@ test("a code or a reason that is not one word is not repeated as ours", limit, a
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const id = JSON.parse(m.body).id
-    reply({ v: 2, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
-    reply({ v: 2, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
+    reply({ v: 3, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
+    reply({ v: 3, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
   })
   const s = startServer(f), { result } = await s.call("list", {}, { _meta: { progressToken: "p" } })
   assert.deepEqual([result.isError, words(result).code], [true, "failed"])
@@ -163,6 +163,16 @@ test("a refusal is a result with the protocol's code, and what is unknown is cal
     assert.equal(w.ours.includes("Nothing was carried out"), !sent)
   }
   for (const code of ["denied", "blocked_site", "read_only"]) assert.match(words((await s.call("open", { url: code })).result).ours, /do not|Do not/)
+  await s.stop(); await b.stop()
+})
+
+test("the model hears of every step that failed or was skipped, and what became of a box about cookies", limit, async () => {
+  const steps = { done: 1, of: 5, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4, 5] }
+  const b = await startBrowser({ helper }, async (work) => { if (work.action === "open") return { tab: 1, title: "x", cookies: work.fields.url }; work.progress = steps; work.begin(); throw new Failure("not_found", "why") })
+  const s = startServer(b), w = words((await s.call("steps", { tab: 1, steps: [{ do: "click", ref: "e1" }] })).result)
+  for (const part of ["Step 1 of 5 was carried out.", "Step 2 of 5 failed (not_found).", "Step 3 after that was carried out.", "Steps 4, 5 were skipped"]) assert.ok(w.ours.includes(part), w.ours)
+  assert.equal(w.ours.includes("Nothing was carried out"), false)
+  for (const cookies of ["necessary", "left"]) assert.match(words((await s.call("open", { url: cookies })).result).ours, new RegExp(`^cookies: ${cookies}$`, "m"))
   await s.stop(); await b.stop()
 })
 
@@ -245,7 +255,7 @@ test("a cancelled call is not tried again when the session has ended", limit, as
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const { do: action, call } = JSON.parse(m.body)
-    if (action === "cancel") reply({ v: 2, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
+    if (action === "cancel") reply({ v: 3, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
   })
   const s = startServer(f), slow = s.call("wait", { tab: 1, for: "load" })
   await until(() => f.got.length === 2)

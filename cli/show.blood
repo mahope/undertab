@@ -29,6 +29,7 @@ name
 const OWN_FIELDS: str = """
 mime
 saved
+cookies
 """
 
 /// Codes for something in the way that is neither the rules nor the user.
@@ -152,7 +153,7 @@ pub fn as_json(answer: Answer) -> str {
         .Refused { code, message, steps, .. } => {
             let plain = json_error(code, message, may_be_done(answer), true)
             let error = if may_be_done(answer) { plain } else { "${plain[0..plain.len() - 1]},\"next\":${to_json(.Str(advice(code)))}}" }
-            if steps is .Some(s) { "${error[0..error.len() - 1]},\"steps\":{\"done\":${s.done},\"of\":${s.of},\"unsure\":${s.unsure}}}" } else { error }
+            if steps is .Some(s) { "${error[0..error.len() - 1]},\"steps\":${steps_json(s)}}" } else { error }
         }
         .Unreachable(why) => json_error("unreachable", why, false, false)
         .Lost(why) => json_error("lost", why, true, false)
@@ -195,12 +196,50 @@ priv fn quote(name: str, v: std.json.Value) -> str {
     out
 }
 
-/// What was carried out of a call with several steps, when at least one was.
+priv fn steps_json(s: Steps) -> str {
+    let out = "{\"done\":${s.done},\"of\":${s.of},\"unsure\":${s.unsure}"
+    if !s.failed.is_empty() {
+        let failed: Vec<str> = []
+        for f in s.failed { failed.push("{\"step\":${f.step},\"code\":${to_json(.Str(f.code.clone()))}}") }
+        out.push(",\"failed\":[${std.text.join(failed, ",")}],\"also\":[${numbers(s.also, ",")}],\"skipped\":[${numbers(s.skipped, ",")}]")
+    }
+    if s.begun > 0 { out.push(",\"begun\":${s.begun}") }
+    out.push("}")
+    out
+}
+
+priv fn numbers(all: Vec<u64>, between: str) -> str {
+    let out: Vec<str> = []
+    for n in all { out.push("$n") }
+    std.text.join(out, between)
+}
+
+/// `Step 3`, or `Steps 3, 4, 5`.
+priv fn named_steps(all: Vec<u64>) -> str { if all.len() == 1 { "Step ${all[0]}" } else { "Steps ${numbers(all, ", ")}" } }
+
+/// Whether the answer can say anything of single steps.
+pub fn tells_steps(s: Steps) -> bool { s.done > 0 || !s.failed.is_empty() }
+
+/// What became of each step of a call that did not succeed.
 pub fn how_far(s: Steps) -> str {
-    let first = if s.done == 1 { "Step 1 of ${s.of} was carried out." } else { "Steps 1 to ${s.done} of ${s.of} were carried out." }
+    let first = if s.done == 0 { "" } else if s.done == 1 { "Step 1 of ${s.of} was carried out." } else { "Steps 1 to ${s.done} of ${s.of} were carried out." }
     if s.done == s.of { return first }
     let next = s.done + 1
-    "$first ${if s.unsure { "Step $next may have been carried out: look at the page first." } else { "Step $next was not." }}${if next < s.of { " Nothing after it was tried." } else { "" }} Do not send the first ones again."
+    let none = s.done == 0 && s.also.is_empty()
+    let out = if !first.is_empty() { "$first " } else if none && !s.unsure && s.begun == 0 { "Nothing was carried out. " } else { "" }
+    if s.failed.is_empty() {
+        out.push(if s.unsure { "Step $next may have been carried out: look at the page first." } else { "Step $next was not." })
+        if next < s.of { out.push(" Nothing after it was tried.") }
+        out.push(" Do not send the first ones again.")
+        return out
+    }
+    for f in s.failed { out.push("Step ${f.step} of ${s.of} failed (${if is_code(f.code) { f.code.clone() } else { "failed" }}). ") }
+    if s.unsure { out.push("Step $next may have been carried out all the same: look at the page first. ") }
+    if !s.also.is_empty() { out.push("${named_steps(s.also)} after that ${if s.also.len() == 1 { "was" } else { "were" }} carried out. ") }
+    if s.begun > 0 { out.push("Step ${s.begun} was under way when the call ended, and may have been carried out. ") }
+    if !s.skipped.is_empty() { out.push("${named_steps(s.skipped)} ${if s.skipped.len() == 1 { "was" } else { "were" }} skipped, since ${if s.skipped.len() == 1 { "it" } else { "they" }} may rest on what failed. ") }
+    if !none { out.push("Do not send again what was carried out.") }
+    out.trim().clone()
 }
 
 /// A failure for a reader: standard error.
@@ -211,7 +250,7 @@ pub fn failure_text(answer: Answer) -> str {
         .Unreachable(why) => "$why\nNothing was done."
         .Lost(why) => "$why$unknown"
         .Refused { code, message, steps, .. } => {
-            let how = if steps is .Some(s) && s.done > 0 { "\n${how_far(s)}" } else if may_be_done(answer) { unknown.clone() } else { "\n${advice(code)}" }
+            let how = if steps is .Some(s) && tells_steps(s) { "\n${how_far(s)}" } else if may_be_done(answer) { unknown.clone() } else { "\n${advice(code)}" }
             "${clean_line(code)}${if message.is_empty() { "" } else { "\n| ${clean_line(message)}" }}$how"
         }
     }

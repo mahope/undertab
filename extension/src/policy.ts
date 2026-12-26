@@ -2,7 +2,7 @@
 
 export type Action =
   | "Open" | "List" | "Close" | "Handoff" | "Await" | "Read" | "Wait" | "Screenshot" | "Fill" | "Select" | "Check"
-  | "Click" | "Submit" | "Upload" | "Download" | "Receive" | "Script"
+  | "Click" | "Submit" | "Upload" | "Download" | "Receive" | "Script" | "Consent"
 export type Until = "Forever" | { Time: { ms: number } }
 /** Whether buying, sending, deleting and publishing wait for the user. */
 export type Finals = "AskFirst" | "OnItsOwn"
@@ -40,7 +40,7 @@ export interface Deed {
 export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
   | "Stopped" | "UnknownAgent" | "AgentExpired" | "AgentPaused" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
-  | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid"
+  | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid" | "NotNecessary"
 export type Decision = "Allow" | { AllowFinal: { why: Why } } | { Ask: { id: number; why: Why } } | { Deny: { why: Refusal } }
 export type Change =
   | "Stop" | "Resume"

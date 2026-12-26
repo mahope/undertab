@@ -237,6 +237,9 @@ by("clicks-form").addEventListener("submit", press(async () => {
   input.value = ""
   await showClicks()
 }))
+const cookies = by<HTMLInputElement>("cookies")
+cookies.checked = await ask("necessaryCookies").catch(() => true)
+cookies.addEventListener("change", () => void ask("setNecessaryCookies", { on: cookies.checked }).catch((e: Error) => { cookies.checked = !cookies.checked; fault(e.message) }))
 const language = by<HTMLSelectElement>("language")
 language.append(...Object.entries(w.languages).map(([value, text]) => h("option", { value }, text)))
 language.value = await ask("language").catch(() => "auto")

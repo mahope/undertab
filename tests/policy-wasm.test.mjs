@@ -74,3 +74,14 @@ test("a group is closed or opened in one go, and a site of its own counts before
   assert.deepEqual(siteList.groups.filter((g) => g.open).map((g) => g.id), ["webmail", "public", "health"])
   assert.ok(!blockedSites(siteList, { ...NO_CHOICES, closedGroups: ["webmail"], opened: ["mail.google.com"] }).includes("mail.google.com"))
 })
+
+test("the button for only the necessary cookies is let through without a question, and no other", () => {
+  const p = withAgent(), box = { ...button, text: "Kun nødvendige", context: "Vi bruger cookies til statistik." }, consent = (more, page = {}) => p.call(deed({ action: "Consent", target: more && { ...box, ...more }, ...page }), 0)
+  assert.equal(consent({}), "Allow")
+  assert.deepEqual(consent({ text: "Accepter alle" }), denied("NotNecessary"))
+  assert.deepEqual(consent(null), denied("Malformed"))
+  assert.deepEqual(consent({}, { touches: ["https://www.danskebank.dk/"] }), denied("BlockedSite"))
+  assert.deepEqual(consent({}, { tab: 2 }), denied("ForeignTab"))
+  p.change({ SetAgent: { agent: agent("a", { level: "ReadOnly" }) } }, 0)
+  assert.deepEqual(consent({}), denied("ReadOnly"))
+})

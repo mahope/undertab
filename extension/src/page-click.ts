@@ -51,7 +51,7 @@ namespace Page {
   }
 
   const UNSEEN = no("not_supported", "the element shows a drawing that cannot be looked into, such as one from another file, so there may be a link in it")
-  const hidden = (by: string) => no("not_supported", `the element is covered by ${by}. Use or close that first`)
+  const hidden = (by: string): Problem => ({ ...no("not_supported", `the element is covered by ${by}. Use or close that first`), covered: true })
   /** When what lies on top is a part of the element that leads somewhere else, such as a link in its own drawing. */
   function ownLink(el: Element, on: Element | null): Problem | null {
     if (!on || !(within(on, el) || within(on, pressed(el)))) return null

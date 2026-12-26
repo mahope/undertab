@@ -10,6 +10,8 @@ export interface Settings {
   realClicks: string[]
   /** What new agents get. Null until the user has chosen, and until then they ask first. */
   newAgents: Finals | null
+  /** Whether boxes about cookies are answered with only the necessary ones, before the agent gets the page. On until the user turns it off. */
+  necessaryCookies: boolean
   /** Of the windows. `auto` is the browser's own, if there are texts in it. */
   language: Language
 }
@@ -18,7 +20,7 @@ export interface Settings {
 export async function readSettings(): Promise<Settings> {
   const { settings } = await chrome.storage.local.get("settings") as { settings?: Partial<Settings> }
   const sites = settings?.realClicks, chosen = settings?.newAgents, language = settings?.language
-  return { language: language === "en" || language === "da" ? language : "auto", newAgents: chosen === "OnItsOwn" || chosen === "AskFirst" ? chosen : null, realClicks: Array.isArray(sites) ? sites.filter((s) => typeof s === "string" && s !== "") : [] }
+  return { necessaryCookies: settings?.necessaryCookies !== false, language: language === "en" || language === "da" ? language : "auto", newAgents: chosen === "OnItsOwn" || chosen === "AskFirst" ? chosen : null, realClicks: Array.isArray(sites) ? sites.filter((s) => typeof s === "string" && s !== "") : [] }
 }
 export const saveSettings = (settings: Settings): Promise<void> => chrome.storage.local.set({ settings })
 

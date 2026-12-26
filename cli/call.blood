@@ -65,13 +65,28 @@ pub fn Request.body(r: Request) -> str {
 /// Whether trying the call twice does no more than trying it once.
 pub fn is_repeatable(action: str) -> bool { action == "list" || action == "read" || action == "wait" || action == "screenshot" }
 
-/// How far a call with several steps got.
-@derive(Eq, Copy)
+/// How far a call with several steps got. Steps are counted from 1.
+@derive(Eq)
 pub struct Steps {
+    /// Carried out before the first that was not.
     pub done: u64
     pub of: u64
     /// Whether the one after them may have been carried out.
     pub unsure: bool
+    /// Every step that was tried and failed. Empty when the call was cut off, or if the extension does not say.
+    pub failed: Vec<Failed>
+    /// Carried out after the first that failed.
+    pub also: Vec<u64>
+    /// Not tried, because of what failed.
+    pub skipped: Vec<u64>
+    /// Under way when the call ended, or 0.
+    pub begun: u64
+}
+
+@derive(Eq)
+pub struct Failed {
+    pub step: u64
+    pub code: str
 }
 
 @derive(Eq)
@@ -128,7 +143,22 @@ priv fn read_steps(e: std.json.Value) -> Option<Steps> {
     let of = (s.get_view("of") ?? return .None).as_u64() ?? return .None
     // Whoever does not say is not sure.
     let unsure = match s.get_view("unsure") { .Some(v) => v.as_bool() ?? true, .None => true }
-    if done > of { .None } else { .Some(Steps { done, of, unsure }) }
+    if done > of { return .None }
+    let failed: Vec<Failed> = []
+    if s.get_view("failed") is .Some(.List { items }) {
+        for i in 0..items.len() {
+            let step = (items[i].get_view("step") ?? continue).as_u64() ?? continue
+            failed.push(Failed { step, code: field_text(items[i], "code") })
+        }
+    }
+    let begun = match s.get_view("begun") { .Some(v) => v.as_u64() ?? 0, .None => 0 }
+    .Some(Steps { done, of, unsure, failed, also: read_numbers(s, "also"), skipped: read_numbers(s, "skipped"), begun })
+}
+
+priv fn read_numbers(v: std.json.Value, key: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if v.get_view(key) is .Some(.List { items }) { for i in 0..items.len() { if items[i].as_u64() is .Some(n) { out.push(n) } } }
+    out
 }
 
 pub fn field_text(v: std.json.Value, key: str) -> str {
@@ -199,7 +229,7 @@ pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std
     c.fd = std.os.into_raw(move fd)
     c.rx.clear()
     c.tx.clear()
-    push_frame(mut c.tx, b"{\"v\":2,\"type\":\"hello\"}")
+    push_frame(mut c.tx, b"{\"v\":3,\"type\":\"hello\"}")
     c.writing = true
     c.stage = .Hello
     c.until = std.sys.Clock.now() + HELLO_NS
@@ -296,7 +326,7 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock, std.sys.Env, 
 /// Asks to be let in. It is not signed, for there is nothing to sign with, and all it can do is to put a
 /// question to the user.
 priv fn Call.knock(mut c: Call) needs { std.sys.Clock } {
-    push_frame(mut c.tx, std.bytes.of_str("{\"v\":2,\"type\":\"knock\",\"session\":\"${c.session}\",\"agent\":\"${c.agent}\"}"))
+    push_frame(mut c.tx, std.bytes.of_str("{\"v\":3,\"type\":\"knock\",\"session\":\"${c.session}\",\"agent\":\"${c.agent}\"}"))
     c.stage = .Knocking
     c.until = std.sys.Clock.now() + HELLO_NS
 }
@@ -429,7 +459,7 @@ priv fn converse(move c: Call) -> Answer needs { std.sys.Clock, std.sys.Env, std
 priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, seq: u64, r: Request) {
     let body = r.body()
     let call = std.bytes.Bytes.new()
-    call.push_str("{\"v\":2,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":$seq,\"body\":")
+    call.push_str("{\"v\":3,\"type\":\"call\",\"agent\":\"$agent\",\"session\":\"$session\",\"seq\":$seq,\"body\":")
     std.json.push_str(mut call, body)
     call.push_str(",\"mac\":\"${sign(secret, agent, session, seq, body)}\"}")
     push_frame(mut out, call)

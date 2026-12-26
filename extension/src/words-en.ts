@@ -113,6 +113,7 @@ export const en = {
     from: { user: "You decided this.", under: (site: string) => `You decided this for ${site}.`, group: (title: string) => `It is in the group “${title}”.`, none: "It is on no list." }, close: "Close it", open: "Open it", openAt: (site: string) => `Open ${site}`, forget: "Undo my choice",
     groups: "Groups of sites", groupClosed: "Closed", groupOpen: "Open", openGroup: "Open", closeGroup: "Close", count: (n: number) => many(n, "site", "sites"), groupsNow: (closed: number, open: number) => `${closed} closed, ${open} open`, yours: "Your own choices",
     clicksText: "Some pages ignore a click from an extension. A click with the browser’s own input works there, but it can take the keyboard from you while you type, so it is off until you turn it on for a site. Without it, the agent hands you the tab.",
+    cookies: "Choose only the necessary cookies", cookiesText: "When a page asks an agent about cookies, Undertab presses the button for only the necessary ones. If there is no such button, the box is left alone and the agent is told.",
     asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
     clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
     languages: { auto: "Same as the browser", en: "English", da: "Dansk" }, intro: "See the introduction again", more: "Seldom needed",
@@ -136,11 +137,11 @@ export const en = {
     and: list,
     actions: {
       open: "Opened a page", list: "Listed its tabs", close: "Closed the tab", handoff: "Handed over the tab", read: "Read the page", wait: "Waited for the page", screenshot: "Took a picture", fill: "Typed", select: "Chose in a list", check: "Changed a mark", click: "Clicked", submit: "Sent a form",
-      upload: "Uploaded", download: "Downloaded", script: "Ran code",
+      upload: "Uploaded", download: "Downloaded", script: "Ran code", consent: "Chose only the necessary cookies",
     } as Record<string, string>,
     tried: {
       open: "Tried to open a page", list: "Tried to list its tabs", close: "Tried to close the tab", handoff: "Tried to hand over the tab", read: "Tried to read the page", wait: "Waited for the page", screenshot: "Tried to take a picture", fill: "Tried to type", select: "Tried to choose in a list", check: "Tried to change a mark", click: "Tried to click", submit: "Tried to send a form",
-      upload: "Tried to upload", download: "Tried to download", script: "Tried to run code",
+      upload: "Tried to upload", download: "Tried to download", script: "Tried to run code", consent: "Tried to choose only the necessary cookies",
     } as Record<string, string>,
     did: {
       approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on", pause: (agent: string) => `You paused ${agent}`, admit: (agent: string) => `You let ${agent} in`, renew: (agent: string) => `You gave ${agent} a new key`, turn_away: (agent: string) => `You did not let ${agent} in`, unpause: (agent: string) => `You let ${agent} go on`,

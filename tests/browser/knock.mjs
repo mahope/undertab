@@ -22,7 +22,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
   /** Somebody at the port who knows the protocol and has no key. */
   const stranger = async () => {
     const c = await connect(lab.port), ask = async (m) => { c.send(JSON.stringify(m)); return JSON.parse(await c.replies.next()) }, { session } = await ask(HELLO)
-    return { ask, session, knock: (agent) => ask({ v: 2, type: "knock", session, agent }), next: async () => JSON.parse(await c.replies.next()), leave: () => c.socket.destroy() }
+    return { ask, session, knock: (agent) => ask({ v: 3, type: "knock", session, agent }), next: async () => JSON.parse(await c.replies.next()), leave: () => c.socket.destroy() }
   }
   const done = (more) => ({ kind, part, version: lab.version, load: load(), ...more, cases })
 
@@ -107,7 +107,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     const shown = (await us.targets()).filter((t) => t.url === `${lab.origin}panel.html` || (t.type === "iframe" && t.url.startsWith(lab.origin)))
     check("a page can neither show the question in a frame nor open it", shown.map((t) => t.url), [])
     const signed = await a.ask({ do: "letIn", knock: n, known: false, finals: "OnItsOwn" }), own = await a.ask({ do: "open", url: `${lab.origin}panel.html` }), other = await stranger()
-    check("an agent cannot answer, with a key or without", [said(signed), said(own), (await other.ask({ v: 2, type: "letIn", session: other.session, knock: n })).error.code, (await other.ask({ v: 2, type: "answer", knock: n, yes: true })).error.code, await still(), files()], ["bad_request", "not_web", "bad_request", "bad_request", [n], []])
+    check("an agent cannot answer, with a key or without", [said(signed), said(own), (await other.ask({ v: 3, type: "letIn", session: other.session, knock: n })).error.code, (await other.ask({ v: 3, type: "answer", knock: n, yes: true })).error.code, await still(), files()], ["bad_request", "not_web", "bad_request", "bad_request", [n], []])
 
     // What a name may be.
     const names = ["../../evil", "a/b", "/etc/passwd", "C:\\x", "nova.key", "Nova", "nova\n", "n\u202eova", "", "a".repeat(65), ["nova"]], codes = []
@@ -187,9 +187,9 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
   for (const m of [{ key: { id: 1, file: "/tmp/x" } }, { key: { id: 1, agent: "evil", secret: "A".repeat(43) } }, { type: "letIn", knock: 1, known: false, finals: "OnItsOwn" }, { key: null }, { key: { save: true } }, { client: 90, request: { type: "letIn", knock: 1 } }]) host.say(m)
   await sleep(300)
   same("what a host says of keys unasked does nothing", JSON.stringify([await agents(), (await status()).newAgents]), before)
-  host.say({ client: 91, request: { v: 2, type: "hello" } })
+  host.say({ client: 91, request: { v: 3, type: "hello" } })
   const { session } = (await host.next((m) => m.from === "extension" && m.message.client === 91)).message.response
-  host.say({ client: 91, request: { v: 2, type: "knock", session, agent: "invented" } })
+  host.say({ client: 91, request: { v: 3, type: "knock", session, agent: "invented" } })
   await knock("invented")
   same("one it invents is a question like any other", [await agents(), files()], [[], []])
   host.say({ gone: 91 }); await until(async () => !(await status()).knocks.length, "the invented one to go")

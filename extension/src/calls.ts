@@ -5,13 +5,15 @@
 import { isAgentId, Session, type SignedCall } from "./keys.js"
 import type { AtDoor } from "./knock.js"
 
-/** Of the protocol. The first one had no `steps`, and `read` said less. */
-export const VERSION = 2
+/** Of the protocol. In the first `read` said less and there was no `steps`, and in the second those ended at the first failure. */
+export const VERSION = 3
 
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
   /** The page can make it possible by itself, so it may be worth another try. */
   soon = false
+  /** Something else lies over the element. */
+  covered = false
   /** `needs`: what on the page only the user can do. */
   constructor(readonly code: string, message: string, readonly needs?: Needs) { super(message) }
 }
@@ -21,6 +23,19 @@ export type Needs = "login" | "code" | "robot" | "click"
 
 /** What the client asks for. Every field has been checked against `FIELDS`. */
 export interface Fields { [name: string]: unknown }
+
+/** How far a call with several steps has got. Steps are counted from 1. */
+export interface Progress {
+  /** How many were carried out before the first that was not, and whether that one may have been. */
+  done: number
+  of: number
+  unsure: boolean
+  /** Only once a step has failed. `also`: those after it that were carried out all the same. `begun`: one that was under way when the call ended. */
+  failed?: { step: number; code: string }[]
+  also?: number[]
+  skipped?: number[]
+  begun?: number
+}
 
 /** One call on its way. */
 export interface Work {
@@ -32,12 +47,13 @@ export interface Work {
   note: Note
   /** What the page seems to need the user for, in case the time runs out. */
   needs?: Needs | undefined
-  /** For several steps in one call: how many are done, of how many, and whether the one after them may have been. */
-  progress?: { done: number; of: number; unsure: boolean }
+  progress?: Progress
   /** It is a step, and another comes right after it. */
   more?: boolean
   /** It is a step, and another was carried out right before it. */
   follows?: boolean
+  /** It is a step after one that failed, so it is given up unless it is known to be harmless. */
+  careful?: boolean
   /** Called when the agent has been sent the answer. */
   told?: () => void
   /** Ends when the call is cancelled or out of time, or its client has left. */

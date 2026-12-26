@@ -12,7 +12,7 @@ namespace Page {
 
   /** Why something was not done, with the protocol's code for it. */
   /** `soon`: the page can make it possible by itself, such as a list that is filled once another has been chosen. */
-  export interface Problem { code: string; problem: string; soon?: true }
+  export interface Problem { code: string; problem: string; soon?: true; covered?: true }
   export const no = (code: string, problem: string): Problem => ({ code, problem })
   export const notYet = (code: string, problem: string): Problem => ({ code, problem, soon: true })
 

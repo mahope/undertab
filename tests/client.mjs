@@ -4,12 +4,12 @@ import { createHmac } from "node:crypto"
 export const mac = (secret, { agent, session, seq, body }) =>
   createHmac("sha256", Buffer.from(secret, "base64url")).update(`undertab-call-1\n${agent}\n${session}\n${seq}\n${body}`).digest("base64url")
 
-export const HELLO = { v: 2, type: "hello" }
+export const HELLO = { v: 3, type: "hello" }
 
 /** A signed call. `more` changes the message after it has been signed. */
 export function signed(secret, { agent = "a", session, seq = 1, body, ...more }) {
   const call = { agent, session, seq, body: typeof body === "string" ? body : JSON.stringify(body) }
-  return { v: 2, type: "call", ...call, mac: mac(secret, call), ...more }
+  return { v: 3, type: "call", ...call, mac: mac(secret, call), ...more }
 }
 
 /** One connection that says hello by itself. `send` and `next` carry whole messages as objects. */

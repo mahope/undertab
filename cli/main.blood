@@ -136,7 +136,7 @@ pub enum Command {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
     }
-    /// Do several things in one tab, such as fill in a whole form and click its button. Stops at the first that fails.
+    /// Do several things in one tab, such as fill in a whole form and click its button. After a step that fails, only the other fields are filled in.
     Steps {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(positional: true, help: "JSON list such as [{\"do\":\"fill\",\"ref\":\"k3m9xa-1\",\"text\":\"Hi\"},{\"do\":\"click\",\"ref\":\"k3m9xa-2\"}], or - to read it from standard input") steps: str
