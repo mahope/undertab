@@ -17,11 +17,12 @@ namespace Page {
 
   /** What a refusal is about, or what it leaves. */
   const NAMED = /cookie|necessary|essential|nødvendig|påkræv/i
+  const HEADING = "h1,h2,h3,h4,h5,h6,[role=heading]"
   const PRESSED = "button,[role=button],input", WORDS = /\p{L}/u
   const words = (text: string) => new Set(text.split(" "))
   /** What the buttons of a box about cookies are called. With any other word on one of them, `Reject all` can be about something else. */
-  const CHOICES = words("accept accepting all allow agree agreeing i ok okay got it yes no thanks reject decline deny refuse without continue and only just use the necessary essential strictly non optional additional selected selection save confirm my choices choice preferences settings options manage customize customise personalize show view see hide more less details learn read about our privacy policy close back cancel partners vendors statistics marketing functional analytics performance targeting advertising consent information info let me choose select not exit to legal notice statement imprint "
-    + "accepter acceptér acceptere alle tillad forstået godkend ja nej tak afvis afslå uden at accept fortsæt og kun brug de nødvendige strengt ikke valgfrie valgte udvalgte gem bekræft mine valg indstillinger præferencer vælg tilpas administrer vis skjul flere mere mindre detaljer læs om privatliv privatlivspolitik luk tilbage annuller partnere leverandører statistik funktionelle samtykke se muligheder oplysninger")
+  const CHOICES = words("accept accepting all allow agree agreeing i ok okay got it yes no thanks reject decline deny refuse without continue and only just use the necessary essential strictly non optional additional selected selection save confirm my choices choice preferences settings options manage customize customise personalize show view see hide more less details learn read about our privacy policy close back cancel partners vendors statistics marketing functional analytics performance targeting advertising consent information info let me choose select not exit to legal notice statement imprint terms conditions of "
+    + "accepter acceptér acceptere alle tillad forstået godkend ja nej tak afvis afslå uden at accept fortsæt og kun brug de nødvendige strengt ikke valgfrie valgte udvalgte gem bekræft mine valg indstillinger præferencer vælg tilpas administrer vis skjul flere mere mindre detaljer læs om privatliv privatlivspolitik luk tilbage annuller partnere leverandører statistik funktionelle samtykke se muligheder oplysninger vilkår betingelser for")
   /** What stands between the question and its buttons: kinds of cookies, that the choice can be changed, and who is let in by it. */
   const KINDS = words("necessary essential strictly functional statistics analytics performance preferences marketing targeting advertising always active on off or and nødvendige strengt funktionelle statistik præferencer markedsføring altid aktiv aktive til fra eller og")
   const CHANGING = /\b(change|withdraw|manage|update)\b.*\b(choices?|consent|preferences|settings)\b|\byour (choices?|privacy|consent)\b|(ændre|træk|tilbagekald).*(valg|samtykke)|\b(dit|dine) (valg|samtykke|privatliv)|\bby clicking\b|\byou consent\b|\bour (\d+ )?partners\b|\bved at klikke\b|\bdu samtykker\b|\bvores (\d+ )?partnere\b/i
@@ -32,13 +33,13 @@ namespace Page {
   const called = (el: Element): string => clean([get.text(el), attr(el, "aria-label"), attr(el, "value")].filter(Boolean).join(" "), Infinity).toLowerCase()
 
   /** A paragraph, or a button or link with what the paragraph says before it. */
-  interface Piece { text: string; el?: Element; link?: boolean }
+  interface Piece { text: string; el?: Element; link?: boolean; /** What comes after it is about it. */ heading?: boolean }
   /** What a box says, in the page's order, up to what is `enough`. A paragraph of nothing but links to policies says nothing. */
   function pieces(box: Element, enough?: (text: string) => boolean): Piece[] {
     const out: Piece[] = []
-    let text = "", own = false, done = false
+    let text = "", own = false, done = false, heading = false
     const flush = () => {
-      if (own || !(COOKIE.test(text) || only(text, CHOICES))) { out.push({ text }); done ||= enough?.(text) === true }
+      if (own || !(COOKIE.test(text) || only(text, CHOICES))) { out.push({ text, heading }); done ||= enough?.(text) === true }
       text = ""; own = false
     }
     const walk = (node: Node, linked: boolean): void => {
@@ -54,10 +55,12 @@ namespace Page {
       }
       const link = get.tag(node) === "a"
       if (link) out.push({ text: own ? text : "", el: node, link })
-      const block = !["inline", "contents"].includes(getComputedStyle(node).display)
+      const over = heading, title = matches(node, HEADING), block = title || !["inline", "contents"].includes(getComputedStyle(node).display)
       if (block) flush()
+      heading = over || title
       for (const child of children(node)) walk(child, linked || link)
       if (block) flush()
+      heading = over
     }
     walk(box, false)
     flush()
@@ -94,15 +97,15 @@ namespace Page {
    * about them, and every button must be one that such a box has. In an app, `Reject all` can be about a list.
    */
   function answers(el: Element, said: Piece[]): boolean {
-    const known = (name: string) => COOKIE.test(name) || (WORDS.test(name) ? only(name, CHOICES) : /^[✕✖×⨯]$/.test(name))
-    if (said.some((p) => p.el && !p.link && !known(called(p.el)))) return false
+    const known = (name: string) => COOKIE.test(name) || /^[x✕✖×⨯]$/.test(name) || (WORDS.test(name) && only(name, CHOICES))
+    if (said.some((p) => p.el && !p.link && !known(called(p.el) || (attr(p.el, "title") ?? "").toLowerCase().trim()))) return false
     const at = said.findIndex((p) => p.el === el), here = said[at]
     if (!here) return false
-    /** The first that says more than which kinds there are, or that the choice can be changed. */
-    const about = (some: Piece[]) => some.find((p) => p.text && (!p.el || p === here) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || CHANGING.test(p.text))))
-    const before = about(said.slice(0, at + 1).reverse())
+    /** The first that says more than which kinds there are, or that the choice can be changed. A heading just before a button is what the button is about, whatever it says. */
+    const about = (some: Piece[], above: boolean) => some.find((p) => p.text && (!p.el || p === here) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || (!(above && p.heading) && CHANGING.test(p.text)))))
+    const before = about(said.slice(0, at + 1).reverse(), true)
     // `Continue without accepting` often stands in a corner above the text.
-    return COOKIE.test((before ?? (/without|uden/.test(called(el)) ? about(said.slice(at + 1)) : undefined))?.text ?? "")
+    return COOKIE.test((before ?? (/without|uden/.test(called(el)) ? about(said.slice(at + 1), false) : undefined))?.text ?? "")
   }
 
   /** `asks`: there is such a box, whatever its buttons say. */
