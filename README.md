@@ -37,7 +37,7 @@ The windows are in English and Danish and follow the browser's language until yo
 
 All of the windows, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in `extension/src/words-en.ts` and `words-da.ts`, and a test requires that both have all of them. The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), cut down to Latin letters, under the [SIL Open Font License](extension/ui/schibsted-grotesk-OFL.txt). The icons are drawn in `extension/icons/`, and `make.mjs` there turns them into pictures.
 
-**Boxes about cookies** are answered with only the necessary ones, in English and Danish. If a box has no button for that, or for refusing all, it is left as it is, and the agent hears what it blocks. "Accept all" is never pressed. **When a step fails** in a form, the other fields are still filled in, but nothing is clicked, sent or deleted after it, and the answer names every step that failed or was skipped.
+**Boxes about cookies** are answered with only the necessary ones, in English and Danish. If a box has no button for that, or for refusing all, it is left as it is, and the agent hears what it blocks. "Accept all" is never pressed. **When a step fails** in a form, the other fields are still filled in, but Undertab clicks and submits nothing after it, and the answer names every step that failed or was skipped. A page that sends by itself when a field changes can still do so.
 
 An agent begins like this: it makes its first call, and a question comes up under the icon. You press one button, and the call goes on. Nobody sees or copies a key.
 

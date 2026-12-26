@@ -30,10 +30,18 @@ const site = await serve({
   "/article": () => page("article", `<main><p>What a cookie is, and why sites ask about cookies.</p>${press("necessary", "Only necessary")}</main>`),
   "/news": () => page("news", `<div id=box role=dialog aria-label=News style="position:fixed;inset:0;background:#fff"><p>Get our news by mail.</p><button onclick="fetch('/necessary')">Decline</button></div>`),
   // An app that fills the window, with a list of its own and a link to a policy.
-  "/app": () => page("app", `<div id=box style="position:fixed;inset:0;background:#fff;overflow:auto"><p>3 requests wait.</p>${press("accepted", "Accept all")}${press("necessary", "Reject all")}<p>We use cookies. <a href="#">Cookie policy</a></p><div role=dialog aria-label=Requests style="position:absolute;top:200px"><p>Requests</p><button onclick="fetch('/necessary')">Decline all</button></div><input aria-label=Search></div>`),
+  "/app": () => page("app", `<div id=box style="position:fixed;inset:0;background:#fff;overflow:auto"><p>3 requests wait.</p>${press("accepted", "Accept all")}${press("necessary", "Reject all")}<p>We use cookies. <a href="#">Cookie policy</a></p><div role=dialog aria-label=Requests style="position:absolute;top:200px"><p>Requests</p><button onclick="fetch('/necessary')">Decline all</button></div></div>`),
+  "/requests-first": () => page("requests-first", `<div id=box style="position:fixed;inset:0;background:#fff;overflow:auto"><p>3 requests wait.</p>${press("accepted", "Accept all")}${press("necessary", "Reject all")}<p>We use cookies. <a href="#">Cookie policy</a></p></div>`),
+  "/toolbar": () => page("toolbar", `<div id=box style="position:fixed;inset:0;background:#fff"><p>Our site uses cookies to measure traffic.</p><section><p>3 requests wait.</p><div>${press("accepted", "Accept all")}${press("necessary", "Reject all")}</div></section></div>`),
+  "/written": () => page("written", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p>${ACCEPT}${press("necessary", "Reject all")}<input aria-label=Search></div>`),
+  // An app with a banner of its own, whose list has the wrong `Reject all` to press.
+  "/shell": () => page("shell", `<div style="position:fixed;inset:0;background:#fff"><p>Cookie orders. 3 requests wait.</p><button onclick="fetch('/accepted')">Reject all</button><div id=box style="position:fixed;bottom:0;left:0;right:0;background:#eee"><p>Our site uses cookies to measure traffic.</p>${ACCEPT}${NEEDED}</div></div>`),
+  "/sticky": () => page("sticky", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff;overflow:auto"><p>We use cookies to measure the traffic.</p><p style="height:3000px"></p><input hidden aria-label=Search><div style="position:sticky;bottom:0;background:#eee">${ACCEPT}${press("necessary", "Reject all")}</div></div>`),
+  "/rows": () => page("rows", `<div role=dialog aria-label=Rows>${"<p>Row <button>Accept</button><button>Decline</button></p>".repeat(100)}</div>${box(ACCEPT + NEEDED)}`),
+  "/fading": () => page("fading", `<style>.out{opacity:.5}</style>${box(`${ACCEPT}<button onclick="fetch('/necessary');this.parentNode.className='out';setTimeout(()=>document.getElementById('box').remove(),2500)">Only necessary</button>`)}`),
   "/app-frame": () => page("app-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/requests"></iframe>`),
   "/requests": () => `<p>3 requests wait.</p><button>Approve all</button><button onclick="fetch('/necessary')">Reject all</button><a href="#">Cookie policy</a>`,
-  "/list": () => page("list", `<div id=box style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p>${ACCEPT}${"<p>Request <button onclick=\"fetch('/necessary')\">Reject all</button></p>".repeat(2)}</div>`),
+  "/list": () => page("list", `<div id=box style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p>${ACCEPT}${"<p><button>Request</button> <button onclick=\"fetch('/necessary')\">Reject all</button></p>".repeat(2)}</div>`),
   "/long": () => page("long", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff;overflow:auto"><p>We use cookies.</p>${ACCEPT}${press("necessary", "Reject all")}<p>${"We care about your privacy. ".repeat(400)}Without them the site costs 29 kr. a month.</p></div>`),
   // The answer loads the page again, and what was filled in is gone.
   "/loads": () => page("loads", `<button id=more onclick="come()">More</button><script>const come=()=>document.body.insertAdjacentHTML("beforeend",${JSON.stringify(box(`${ACCEPT}<button onclick="fetch('/necessary',{keepalive:true});location.reload()">Only necessary</button>`)).replaceAll("</", "<\\/")})</script>`),
@@ -52,7 +60,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const go = { do: "click", selector: "#go" }, fill = (id, text) => ({ do: "fill", selector: `#${id}`, text })
 
   // Open answers the box that is there.
-  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"]]) {
+  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"]]) {
     const r = await open(`/${path}`)
     same(`only the necessary ones ${how}`, [r.cookies, r.title, r.outline.includes("Go on"), /cookies/.test(r.outline), await pressed()], ["necessary", path, true, false, ["necessary"]])
     same(`and it is written down: ${path}`, (await noted(r.tab)).filter(([what]) => what === "consent"), [["consent", "allowed", "ok", true, label]])
@@ -92,12 +100,17 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   r = await open("/fades")
   c = await a.ask({ do: "steps", tab: r.tab, steps: list })
   same("a box that fades out is waited for", [said(c), c.done, c.cookies, await pressed()], ["ok", 6, "necessary", ["necessary", "went"]])
+  r = await open("/fading")
+  c = await a.ask({ ...go, tab: r.tab })
+  same("one that open has answered is waited for, and not pressed again", [r.cookies, said(c), c.cookies, await pressed()], ["necessary", "ok", "necessary", ["necessary", "went"]])
+  r = await open("/shell")
+  same("the banner in an app is answered, and not the app's own list", [r.cookies, await pressed()], ["necessary", ["necessary"]])
   r = await open("/loads")
   c = await a.ask({ do: "steps", tab: r.tab, steps: list })
   same("nothing is clicked on a page that the answer has loaded again", [said(c), c.steps, /only the necessary ones, and the page was loaded again/.test(c.message), await pressed()], ["page_gone", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "page_gone" }], also: [], skipped: [5, 6] }, true, ["necessary"]])
 
   // What is not such a box.
-  for (const [path, what] of [["app", "an app that fills the window"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
+  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
     r = await open(`/${path}`)
     same(`nothing is refused in ${what}`, [r.title, await pressed()], [path, []])
   }

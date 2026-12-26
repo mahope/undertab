@@ -49,6 +49,10 @@ test "a refusal of all counts only in a box that asks about cookies" {
         ] { expect(!only_necessary(in_box(text, context)), "$text: $context") }
         expect(only_necessary(in_box(text, "Contoso and 842 partners use cookies to measure the traffic. Accept all")), text)
     }
+    for context in [
+        "We and our partners store and/or access information on a device, such as cookies and process personal data. Accept all", "We rely on our own cookies at Contoso. Accept all", "Contoso sets third-party cookies. Accept all"
+        "Vi og vores partnere gemmer oplysninger på en enhed, såsom cookies, og behandler personoplysninger. Accepter alle", "Vi bruger egne cookies hos Contoso. Accepter alle", "Contoso sætter tredjepartscookies og andre cookies. Tillad alle"
+    ] { expect(only_necessary(in_box("Afvis alle", context)), context) }
     // These name what they are about.
     for text in ["Only necessary cookies", "Reject cookies", "Afvis alle cookies"] { expect(only_necessary(in_box(text, "Contoso asks. Cookie policy")), text) }
 }

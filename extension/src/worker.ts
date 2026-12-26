@@ -203,6 +203,8 @@ export async function clickOn(work: Work, { real = false, token }: { real?: bool
 
 const COOKIES_LEFT = "There is a box about cookies too, and it was left: no button was pressed that is known to take only the necessary ones and that did so. If it is in the way, use handoff"
 const COOKIES_CHOSEN = "A box about cookies was answered with only the necessary ones"
+/** The button pressed last in each tab. While its box fades out it can still be found, and it is not pressed again. */
+const chosen = new Map<number, { ref: string | undefined; at: number }>()
 /**
  * Presses the button for only the necessary cookies, if a box asks and the user has left this on. "left": there is a box, and
  * no button that the core knows to do that. Then nothing is pressed. Nobody is asked, and it is written down by itself.
@@ -220,6 +222,8 @@ async function answerCookies(work: Work, tab: number): Promise<"necessary" | "le
     for (const { ref, token, newTab, deed: { target: element, page } } of choices) {
       const seen: Seen = { frame, place: frame.touches, token, newTab, deed: { agent: work.agent, action: "Consent", tab, document: frame.document, touches: frame.touches, target: element, page, detail: "" } }
       if (refusal(core, seen.deed)) continue
+      const last = chosen.get(tab)
+      if (last && last.ref === ref && Date.now() - last.at < FADING_MS) return "necessary"
       step.fields = { tab, ref }
       step.note.label = (element.text || element.name).slice(0, 200)
       const from = Date.now(), address = await addressOf(step), net = traffic(tab)
@@ -228,6 +232,7 @@ async function answerCookies(work: Work, tab: number): Promise<"necessary" | "le
         const { answer, at, kept, look } = (await act(step, { action: "Click", what: "click" }, token, seen))!
         const { changed } = await outcome(step, address, at, await kept(), answer.click!, net, look)
         void over({ ok: true, sent: true })
+        if (changed) chosen.set(tab, { ref, at: Date.now() })
         return changed ? "necessary" : "left"
       } catch (e) {
         // A box in a frame of its own often takes the frame with it when it is answered.
