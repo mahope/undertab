@@ -33,7 +33,7 @@ const measure = () => {
     if (e.matches("button,a,input,select,textarea,summary")) {
       const name = e.getAttribute("aria-label") || e.labels?.[0]?.textContent || e.textContent
       if (!name?.trim()) nameless.push(e.outerHTML.slice(0, 80))
-      const box = (e.matches("input[type=radio]") ? e.closest("label") : e).getBoundingClientRect(), least = e.matches("a:not(.main)") ? 24 : 44
+      const box = (e.matches("input[type=radio],input[type=checkbox]") ? e.closest("label") : e).getBoundingClientRect(), least = e.matches("a:not(.main)") ? 24 : 44
       if (box.height < least - 0.5 || box.width < 24) small.push(`${name.slice(0, 30)} ${Math.round(box.width)}x${Math.round(box.height)}`)
       // The edge of a field or button against what is around it.
       if (e.matches("input:not([type=radio]),select,textarea")) { const r = ratio(over(rgba(s.borderTopColor), behind(e)), behind(e.parentElement)); if (r < 3) pale.push(`edge of ${name.slice(0, 30)} ${r.toFixed(2)}`) }

@@ -204,9 +204,11 @@ async function answerCookies(work: Work, tab: number): Promise<"necessary" | "le
         void over({ ok: true, sent: true })
         return changed ? "necessary" : "left"
       } catch (e) {
-        void over({ ok: false, code: e instanceof Failure ? e.code : "failed", sent })
+        // A box in a frame of its own often takes the frame with it when it is answered.
+        const gone = sent && e instanceof Failure && e.code === "page_gone" && !work.signal.aborted && !!(await addressOf(step))
+        void over(gone ? { ok: true, sent } : { ok: false, code: e instanceof Failure ? e.code : "failed", sent })
         work.signal.throwIfAborted()
-        return "left"
+        return gone ? "necessary" : "left"
       } finally { net.end() }
     }
   }
