@@ -34,7 +34,7 @@ const undertab = (...args) => run(plain, [program, ...args])
 const json = async (...args) => { const r = await undertab("--json", "--agent", AGENT, ...args); try { return { ...r, ...JSON.parse(r.answer) } } catch { return r } }
 const piece = (n) => Buffer.from(fs.readFileSync(new URL(`../../self/${n}.ps1`, import.meta.url), "utf8"), "utf16le").toString("base64")
 /** Pastes a piece in an ordinary window, with the rule for scripts that Windows has from the start. */
-const paste = (n) => run(plain, ["powershell.exe", "-NoProfile", "-EncodedCommand", piece(n)], { env: { PSExecutionPolicyPreference: "Restricted" } })
+const paste = (n) => run(plain, ["powershell.exe", "-NoProfile", "-EncodedCommand", piece(n)], { env: { PSExecutionPolicyPreference: "Restricted", PSModulePath: undefined } })
 /** Every file in a folder, with its size and time. */
 const listed = (folder, skip = []) => Object.fromEntries(fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).filter((f) => !skip.some((s) => f.startsWith(s))).map((f) => { const s = fs.statSync(f); return [path.relative(folder, f), `${s.size} ${s.mtimeMs}`] }).sort())
 
@@ -139,9 +139,9 @@ try {
   same("1 without the package", [/STOP: Pakken/.test(none.out), inside(root), temp()], [true, files, []])
   fs.writeFileSync(there, fs.readFileSync(zip).subarray(0, 900_000))
   const half = await paste(1)
-  same("1 with half a package", [/STOP: /.test(half.out), inside(root), temp()], [true, files, []])
+  same("1 with half a package", [/STOP: Pakken kunne ikke bruges/.test(half.out) && !/module/.test(half.out), inside(root), temp()], [true, files, []])
   const other = path.join(profile, "other"); fs.mkdirSync(other)
-  spawnSync("powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath \x27${zip}\x27 -DestinationPath \x27${other}\x27; Add-Content -LiteralPath \x27${other}\\FILES.txt\x27 x; Remove-Item -LiteralPath \x27${there}\x27; Compress-Archive -Path \x27${other}\\*\x27 -DestinationPath \x27${there}\x27`])
+  spawnSync("pwsh.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath \x27${zip}\x27 -DestinationPath \x27${other}\x27; Add-Content -LiteralPath \x27${other}\\FILES.txt\x27 x; Remove-Item -LiteralPath \x27${there}\x27; Compress-Archive -Path \x27${other}\\*\x27 -DestinationPath \x27${there}\x27`])
   const changed = await paste(1)
   same("1 with another package", [/STOP: FILES\.txt/.test(changed.out), inside(root), temp()], [true, files, []])
   const early = await paste(2)
@@ -156,6 +156,16 @@ try {
   const more = await paste(1)
   same("1 once more", [/0\.0\.2 er allerede/.test(more.out), version(previous)], [true, OLD])
   same("the new version works with the same rights", [await running(), await rights(), ...(await works())], ["0.0.2", had, true, true, true, true])
+
+  // Asking first is a choice of its own: it needs no new key, and can be taken back.
+  const choose = async (finals) => {
+    const at = `#agent-list input[value=${finals}]`, page = await us.page("settings.html"); await page.until(`document.querySelector("${at}")`)
+    await page.run(`document.querySelector("${at}").click()`); await sleep(800); await page.close()
+    return [await rights(), keys(), (await json("list")).ok]
+  }
+  const asks = [had[0], "AskFirst", had[2]]
+  same("ask first, with the key as it was", await choose("AskFirst"), [asks, [true, false], true])
+  same("and never ask again", await choose("OnItsOwn"), [had, [true, false], true])
 
   // The user says no: the old key is back in its place and works.
   let going = paste(2)
@@ -182,11 +192,7 @@ try {
   await end(); await start(); await us.again(); await connected()
   same("and after the browser has started again", [await running(), await oldKey(), (await json("list")).ok], ["0.0.2", true, true])
 
-  // Asking first is a choice in the settings.
-  const settings = await us.page("settings.html"); await settings.until("document.querySelector(\x27#agent-list input[value=AskFirst]\x27)")
-  await settings.run("document.querySelector(\x27#agent-list input[value=AskFirst]\x27).click()"); await sleep(800); await settings.close()
-  same("proeve is set to ask first", (await rights())[1], "AskFirst")
-  const asks = [had[0], "AskFirst", had[2]]
+  same("ask first after the new key", await choose("AskFirst"), [asks, [true, false], true])
 
   const back = await goBack(root)
   same("back to the version before", [back.code, version(root), version(previous)], [0, OLD, NEW])
