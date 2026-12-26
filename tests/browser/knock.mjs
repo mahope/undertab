@@ -83,6 +83,9 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("`setup` lets an agent in the same way, and ends with what `doctor` finds", [/The extension answers/.test(told), told.trim().split("\n").slice(-3), files().includes("sirius.key")], [true, (await newcomer("sirius").text("doctor", "--agent", "sirius")).trim().split("\n").slice(-3), true])
     await welcome.until("document.querySelector('#door').innerText.includes('sirius is in')", "the yes from the other window")
     same("the first page sees a yes given in the other window", await welcome.run("return document.querySelectorAll('#door .knock').length"), 0)
+    const { file: renewed } = await us.tell("connectAgent", { id: "nova", known: true })
+    await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the new key from the other window")
+    same("and a new key for one that is known", renewed, keyFile("nova"))
     return done()
   }
 

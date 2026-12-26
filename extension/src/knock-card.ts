@@ -11,20 +11,20 @@ const firstOf = (newAgents: Finals | null): Finals => newAgents ?? "AskFirst"
 /** A new key gives no new rights, so what the user has chosen for new agents is not in that question. */
 export const aboutKnock = ({ knock, known }: Knock, newAgents: Finals | null): string => `${knock} ${known ? "known" : firstOf(newAgents)}`
 
-/** `newAgents`: what the user has chosen for new agents, which is what stands out. `after` is told the name of an agent that came in. */
-export function knockCard(it: Knock, newAgents: Finals | null, after: (letIn: string) => Promise<void>): KnockCard {
+/** `newAgents`: what the user has chosen for new agents, which is what stands out. `after` comes when the question has been answered. */
+export function knockCard(it: Knock, newAgents: Finals | null, after: () => Promise<void>): KnockCard {
   const { knock, agent, known } = it, w = words.knock, title = `knock-${knock}`, left = h("p", { className: "quiet" }), behind = h("p", { className: "quiet" })
   const armed = h("p", { className: "quiet", id: `${title}-wait` }, w.wait)
   const allow = (text: string, finals: Finals | null, className: string) => {
     const b: HTMLButtonElement = guard(h("button", { type: "button", className: `allow ${className}`, aria: { describedby: armed.id }, on: { click: press(async () => {
       if (b.disabled) return
       const { came, problem } = await ask("letIn", { knock, known, finals })
-      await after(came ? agent : "")
+      await after()
       if (!came) fault(problem ? `${w.notSaved} ${problem}` : w.gone)
     }) } }, text), (ready) => { armed.textContent = ready ? "" : w.wait; left.hidden = !ready })
     return b
   }
-  const no = h("button", { type: "button", className: "no", on: { click: press(async () => { const taken = await ask("turnAway", { knock }); await after(""); if (!taken) fault(w.gone) }) } }, w.no)
+  const no = h("button", { type: "button", className: "no", on: { click: press(async () => { const taken = await ask("turnAway", { knock }); await after(); if (!taken) fault(w.gone) }) } }, w.no)
   const first = firstOf(newAgents), other: Finals = first === "AskFirst" ? "OnItsOwn" : "AskFirst"
   const el = rise(h("section", { className: "sheet knock", aria: { labelledby: title } },
     h("p", { className: "ear" }, words.name), h("div", { className: "card" },

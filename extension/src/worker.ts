@@ -492,6 +492,7 @@ async function status(): Promise<Status> {
     }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
     knocks: knocks.list(),
+    lastIn: knocks.lastIn,
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
   }
 }

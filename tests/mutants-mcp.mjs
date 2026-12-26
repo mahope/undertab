@@ -44,6 +44,7 @@ const MUTANTS = [
   ["asks though somebody has named the key's file", "main.blood", "let knocks = o.key_file is .None", "let knocks = true", "a key file that somebody has named", "knock"],
   ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.agent, c.knock_for) }", "if false { other_folder(file, c.agent, c.knock_for) }", "the old key works until the yes", "knock"],
   ["any place a host names for a key is repeated", "call.blood", "if is_key_place(theirs, agent)", "if true", "whoever answers at the port", "knock"],
+  ["a place can end its own quotes", "call.blood", '!file.contains("\\"") && ', "", "whoever answers at the port", "knock"],
   ["a false host can keep the door shut for ever", "call.blood", "if c.waits is .Some(_) { return }", "", "whoever answers at the port", "knock"],
 ]
 
