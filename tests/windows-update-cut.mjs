@@ -76,6 +76,12 @@ const gone = (folder) => fs.rmSync(folder, { recursive: true, force: true, maxRe
 /** Does these, four at a time. */
 const many = async (list, what) => { const left = [...list]; await Promise.all(Array.from({ length: 4 }, async () => { while (left.length) await what(left.shift()) })) }
 
+/** Another program that has the file open. */
+const held = (file, share) => new Promise((ok) => {
+  const child = spawn("powershell.exe", ["-NoProfile", "-Command", `$f=[IO.File]::Open($env:HELD,'OpenOrCreate','Read','${share}');'held';[void][Console]::In.ReadLine();$f.Dispose()`], { env: { ...process.env, HELD: file } })
+  child.stdout.once("data", () => ok(async () => { child.stdin.end("\n"); await new Promise((r) => child.once("close", r)) }))
+})
+
 try {
   const kinds = [
     { name: "a first update", from: [OLD], args: [], start: state("old", "none"), done: state("new", "old") },
@@ -99,20 +105,42 @@ try {
     const name = `${kind.name}, cut at ${after}`, to = place(...kind.from), cut = await update(CUTTING, to, { args: kind.args, after })
     const journal = fs.existsSync(path.join(to, "update-moves.txt")), look = await update(NEW, to, { args: ["-Check"] })
     // Every second one is recovered by going back, which is what a user may try first.
-    const back = after % 2 === 0, r = await update(NEW, to, { args: back ? ["-Back"] : kind.args }), now = holds(to)
-    // After the last moment all was made, so it is done once more, or taken back.
-    const last = after === kind.moments, swapped = state(kind.done.previous, kind.done.in), either = [kind.start, kind.done, ...(back ? [swapped, state(kind.start.previous, kind.start.in)] : [])].some((s) => JSON.stringify(s) === JSON.stringify(now))
-    same(name, [cut.code === 0, journal, look.code, /cleared up/.test(r.out), r.code === 0 || (back && !last && kind.start.previous === "none" && r.code === 2), either], [false, true, 2, true, true, true])
-    if (!either) console.log(JSON.stringify(now), r.out)
+    const back = after % 2 === 0, last = after === kind.moments, r = await update(NEW, to, { args: back ? ["-Back"] : kind.args }), now = holds(to)
+    // After the last moment all was made, and that is only said. Before it, it is put back, and then what was asked for is done.
+    const nothing = back && !last && kind.start.previous === "none", want = nothing ? kind.start : last || !back || kind.args.length ? kind.done : state(kind.start.previous, kind.start.in)
+    same(name, [cut.code === 0, journal, look.code, (last ? /had been made/ : /cleared up/).test(r.out), r.code, now], [false, true, 2, true, nothing ? 2 : 0, want])
     gone(to)
   })
-  // The putting back is cut too, and started once more.
-  const late = kinds[1].moments - 1, again = Array.from({ length: late - 1 }, (_, i) => i + 1)
-  await many(again, async (after) => {
-    const to = place(OLD, OLD)
-    await update(CUTTING, to, { after: late })
-    const cut = await update(CUTTING, to, { after }), r = await update(NEW, to)
-    same(`cut at ${late}, and the putting back at ${after}`, [cut.code === 0, r.code, holds(to)], [false, 0, state("new", "old")])
+  // The putting back is cut too, and started once more. Its moments are those of what it takes back.
+  const twice = kinds.slice(1).flatMap((kind) => Array.from({ length: kind.moments - 2 }, (_, i) => ({ kind, late: kind.moments - 1, after: i + 1 })))
+  await many(twice, async ({ kind, late, after }) => {
+    const to = place(...kind.from), { args } = kind
+    await update(CUTTING, to, { args, after: late })
+    const cut = await update(CUTTING, to, { args, after }), r = await update(NEW, to, { args })
+    same(`${kind.name}, cut at ${late}, and the putting back at ${after}`, [cut.code === 0, r.code, holds(to)], [false, 0, kind.done])
+    gone(to)
+  })
+  // Something holds a file while it is put back. The next run finishes that, and nothing of either version is lost.
+  const inTheWay = kinds.slice(1).flatMap((kind) => ["undertab.exe", path.join("extension", "manifest.json")].flatMap((file) => Array.from({ length: Math.floor(kind.moments / 4) }, (_, i) => ({ kind, file, after: kind.moments - 1 - 2 * i }))))
+  await many(inTheWay, async ({ kind, file, after }) => {
+    const to = place(...kind.from), { args } = kind
+    await update(CUTTING, to, { args, after })
+    // At some of the moments it is not there.
+    if (fs.existsSync(path.join(to, file))) {
+      const free = await held(path.join(to, file), "Read"), first = await update(NEW, to, { args })
+      await free()
+      const second = await update(NEW, to, { args })
+      same(`${kind.name}, cut at ${after}, with ${file} held`, [first.code, second.code, holds(to)], [1, 0, kind.done])
+    }
+    gone(to)
+  })
+
+  // The last line itself was cut short.
+  await many([9, 10, 24], async (after) => {
+    const to = place(NEW, OLD)
+    await update(CUTTING, to, { args: ["-Back"], after }); fs.appendFileSync(path.join(to, "update-moves.txt"), "LICENSE|prev")
+    const cut = await update(CUTTING, to, { args: ["-Back"], after: 3 }), r = await update(NEW, to, { args: ["-Back"] })
+    same(`half a line after ${after}`, [cut.code === 0, r.code, holds(to)], [false, 0, state("old", "new")])
     gone(to)
   })
 
@@ -123,11 +151,6 @@ try {
     same(name, [r.code, says.test(r.out), JSON.stringify(holds(to)) === JSON.stringify(was), fs.existsSync(path.join(to, "update-moves.txt"))], [code, true, true, false])
     gone(to)
   }
-  /** Another program that has the file open. */
-  const held = (file, share) => new Promise((ok) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-Command", `$f=[IO.File]::Open($env:HELD,'OpenOrCreate','Read','${share}');'held';[void][Console]::In.ReadLine();$f.Dispose()`], { env: { ...process.env, HELD: file } })
-    child.stdout.once("data", () => ok(async () => { child.stdin.end("\n"); await new Promise((r) => child.once("close", r)) }))
-  })
   await Promise.all([
     refuses("back to a version without a program", (to) => fs.rmSync(path.join(to, "previous", "undertab.exe")), ["-Back"], 2, /has no undertab\.exe/),
     refuses("back to a version without an extension", (to) => fs.rmSync(path.join(to, "previous", "extension", "manifest.json")), ["-Back"], 2, /has no extension\\manifest\.json/),
@@ -135,13 +158,10 @@ try {
     refuses("back while a file in the extension is held", (to) => held(path.join(to, "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
     refuses("back while a file in the version before is held", (to) => held(path.join(to, "previous", "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
   ])
-  // The putting back meets a file that is held, does the rest, and can be finished later.
-  const half = place(OLD, OLD)
-  await update(CUTTING, half, { after: late })
-  const release = await held(path.join(half, "extension", "manifest.json"), "Read"), first = await update(NEW, half)
-  await release()
-  const second = await update(NEW, half)
-  same("a putting back that is held up is finished by the next run", [first.code, /could not be put back/.test(first.out), second.code, holds(half)], [1, true, 0, state("new", "old")])
+  // The same version once more would push the one before out of `previous`.
+  const same_ = place(OLD); await update(NEW, same_)
+  const more = await update(NEW, same_)
+  same("the same version again", [more.code, /in already/.test(more.out), holds(same_)], [2, true, state("new", "old")])
   // The lock lies in the folder while it is held, so it is looked at afterwards.
   const to = place(OLD), free = await held(path.join(to, "update.lock"), "None"), two = await update(NEW, to)
   await free(); fs.rmSync(path.join(to, "update.lock"), { force: true })

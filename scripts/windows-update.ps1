@@ -105,26 +105,31 @@ function Move-Noted([string]$a, [string]$b) {
     Write-Down "$a|$b"
     Rename-Whole (Join-Path $To $a) (Join-Path $To $b)
 }
-# Takes back every move that was made, the last one first, or only clears up if all of them were. Gives what could not be
-# done. Can be cut short too, and done again: it writes down each that is back, since
-# another file may have its name by then.
+# What was written down. A line that was cut short was not followed by its move, and goes, or the next would be joined to it.
+function Get-Moves {
+    $text = [IO.File]::ReadAllText($journal); $whole = $text.LastIndexOf("`n") + 1
+    if ($whole -lt $text.Length) { $stream = [IO.File]::OpenWrite($journal); try { $stream.SetLength($whole) } finally { $stream.Dispose() } }
+    $text.Substring(0, $whole).Split("`n") | Where-Object { $_ }
+}
+# Takes back every move that was made, the last one first. Gives what could not be done. It ends at the first that is in
+# the way: the ones before it would be put where that one still has to come from. Can be cut short too, and done again: it
+# writes down each that is back, since another file may have its name by then.
 function Undo-Moves {
-    $text = [IO.File]::ReadAllText($journal)
-    $all = @($text.Substring(0, $text.LastIndexOf("`n") + 1).Split("`n") | Where-Object { $_ })
+    $all = @(Get-Moves)
     $lines = @($all | Where-Object { $_.Contains('|') })
-    if ($all -notcontains 'done') {
-        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-            if ($all -contains "back $i") { continue }
-            $a, $b = $lines[$i].Split('|') | ForEach-Object { Join-Path $To $_ }
-            if (-not (Test-There $b)) { if (Test-There $a) { Write-Down "back $i" } else { "$a and $b are both missing" }; continue }
-            try {
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ($all -contains "back $i") { continue }
+        $a, $b = $lines[$i].Split('|') | ForEach-Object { Join-Path $To $_ }
+        try {
+            if (Test-There $b) {
                 # The new `previous`, which is empty again by now.
                 if ([IO.Directory]::Exists($a) -and -not [IO.Directory]::GetFileSystemEntries($a).Count) { [IO.Directory]::Delete($a) }
-                if (Test-There $a) { if ($i -lt $lines.Count - 1) { "$a and $b are both there" }; continue }
-                Rename-Whole $b $a
-                Write-Down "back $i"
-            } catch { "$b has to be moved to ${a}: $($_.Exception.Message)" }
-        }
+                if (-not (Test-There $a)) { Rename-Whole $b $a }
+                # The last one may not have been made.
+                elseif ($i -lt $lines.Count - 1) { "$a and $b are both there"; break }
+            } elseif (-not (Test-There $a)) { "$a and $b are both missing" }
+            Write-Down "back $i"
+        } catch { "$b has to be moved to ${a}: $($_.Exception.Message)"; break }
     }
 }
 # What is left is a copy, or two versions old. If something holds it, the next run takes it.
@@ -141,6 +146,12 @@ if ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was 
 try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), ([IO.FileMode]::OpenOrCreate), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose) }
 catch { Stop-Early "another update of $To is under way, or the folder cannot be written in: $($_.Exception.Message)" }
 if ([IO.File]::Exists($journal)) {
+    if (@(Get-Moves) -contains 'done') {
+        Clear-Rest
+        Write-Output "The last change had been made, and only the clearing up was cut short. Now in: $(Get-Version $To). The one before is in $previous"
+        Write-Output 'Run this again if you want to change once more.'
+        exit 0
+    }
     $trouble = @(Undo-Moves)
     if ($trouble.Count) { Write-Output "FAILED: an update that was cut short could not be put back. Close the browser and agents, and run this again."; $trouble; exit 1 }
     Clear-Rest
@@ -170,6 +181,10 @@ if (-not $Back -and [IO.File]::Exists($old)) {
     try { [IO.File]::Open($old, 'Open', 'ReadWrite', 'None').Dispose() }
     catch { Stop-Early "the program in $previous still runs. Press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again." }
 }
+
+# Once more would put this version in `previous` too, and there would be no way back.
+$lists = $To, $from | ForEach-Object { Join-Path $_ 'FILES.txt' }
+if (-not $Back -and [IO.File]::Exists($lists[0]) -and (Get-Sum $lists[0]) -eq (Get-Sum $lists[1]) -and -not (Test-Files $To)) { Stop-Early 'this version is in already' }
 
 # The new files come into the folder first, under another name. After that everything is moving.
 try {

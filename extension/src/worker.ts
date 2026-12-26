@@ -126,12 +126,13 @@ async function patient<T>(work: Work, attempt: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. `seen`: it has been looked at already. `among`: only in one of these documents. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string, seen?: Seen, among?: Set<string>): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
+interface Among { documents: Set<string>; since: string }
+/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. `seen`: it has been looked at already. `among`: only in one of these documents, and what has happened since they were looked up. */
+export async function act(work: Work, request: Omit<Request, "where">, token?: string, seen?: Seen, among?: Among): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
   const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
   const look_ = async () => {
     const there = seen ?? await patient(work, lookAt(work, target, whole))
-    if (among && there && !among.has(there.deed.document)) throw new Failure("page_gone", `${COOKIES_CHOSEN}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
+    if (among && there && !among.documents.has(there.deed.document)) throw new Failure("page_gone", `${among.since}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
     return there
   }
   const allowed = await decide(work, target, r, questions!, look_, () => noted(work))
@@ -172,7 +173,7 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
 const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
   const tab = work.fields.tab as number
-  const once = async (among?: Set<string>) => {
+  const once = async (among?: Among) => {
     const page = await addressOf(work), net = traffic(tab)
     try {
       const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token, undefined, among))!
@@ -183,16 +184,16 @@ export async function clickOn(work: Work, { real = false, token }: { real?: bool
     // It was only looked at, so nothing has been pressed yet.
     if (!(e instanceof Failure && e.covered)) throw e
     // An answer can load the page again, and then what has been filled in is gone.
-    const among = new Set((await survey(await allow(work, "Read"))).map((f) => f.document)), cookies = await answerCookies(work, tab)
+    const documents = new Set((await survey(await allow(work, "Read"))).map((f) => f.document)), cookies = await answerCookies(work, tab)
     if (cookies !== "necessary") {
       const still = cookies ? new Failure(e.code, `${e.message}. ${COOKIES_LEFT}`) : e
       if (begun.has(work)) throw still
       // What was in the way can be gone by now, such as a box that was answered before and has faded out.
-      try { return await once(among) } catch (again) { throw again instanceof Failure && again.covered ? still : again }
+      try { return await once({ documents, since: "Something else covered the element" }) } catch (again) { throw again instanceof Failure && again.covered ? still : again }
     }
     for (const until = Date.now() + FADING_MS; ;) {
       await unfinished(work, e.code)
-      try { return { ...(await once(among)), cookies } } catch (again) {
+      try { return { ...(await once({ documents, since: COOKIES_CHOSEN })), cookies } } catch (again) {
         if (!(again instanceof Failure && again.covered)) throw again
         // Once it has been written down, the user may have been asked, and is not asked over and over.
         if (begun.has(work) || Date.now() > until) throw new Failure(again.code, `${COOKIES_CHOSEN}, but ${again.message}`)

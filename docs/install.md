@@ -92,7 +92,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
 
 It finds the folder that is in use, checks every file, and puts the new program and the new extension there. The browser can
 stay open. The registry, the keys and the browser's settings are not touched. If something goes wrong on the way, everything
-is put back. If the window is closed or the power goes in the middle, run it again: it first puts back what was moved.
+is put back. If the window is closed or the power goes in the middle, run it again: it first puts back what was moved, or
+says that the change had been made already.
 
 **Then press the arrow for reload** at Undertab on `vivaldi://extensions` or `chrome://extensions`, or start the browser
 again. *Developer mode* has to stay on, or the browser switches the extension off. Until then the browser runs the old
