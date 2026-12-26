@@ -36,7 +36,13 @@ const site = await serve({
   "/bare": () => page("bare", `<div id=box style="position:fixed;inset:0;background:#fff"><p>This site uses cookies to remember you. ${press("accepted", "Accept")}</p>${press("accepted", "Approve all")}${press("necessary", "Reject all")}</div>`),
   "/leave-frame": () => page("leave-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/leave"></iframe>`),
   "/leave": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><h1>Leave requests</h1><button onclick="fetch('/necessary')">Reject all</button><table><tr><td>Anna</table>`,
+  "/title-frame": () => page("title-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/title"></iframe>`),
+  "/title": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><header style="position:sticky;top:0"><h1>Leave requests</h1></header><button onclick="fetch('/necessary')">Reject all</button>`,
+  "/link-frame": () => page("link-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/link"></iframe>`),
+  "/link": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><h1><a href="#">Leave requests</a></h1><button onclick="fetch('/necessary')">Reject all</button>`,
+  "/icon": () => page("icon", box(`${ACCEPT}${press("necessary", "Reject all")}<button><svg width=9 height=9></svg></button>`)),
   // Common ways to write it.
+  "/partners": () => page("partners", box(`<p>By clicking Accept all you let our partners use these technologies too.</p><p><a href="#">Privacy policy</a></p>${ACCEPT}<button>More information</button>${press("necessary", "Reject all")}`)),
   "/linked": () => page("linked", box(ACCEPT + press("necessary", "Reject all"), "This site uses <a href='#'>cookies</a> to measure the traffic.")),
   "/corner": () => page("corner", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff">${press("necessary", "Continue without accepting")}<h2>Your privacy</h2><p>We use cookies to measure the traffic.</p>${ACCEPT}${OPTIONS}</div>`),
   "/kinds": () => page("kinds", box(`<p>Necessary</p><p>Statistics</p><div><p>You can change your choice at any time.</p>${ACCEPT} or ${press("necessary", "Reject all")}</div><button style="position:fixed;top:0;right:0">Close</button>`)),
@@ -67,7 +73,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const go = { do: "click", selector: "#go" }, fill = (id, text) => ({ do: "fill", selector: `#${id}`, text })
 
   // Open answers the box that is there.
-  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"]]) {
+  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"], ["partners", "after a paragraph about partners", "Reject all"]]) {
     const r = await open(`/${path}`)
     same(`only the necessary ones ${how}`, [r.cookies, r.title, r.outline.includes("Go on"), /cookies/.test(r.outline), await pressed()], ["necessary", path, true, false, ["necessary"]])
     same(`and it is written down: ${path}`, (await noted(r.tab)).filter(([what]) => what === "consent"), [["consent", "allowed", "ok", true, label]])
@@ -117,7 +123,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("nothing is clicked on a page that the answer has loaded again", [said(c), c.steps, /only the necessary ones, and the page was loaded again/.test(c.message), await pressed()], ["page_gone", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "page_gone" }], also: [], skipped: [5, 6] }, true, ["necessary"]])
 
   // What is not such a box.
-  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
+  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["title-frame", "a list under a title that stays in place"], ["link-frame", "a list under a title that is a link"], ["icon", "a box with a button that has no name"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
     r = await open(`/${path}`)
     same(`nothing is refused in ${what}`, [r.title, await pressed()], [path, []])
   }

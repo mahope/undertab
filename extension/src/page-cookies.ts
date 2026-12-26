@@ -20,46 +20,50 @@ namespace Page {
   const PRESSED = "button,[role=button],input", WORDS = /\p{L}/u
   const words = (text: string) => new Set(text.split(" "))
   /** What the buttons of a box about cookies are called. With any other word on one of them, `Reject all` can be about something else. */
-  const CHOICES = words("accept accepting all allow agree agreeing i ok okay got it yes no thanks reject decline deny refuse without continue and only just use the necessary essential strictly non optional additional selected selection save confirm my choices choice preferences settings options manage customize customise personalize show view see hide more less details learn read about our privacy policy close back cancel partners vendors statistics marketing functional analytics performance targeting advertising consent "
-    + "accepter acceptér acceptere alle tillad forstået godkend ja nej tak afvis afslå uden at accept fortsæt og kun brug de nødvendige strengt ikke valgfrie valgte udvalgte gem bekræft mine valg indstillinger præferencer vælg tilpas administrer vis skjul flere mere mindre detaljer læs om privatliv privatlivspolitik luk tilbage annuller partnere leverandører statistik funktionelle samtykke")
-  /** What stands between the question and its buttons: kinds of cookies, and that the choice can be changed. */
+  const CHOICES = words("accept accepting all allow agree agreeing i ok okay got it yes no thanks reject decline deny refuse without continue and only just use the necessary essential strictly non optional additional selected selection save confirm my choices choice preferences settings options manage customize customise personalize show view see hide more less details learn read about our privacy policy close back cancel partners vendors statistics marketing functional analytics performance targeting advertising consent information info let me choose select not exit to legal notice statement imprint "
+    + "accepter acceptér acceptere alle tillad forstået godkend ja nej tak afvis afslå uden at accept fortsæt og kun brug de nødvendige strengt ikke valgfrie valgte udvalgte gem bekræft mine valg indstillinger præferencer vælg tilpas administrer vis skjul flere mere mindre detaljer læs om privatliv privatlivspolitik luk tilbage annuller partnere leverandører statistik funktionelle samtykke se muligheder oplysninger")
+  /** What stands between the question and its buttons: kinds of cookies, that the choice can be changed, and who is let in by it. */
   const KINDS = words("necessary essential strictly functional statistics analytics performance preferences marketing targeting advertising always active on off or and nødvendige strengt funktionelle statistik præferencer markedsføring altid aktiv aktive til fra eller og")
-  const CHANGING = /\b(change|withdraw|manage|update)\b.*\b(choices?|consent|preferences|settings)\b|\byour (choices?|privacy|consent)\b|(ændre|træk|tilbagekald).*(valg|samtykke)|\b(dit|dine) (valg|samtykke|privatliv)/i
+  const CHANGING = /\b(change|withdraw|manage|update)\b.*\b(choices?|consent|preferences|settings)\b|\byour (choices?|privacy|consent)\b|(ændre|træk|tilbagekald).*(valg|samtykke)|\b(dit|dine) (valg|samtykke|privatliv)|\bby clicking\b|\byou consent\b|\bour (\d+ )?partners\b|\bved at klikke\b|\bdu samtykker\b|\bvores (\d+ )?partnere\b/i
   const only = (text: string, of: Set<string>): boolean => (text.toLowerCase().match(/\p{L}+/gu) ?? []).every((w) => of.has(w))
 
   const shows = (el: Element): boolean => getComputedStyle(el).display === "contents" || Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty: true })
   const apart = (el: Element): boolean => matches(el, DIALOG) || ["fixed", "sticky"].includes(getComputedStyle(el).position)
   const called = (el: Element): string => clean([get.text(el), attr(el, "aria-label"), attr(el, "value")].filter(Boolean).join(" "), Infinity).toLowerCase()
 
-  /** A paragraph, or a button or link with what the paragraph says before it. `inside`: the boxes that it lies in, within the one that is read. */
-  interface Piece { text: string; el?: Element; link?: boolean; inside: Element[] }
-  /** What a box says, in the page's order. A paragraph of nothing but links says nothing. */
-  function pieces(box: Element): Piece[] {
+  /** A paragraph, or a button or link with what the paragraph says before it. */
+  interface Piece { text: string; el?: Element; link?: boolean }
+  /** What a box says, in the page's order, up to what is `enough`. A paragraph of nothing but links to policies says nothing. */
+  function pieces(box: Element, enough?: (text: string) => boolean): Piece[] {
     const out: Piece[] = []
-    let text = "", own = false
-    const flush = (inside: Element[]) => { if (own) out.push({ text, inside }); text = ""; own = false }
-    const walk = (node: Node, inside: Element[], linked: boolean): void => {
+    let text = "", own = false, done = false
+    const flush = () => {
+      if (own || !(COOKIE.test(text) || only(text, CHOICES))) { out.push({ text }); done ||= enough?.(text) === true }
+      text = ""; own = false
+    }
+    const walk = (node: Node, linked: boolean): void => {
+      if (done) return
       if (node instanceof Text) { text += node.data; if (!linked && WORDS.test(node.data)) own = true; return }
       if (!(node instanceof Element) || unread(get.tag(node)) || !shows(node)) return
-      if (get.tag(node) === "br") { flush(inside); return }
+      if (get.tag(node) === "br") { flush(); return }
       if (node !== box && matches(node, PRESSED)) {
         if (node instanceof HTMLInputElement && !["button", "submit"].includes(node.type)) return
-        flush(inside)
-        out.push({ text: "", el: node, inside })
+        flush()
+        out.push({ text: "", el: node })
         return
       }
       const link = get.tag(node) === "a"
-      if (link) out.push({ text: own ? text : "", el: node, link, inside })
-      const within_ = node !== box && apart(node) ? [...inside, node] : inside, block = !["inline", "contents"].includes(getComputedStyle(node).display)
-      if (block) flush(inside)
-      for (const child of children(node)) walk(child, within_, linked || link)
-      if (block) flush(within_)
+      if (link) out.push({ text: own ? text : "", el: node, link })
+      const block = !["inline", "contents"].includes(getComputedStyle(node).display)
+      if (block) flush()
+      for (const child of children(node)) walk(child, linked || link)
+      if (block) flush()
     }
-    walk(box, [], false)
-    flush([])
+    walk(box, false)
+    flush()
     return out
   }
-  const texts = (el: Element): string[] => pieces(el).filter((p) => !p.el).map((p) => p.text)
+  const says = (el: Element, what: RegExp): boolean => pieces(el, (t) => what.test(t)).some((p) => !p.el && what.test(p.text))
 
   /**
    * The nearest thing that asks: a dialog, or something that stays in place while the page moves, or a frame of its own.
@@ -72,7 +76,7 @@ namespace Page {
       if (get.tag(at) === "body") break
       if (matches(at, DIALOG)) return at
       if (!apart(at)) continue
-      if (!known.has(at)) { const said = texts(at); known.set(at, getComputedStyle(at).position === "sticky" ? said.some((t) => COOKIE.test(t)) : said.length > 0) }
+      if (!known.has(at)) known.set(at, says(at, getComputedStyle(at).position === "sticky" ? COOKIE : WORDS))
       if (known.get(at)) return at
     }
     return top === self ? undefined : last
@@ -82,7 +86,7 @@ namespace Page {
     const said = textOf(box, [], BOX + 10), whole = said.length <= BOX
     if (!COOKIE.test(said) || !(whole || matches(box, DIALOG))) return undefined
     const any = (css: string, fits: (el: Element) => boolean) => { for (const el of every(css, box)) if (fits(el)) return true; return false }
-    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && !matches(el, `${PRESSED},a`) && shows(el) && texts(el).length > 0
+    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && !matches(el, `${PRESSED},a`) && shows(el) && says(el, WORDS)
     return { said, sure: whole && !any(WRITTEN, shows) && !any("*", other) }
   }
   /**
@@ -90,11 +94,12 @@ namespace Page {
    * about them, and every button must be one that such a box has. In an app, `Reject all` can be about a list.
    */
   function answers(el: Element, said: Piece[]): boolean {
-    if (said.some((p) => p.el && !p.link && !COOKIE.test(called(p.el)) && !only(called(p.el), CHOICES))) return false
+    const known = (name: string) => COOKIE.test(name) || (WORDS.test(name) ? only(name, CHOICES) : /^[✕✖×⨯]$/.test(name))
+    if (said.some((p) => p.el && !p.link && !known(called(p.el)))) return false
     const at = said.findIndex((p) => p.el === el), here = said[at]
     if (!here) return false
     /** The first that says more than which kinds there are, or that the choice can be changed. */
-    const about = (some: Piece[]) => some.find((p) => p.text && (!p.el || p === here) && p.inside.every((x) => here.inside.includes(x)) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || CHANGING.test(p.text))))
+    const about = (some: Piece[]) => some.find((p) => p.text && (!p.el || p === here) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || CHANGING.test(p.text))))
     const before = about(said.slice(0, at + 1).reverse())
     // `Continue without accepting` often stands in a corner above the text.
     return COOKIE.test((before ?? (/without|uden/.test(called(el)) ? about(said.slice(at + 1)) : undefined))?.text ?? "")
