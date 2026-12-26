@@ -35,8 +35,8 @@ pub fn examine(agent: Option<str>, key_path: Option<str>) -> Vec<Finding>
         out.push(Finding { what: "key", ok: false, message: "no folder for keys; use --key-file" })
         return out
     }
-    let secret = try { read_secret(path)? } catch { NoKey { why } => {
-        out.push(Finding { what: "key", ok: false, message: why })
+    let secret = try { read_secret(path)? } catch { NoKey { why, missing } => {
+        out.push(Finding { what: "key", ok: false, message: if missing && (key_path is .None) { "$why. The first call that $name makes asks you to let it in" } else { why } })
         return out
     } }
     out.push(Finding { what: "key", ok: true, message: "can be read, and only by you" })

@@ -1,5 +1,6 @@
 /** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
 import type { Doing } from "./doing.js"
+import type { Knock } from "./knock.js"
 import type { Agent, Finals } from "./policy.js"
 import type { Entry } from "./records.js"
 import type { Language } from "./words.js"
@@ -41,6 +42,8 @@ export interface Status {
   agents: (Agent & { paused: boolean; tabs: number; doing: Doing | null })[]
   questions: Asked[]
   handovers: Handover[]
+  /** Agents without a key that want in. */
+  knocks: Knock[]
 }
 export interface Group { id: string; title: string; sites: string[]; /** Closed now. */ closed: boolean; /** Not blocked from the start. */ open: boolean }
 /** `closed` in a group is the choice for all of it. For one site, see `siteState` in `windows.ts`. */
@@ -59,6 +62,12 @@ export interface Messages {
   keep: [{ tab: number; since: number }, boolean]
   /** Brings a tab to the front, because the user asked for it. */
   visit: [{ tab: number }, boolean]
+  /** Yes to an agent that wants in. `known`: what the question said. `finals` null for one that is known, which keeps what it may do. */
+  letIn: [{ knock: number; known: boolean; finals: Finals | null }, { came: boolean; problem: string }]
+  turnAway: [{ knock: number }, boolean]
+  /** Has the host save a new key, for a new agent or for one that is there. `file` is empty when that went wrong. */
+  connectAgent: [{ id: string; known: boolean }, { file: string; problem: string }]
+  /** These give the secret itself, for an agent that the host cannot save it for. */
   newAgent: [{ id: string }, string]
   newKey: [{ id: string }, string]
   removeAgent: [{ id: string }, boolean]

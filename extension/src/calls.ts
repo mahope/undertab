@@ -2,7 +2,8 @@
  * The protocol between a client and the extension: hello, signed calls, time limits, `cancel` and the
  * form of answers. It knows nothing of tabs, and `run` does the work. See `docs/protocol.md`.
  */
-import { Session, type SignedCall } from "./keys.js"
+import { isAgentId, Session, type SignedCall } from "./keys.js"
+import type { AtDoor } from "./knock.js"
 
 /** Of the protocol. The first one had no `steps`, and `read` said less. */
 export const VERSION = 2
@@ -129,7 +130,7 @@ const ONLY_USER: Record<Needs, string> = {
 const LEAVES_ALONE = new Set(["read", "wait"])
 
 interface Running { agent: string; id: string; tab: unknown; end(code: string, message: string): void }
-interface Client { session: Session; ids: Set<string>; running: Set<Running> }
+interface Client { session: Session; ids: Set<string>; running: Set<Running>; /** It waits to be let in, and this gives that up. */ door?: (() => void) | undefined }
 
 export class Calls {
   private readonly clients = new Map<number, Client>()
@@ -143,6 +144,8 @@ export class Calls {
     private readonly run: (work: Work) => Promise<unknown>,
     /** Told once of every call that was let in and could be read. */
     private readonly over: (work: Work, outcome: Outcome) => void = () => {},
+    /** Asks the user to let an agent in. Throws a `Failure` when the user is not to be asked. */
+    private readonly knock: (agent: string) => Promise<AtDoor> = async () => { throw new Failure("not_now", "nobody can be let in") },
   ) {}
 
   /** Ends the calls that `which` picks, at once. */
@@ -163,6 +166,7 @@ export class Calls {
       this.clients.set(client, { session, ids: new Set(), running: new Set() })
       return this.send(client, { v: VERSION, type: "welcome", session: session.id })
     }
+    if (m.type === "knock") return this.atDoor(client, m)
     // The id is in the signed text, which nobody has vouched for yet, so these name the count instead.
     const about = Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}
     if (m.type !== "call" || !only(m, ["v", "type", "agent", "session", "seq", "body", "mac"])) return this.refuse(client, about, "bad_request", "neither a hello nor a call")
@@ -182,6 +186,30 @@ export class Calls {
     const c = this.clients.get(client)
     this.clients.delete(client)
     for (const r of c?.running ?? []) r.end("cancelled", "the client has left")
+    c?.door?.()
+  }
+
+  /**
+   * Somebody without a key wants in. Nobody has vouched for a word of it, so it can do nothing but ask the user, and
+   * nothing it says goes further than a name.
+   */
+  private async atDoor(client: number, m: Fields): Promise<void> {
+    const c = this.clients.get(client), bad = (why: string) => this.refuse(client, {}, "bad_request", why)
+    if (!only(m, ["v", "type", "session", "agent"]) || typeof m.agent !== "string" || !isAgentId(m.agent)) return bad("a knock has a session and a name of 1 to 64 lower-case letters, digits and hyphens, and nothing else")
+    if (!c || m.session !== c.session.id) return this.refuse(client, {}, "session_expired", "say hello again")
+    if (c.door) return bad("this connection waits to be let in already")
+    let gone = false, leave = () => {}
+    c.door = () => { gone = true; leave() }
+    try {
+      const at = await this.knock(m.agent)
+      leave = at.leave
+      if (gone) return
+      this.send(client, { v: VERSION, type: "waiting", reason: "user_lets_in", expiresInMs: Math.max(0, at.until - Date.now()) })
+      const file = await at.answer
+      if (!gone) this.send(client, { v: VERSION, type: "let_in", file })
+    } catch (e) {
+      if (!gone) this.refuse(client, {}, e instanceof Failure ? e.code : "failed", e instanceof Failure ? e.message : "the user could not be asked")
+    } finally { leave(); c.door = undefined }
   }
 
   private refuse(client: number, about: object, code: string, message: string, more: object = {}): void {

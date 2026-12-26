@@ -3,7 +3,7 @@
 # another disposable machine, never beside a profile in use.
 #   VIVALDI=/path CHROME_FOR_TESTING=/path tests/browser/run-all.sh [name...]
 # Names: messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain
-#   alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs. Without any, all of them.
+#   alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs knock. Without any, all of them.
 # Needs Xvfb, fluxbox, xdotool and ffmpeg, and what scripts/build.sh has built. The two browsers run side
 # by side, never two of one kind: with four Vivaldis at once on four cores, `nested` ran out of time.
 # Each script takes about a minute at most. On a busy machine SLOWER=3 gives it three times as long before
@@ -12,7 +12,7 @@
 # Results: build/results/<browser>-<test>.json
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-names=" ${*:-messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs} "
+names=" ${*:-messaging frames typing clicks outline fill press steps recover hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs knock} "
 [ -x build/undertab ] && [ -f extension/dist/worker.js ] && [ -f build/policy.wasm ] && [ -d tests/node_modules ] || { echo "run scripts/build.sh, and npm ci --ignore-scripts in tests/" >&2; exit 1; }
 mkdir -p build/results
 one() { # result name, script, arguments
@@ -31,8 +31,9 @@ browser() {
   want nested && { for m in one random; do one "$kind-nested-$m" nested "$kind" "$m" || failed=1; done
     for p in 0 1 2 3; do one "$kind-nested-two-$p" nested "$kind" two "$p" 4 || failed=1; done
     for p in 0 1 2 3 4 5 6 7 8 9 10 11; do one "$kind-nested-three-$p" nested "$kind" three "$p" 12 || failed=1; done; }
-  want screens && for m in panel pages files; do one "$kind-screens-$m" screens "$kind" "$m" || failed=1; done
+  want screens && for m in panel pages knock files; do one "$kind-screens-$m" screens "$kind" "$m" || failed=1; done
   want stop && for m in stop pause last; do one "$kind-stop-$m" stop "$kind" "$m" || failed=1; done
+  want knock && for m in first user host; do one "$kind-knock-$m" knock "$kind" "$m" || failed=1; done
   want paused && for m in none pause stop visit; do one "$kind-paused-$m" paused "$kind" "$m" || failed=1; done
   want dialogs && for m in click itself frames ordinary; do one "$kind-dialogs-$m" dialogs "$kind" "$m" || failed=1; done
   want dialogs && [ "$kind" = chrome ] && { one "$kind-dialogs-real" dialogs "$kind" real || failed=1; } # Vivaldi: takes the focus.

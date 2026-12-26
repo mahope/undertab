@@ -164,7 +164,6 @@ test("a key comes from a private file or standard input, and from nowhere else",
     ["two keys", ["--key-file", file("two", `${helper.secret}\n${other.secret}`, 0o600), "list"]],
     ["nothing on standard input", ["--key-file", "-", "list"]],
     ["another agent's key", ["--key-file", "-", "list"], { input: other.secret }],
-    ["an agent without a key", ["--agent", "nobody", "list"]],
   ]) assert.equal((await b.cli(args, more)).code, 6, what)
   // Put where it does not belong, it is not repeated.
   for (const args of [[helper.secret], [`--key=${helper.secret}`, "list"], ["list", helper.secret], ["close", helper.secret], ["--key-file", helper.secret, "list"], ["--agent", helper.secret, "list"], ["key", helper.secret]]) assert.notEqual((await b.cli(args)).code, 0)

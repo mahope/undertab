@@ -1,7 +1,7 @@
 /** Agents and what they may do, sites, and what is seldom needed. */
 import type { Agent, Finals } from "./policy.js"
 import type { Sites, Status } from "./status.js"
-import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, say } from "./ui.js"
+import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, say, setUp } from "./ui.js"
 import { siteIn, siteState } from "./windows.js"
 import { loadWords, words, type Language } from "./words.js"
 
@@ -52,9 +52,29 @@ function showSecret(id: string, text: string): void {
     h("li", {}, h("strong", {}, w.stepRun), pills("platform", w.platform, PLATFORMS.map((p) => [p, w.platforms[p]]), now, (v) => choose(v as Platform)), run),
     h("li", {}, h("strong", {}, w.stepKey), copyable(text, w.copyKey, "key"), h("p", { className: "quiet" }, w.secretText)),
     h("li", {}, h("strong", {}, w.stepTry), h("p", {}, w.tryText), copyable(`undertab --agent ${id} list`, w.copyCommand), h("p", { id: "heard", aria: { role: "status" } }))),
-    h("div", { className: "buttons" }, button(w.secretDone, async () => { secret.replaceChildren(); secret.hidden = true; connecting = undefined; by("agent-id").focus() }, "main")))
+    finished())
   connecting = { id, from: Date.now(), heard: false }
   hear([])
+  secret.hidden = false
+  secret.querySelector<HTMLElement>("h3")!.focus()
+}
+const finished = () => h("div", { className: "buttons" }, button(w.secretDone, async () => { secret.replaceChildren(); secret.hidden = true; connecting = undefined; by("agent-id").focus() }, "main"))
+/** Has the program on this computer save the key, and says how that went. Only an agent that cannot use the program needs to be shown one. */
+async function connect(id: string, known: boolean): Promise<void> {
+  const { file, problem } = await ask("connectAgent", { id, known }), { connected } = await ask("status")
+  await showAgents()
+  const show = button(w.elsewhere, async () => {
+    // A key that has been saved makes the agent known, and showing another replaces it.
+    const text = await ask(known || file ? "newKey" : "newAgent", { id })
+    if (!text) return fault(w.moved)
+    await showAgents()
+    showSecret(id, text)
+  })
+  secret.replaceChildren(h("h3", { tabIndex: -1 }, file ? w.ready(id) : w.notReady(id)),
+    ...(file ? [h("p", {}, w.readyText), h("code", { className: "place" }, file), h("p", {}, w.readyName), copyable(id, words.copy), h("p", { id: "heard", aria: { role: "status" } })]
+      : [h("p", {}, w.notReadyText, " ", connected ? problem : w.notRunning), ...(connected ? [] : await setUp())]),
+    h("details", { className: "fold" }, h("summary", {}, h("strong", {}, w.elsewhere)), h("p", {}, w.elsewhereText), h("div", { className: "buttons" }, show)), finished())
+  if (file) { connecting = { id, from: Date.now(), heard: false }; hear([]) }
   secret.hidden = false
   secret.querySelector<HTMLElement>("h3")!.focus()
 }
@@ -105,7 +125,7 @@ function rightsForm(a: Agent): HTMLElement {
   form.append(h("div", { className: "columns" }, field(w.level, level), field(w.until, until), at, field(w.scope, scope), only), field(w.script, script, w.scriptHint),
     h("div", { className: "buttons" }, button(w.save, save, "main"), told),
     h("div", { className: "buttons apart" },
-      h("button", { type: "button", on: { click: (e) => sure(w.newKeyAsk, w.newKeyYes, async () => showSecret(a.id, await ask("newKey", { id: a.id })), e.currentTarget as HTMLElement) } }, w.newKey),
+      h("button", { type: "button", on: { click: (e) => sure(w.newKeyAsk, w.newKeyYes, () => connect(a.id, true), e.currentTarget as HTMLElement) } }, w.newKey),
       h("button", { type: "button", on: { click: (e) => sure(w.removeAsk(a.id), w.removeYes, async () => { await ask("removeAgent", { id: a.id }); await showAgents(); by("agent-id").focus() }, e.currentTarget as HTMLElement) } }, w.remove)))
   return form
 }
@@ -206,11 +226,8 @@ by("add-form").addEventListener("submit", press(async () => {
   problem.textContent = !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? w.idBad : agents.some((a) => a.id === id) ? w.idTaken : ""
   input.setAttribute("aria-invalid", String(!!problem.textContent))
   if (problem.textContent) return input.focus()
-  const text = await ask("newAgent", { id })
-  if (!text) { problem.textContent = w.idTaken; return input.focus() }
   input.value = ""
-  await showAgents()
-  showSecret(id, text)
+  await connect(id, false)
 }))
 by("find-form").addEventListener("submit", (e) => e.preventDefault())
 by("find-site").addEventListener("input", look)

@@ -11,12 +11,12 @@ All actions are built. What the last four cost and where they fall short is in [
 | | Knows | Decides |
 |---|---|---|
 | **Client** | Its own agent name and secret, its own calls and answers | What to ask for |
-| **Host** | Connection numbers and message sizes. It sees every message pass, and nothing depends on it reading one | Only whether a message is well-formed JSON within the size limit |
+| **Host** | Connection numbers and message sizes. It sees every message pass, and nothing depends on it reading one, except when the extension has it save a key | Only whether a message is well-formed JSON within the size limit |
 | **Extension** | Everything else: which agent is calling, the live address of every frame, what a button is, rights, block list, tab owners, open questions, stop | Everything, by asking the policy core |
 | **Page script** | What the page shows. A page can lie to it | Nothing. It reports, and it acts only on exactly what was judged |
 | **The user's windows** | What the extension tells them | Rules, approvals and stop, on the user's behalf |
 
-The host must not hold rules, agent names or secrets, and must not answer for the extension. A host that is replaced can read, delay, drop or invent *answers*. It cannot make a *call*.
+The host must not hold rules, and must not answer for the extension. It holds a secret only while it [saves it in its file](#being-let-in), and only the browser can ask for that. A host that is replaced can read, delay, drop or invent *answers*. It cannot make a *call* in the name of an agent whose secret it has not been given. One that is replaced before a key is saved sees that key, and so could any program that can replace it: it runs as the user, who can read the file.
 
 ## Framing
 
@@ -99,7 +99,9 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 | Body | `{"do":"list"}` |
 | Mac | `1dRWYAmBFKYlci3lMTYqxcUCz2IQRK8Y_LkZLkd73Mo` |
 
-**Adding an agent.** The user names it in the extension's settings: lower-case letters, digits and hyphens, at most 64. The extension makes the secret, shows it once, and keeps a key that can check signatures but not be read out, in IndexedDB. The user puts the secret in the client's configuration. It never passes through the host. The command line keeps it in `~/.config/undertab/NAME.key` (`$XDG_CONFIG_HOME`), on Windows `%APPDATA%\undertab\NAME.key`, and refuses a file that others can read. It takes a secret from such a file or from standard input, never as an argument. Removing the agent, or giving it a new secret, takes effect at once.
+**Where it is.** An agent has a name: lower-case letters, digits and hyphens, at most 64, and not a hyphen first. The extension makes the secret and keeps a key that can check signatures but not be read out, in IndexedDB. The client's copy is in `~/.config/undertab/NAME.key` (`$XDG_CONFIG_HOME`), on Windows `%APPDATA%\undertab\NAME.key`. The command line refuses a file that others can read. It takes a secret from such a file or from standard input, never as an argument. Removing the agent, or giving it a new secret, takes effect at once.
+
+**How it gets there.** The agent [asks to be let in](#being-let-in), or the user adds it in the settings, and the host saves the file. For a client that cannot use the program, the settings can show the secret once instead. The user then puts it in the client's configuration, or gives it to `undertab key NAME`.
 
 **Why this one.** A plain token would be simpler, but the host would see it and could use it. Signatures with a key pair would leave no secret in the extension, but the client would need a signing library. HMAC is in WebCrypto and in every standard library.
 
@@ -109,6 +111,65 @@ Base64url has no padding, `seq` is written in decimal, and all text is UTF-8. Th
 - Answers are not signed or encrypted. A false host can read them, change them and invent them, and so feed text to an agent.
 - The host can hold a call back and deliver it later in the same session. It cannot repeat it, change it or move it to another session.
 - It says who calls, never whether the call is wise. A fooled agent signs correctly.
+
+## Being let in
+
+A client without a key can ask the user for one. It never gets the key from the connection, only the word that there is one.
+
+```
+client                               extension                    host
+  hello ───────────────────────────▶
+  ◀─────────────────────────────────  welcome (session)
+  knock (a name) ──────────────────▶  the user is asked
+  ◀─────────────────────────────────  waiting
+                                      yes: makes a secret ─────▶  writes NAME.key
+                                      saves the agent ◀─────────  where it is
+  ◀─────────────────────────────────  let_in (where the key is)
+  call, signed, in the same session ▶
+```
+
+```json
+{ "v": 2, "type": "knock", "session": "c2Vzc2lvbi1leGFtcGxl", "agent": "mail-helper" }
+{ "v": 2, "type": "waiting", "reason": "user_lets_in", "expiresInMs": 300000 }
+{ "v": 2, "type": "let_in", "file": "/home/you/.config/undertab/mail-helper.key" }
+```
+
+**The knock is not signed, so it can do one thing:** put a question with a name in it. A field more, or a name that breaks the rule for names, is `bad_request`, and nobody is asked. Nothing else about the sender is shown. A connection has one knock at a time. An extension from before this answers `bad_request`, and the client says that it is too old.
+
+**The question** stands where the others do: in the window under the icon, at the last step of the first page while that is open, as a mark on the icon and as a notification, which can only open the window. It says what a yes gives: tabs of its own, and every site the user is logged in to except the closed ones. The buttons are allow and ask first, allow and never ask, and no. The one that fits what the user has chosen for new agents stands out. In the small window no has the focus. In both, a yes cannot be pressed for the first second, nor for a second after the window has come to the front, from behind another tab or another window, or the button has moved.
+
+**After a yes:**
+
+1. The extension makes the secret and sends the host `{"key": {"id": 5, "agent": "mail-helper", "secret": "…"}}` over native messaging.
+2. The host finds the file's place from the name alone, by the rule above. It takes no path from anybody. It writes the file whole or not at all, for the user alone, and answers `{"key": {"id": 5, "file": "…"}}`, or `"problem"` with what went wrong. No answer, error or log has a byte of the secret.
+3. Only then does the extension save the agent, and says `{"key": {"id": 5, "done": true}}`. If it cannot, or if the user has pressed stop meanwhile, it says `"undo": true`, and the host puts back what was there before. The host does the same if the browser goes away before either. It leaves the file alone if somebody has written another key there since.
+   Between the file and this there is a moment when another call with the same name finds the key and ends with `not_signed_in`. It can be made again.
+4. The client is told where the file is and reads it itself. If it looks in another place, because the two were started with different settings folders, it ends with `other_folder` and names both. It repeats a place only if a key for that agent could be there.
+
+What a client sends reaches the extension wrapped in `{"client": N, …}`, and what the host does with `key` it does only for the browser. So no client can have a file written.
+
+**A name that is known.** The question says so: the agent gets a new key, and the old one stops working. The old one works until the yes, and then its calls end with `not_signed_in`. What the agent may do, and whether it asks, stays as it was, so the question does not offer it. If an agent of that name comes or goes while the question is open, the yes is for something else, and counts for nothing.
+
+**Peace for the user.** One question for each name, however many wait for it, and three in all. After a no, that name is not asked about for ten minutes. After six questions in ten minutes without a yes, no name is. A question ends after five minutes, when all who wait for it have left, and at stop, and nobody can ask while agents are stopped. The extension's worker keeps this in memory, so it begins anew when the worker does.
+
+| Code | Meaning | Try again? |
+|---|---|---|
+| `denied`, `ask_expired`, `stopped` | As [below](#results) | As below |
+| `not_now` | The user said no a short while ago, has paused the agent, or has been asked too often. It does not say which | When the user says so |
+| `too_many_knocks` | Three others wait | When one is answered |
+| `key_not_saved` | The user said yes, but the file could not be written. Nobody was let in | When that is put right |
+| `no_key`, `other_folder` | From the client itself: there is no key where it looks | No |
+
+**When the client knocks.** The command line and the MCP server do it by themselves when the key's file is not there. They do not if `--key-file` or `UNDERTAB_KEY_FILE` names one, or if the file is there and cannot be used: then somebody has decided about it, and the error is `no_key`.
+
+**What it does not protect against**
+
+- The name is only what the sender calls itself. Any program that can reach loopback can knock, also one of another user on the computer. That one gets nothing from a yes: it is told a path, and cannot read the file. But the agent it named has been let in then, and a program of the user's own that finds the file can use it.
+- A program that runs as the user can read the key, as it can read every other. It could also knock in the name of an agent the user trusts, just as the user expects that one.
+- A stranger can fill the three questions, or use up the six, so that an honest agent has to wait. The user can still add it in the settings.
+- If the computer loses its power between the file and step 3, a file is left with a key that lets nobody in, or in place of one that did. If the browser is killed in the instant between saving the agent and saying so, it is the other way round: the host has put the old file back, and the extension knows the new key. Either way the agent gets `not_signed_in`, nobody else gets in, and `undertab setup --agent NAME` puts it right.
+- While a key is being saved, other changes to agents wait, up to 20 seconds if the host hangs. Stop and pause do not.
+- Two browsers of one user share the file, so an agent let in to one of them under a name that the other knows has the key of the last. Use two names.
 
 ## Naming a tab, a frame and an element
 
@@ -349,13 +410,16 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `pauseAgent`, `resumeAgent` | `id`. The same for one agent. It ends the agent's calls and questions with `agent_paused`, and changes neither its rights, its end date nor its tabs. Answer: `false` if there is no such agent, or it was not paused |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
 | `visit` | `tab`. Brings an agent's tab to the front |
-| `newAgent`, `newKey` | `id`. Answer: the secret, once. A new key ends the calls that came with the old one, with `not_signed_in` |
+| `letIn` | `knock`, `known`: whether the window said that the name is known, and `finals`: whether a new agent asks. Answer: `came`, and `problem` with the host's words if the key was not saved |
+| `turnAway` | `knock`. Answer: whether the question was still open |
+| `connectAgent` | `id`, `known`. The user adds an agent, or gives it a new key, and the host saves it. Answer: `file`, or `problem` |
+| `newAgent`, `newKey` | `id`. To show the secret instead. Answer: the secret, once. A new key ends the calls that came with the old one, with `not_signed_in` |
 | `setAgent`, `setFinals`, `removeAgent` | Rights, whether it asks, and the end of it. `setAgent` cannot change whether it asks |
 | `setNewAgents` | What new agents get |
 | `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
@@ -372,4 +436,4 @@ The user's changes to the shipped list are kept as lists of their own, opened an
 
 ## Records
 
-One record per call and per choice the user makes about one (an answer, Continue, Keep the tab, stop, pause): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, letting an agent in or not, Continue, Keep the tab, stop, pause): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.

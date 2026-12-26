@@ -55,6 +55,8 @@ struct Pending {
 struct Server {
     agent: str
     key_path: str
+    /// Whether to ask the user to be let in when there is no key.
+    knocks: bool
     /// Whether the client has begun with `initialize`.
     legacy: bool = false
     pending: Vec<Pending>
@@ -247,12 +249,15 @@ priv fn Server.begin(mut s: Server, mut poll: std.sys.Poller)
     for p in mut s.pending {
         let free = !busy.contains(p.changes)
         // A tab that the user has can be waited for, and nothing else is let in there by the extension.
-        let handed = p.call.request.is_for_user() && (p.call.waits is .Some(_))
+        let handed = p.call.request.is_for_user() && (p.call.waits is .Some(_)) && !p.call.is_knocking()
         if p.changes != 0 && !handed { busy.push(p.changes) }
         if p.begun || !free || (p.call.answer is .Some(_)) { continue }
         p.begun = true
         // For each call, so that a new key works at once and none lies in memory meanwhile.
-        try { p.call.secret = read_secret(s.key_path)? } catch { NoKey { why } => { p.no_key = why; continue } }
+        try { p.call.secret = read_secret(s.key_path)? } catch { NoKey { why, missing } => {
+            if !missing || !s.knocks { p.no_key = why; continue }
+            p.call.knock_for = s.key_path.clone()
+        } }
         p.call.begin(mut poll, p.serial)
     }
 }
@@ -268,7 +273,7 @@ priv fn Server.beat(mut s: Server, now: u64) {
         p.beats += 1
         p.beat_at = now + BEAT_NS
         let reason = p.call.waits ?? ""
-        let what = if !asks { "still under way" } else if p.call.request.is_for_user() { "waiting for the user to give the tab back in the browser" } else if is_code(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
+        let what = if !asks { "still under way" } else if p.call.is_knocking() { "waiting for the user to let you in; the question is in the browser" } else if p.call.request.is_for_user() { "waiting for the user to give the tab back in the browser" } else if is_code(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
         news.push("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":${p.progress_token},\"progress\":${p.beats},\"message\":\"$what\"}}")
     }
     for line in news { s.say(line) }
@@ -351,9 +356,10 @@ priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<
     }
 }
 
-pub fn serve_mcp(agent: str, key_path: str) -> u8
+/// `knocks`: the key is where the host saves it, so asking the user can put one there.
+pub fn serve_mcp(agent: str, key_path: str, knocks: bool) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
-    let s = Server { agent: agent.clone(), key_path: key_path.clone(), pending: [], listening: [], out: std.bytes.Bytes.new() }
+    let s = Server { agent: agent.clone(), key_path: key_path.clone(), knocks, pending: [], listening: [], out: std.bytes.Bytes.new() }
     try {
         let poll = std.sys.Poll.open()?
         defer { let _ = try std.sys.Poll.close(mut poll) }

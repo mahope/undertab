@@ -22,7 +22,7 @@ test("the browsers that are there are told, and everything is taken back", linux
   assert.deepEqual(tree(dir), before)
   const did = await run("install")
   assert.equal(did.code, 0)
-  assert.equal(did.out.replace(/^Made:/, "").split("\nRestart")[0], would.out.replace(/^Would make:/, "").trimEnd())
+  assert.equal(did.out.replace(/^Made:/, "").trimEnd(), would.out.replace(/^Would make:/, "").trimEnd())
   for (const b of browsers) {
     const m = JSON.parse(fs.readFileSync(manifest(dir, b), "utf8"))
     assert.deepEqual([m.name, m.path, m.type, m.allowed_origins], [name, fs.realpathSync(HOST), "stdio", [ORIGIN]])

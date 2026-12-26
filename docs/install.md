@@ -61,42 +61,23 @@ work in other windows meanwhile. It presses no keys and does not move the pointe
    & "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe" --user-data-dir="$trial" --no-first-run
    ```
 
-2. Tell the browser where the program is. Vivaldi and Chrome look in the same place. `--dry-run` only says what would be
-   done.
+2. In PowerShell, in the folder you unpacked:
 
    ```powershell
-   .\undertab.exe install --browser vivaldi --dry-run
-   .\undertab.exe install --browser vivaldi
+   .\undertab.exe setup --browser vivaldi
    ```
 
-   This is a registry key for your user, not for the profile. Your own browser could find the program too, but
-   only an extension with Undertab's id may start it, and that one is not in your own profile.
+   It says which folder to choose in the page with extensions, and waits until you have. It may open that page in your
+   own Vivaldi. Close it there, and write `vivaldi://extensions` in the new window instead.
 
-3. In the new window, open `vivaldi://extensions`, turn on *Developer mode*, press *Load unpacked* and choose
-   `extension` in the folder. A page opens that shows the way from there.
+3. Ask your agent to open a page with `undertab`. Press *Allow* in the window under the icon when it asks.
 
-4. Add an agent as the page says: give it a name, and you get a key. Save the key where the program looks for it. It
-   asks for the key, and does not show it.
+The tab opens behind the one you are in. To try it without an agent: `.\undertab.exe open https://example.com --agent me`.
+An agent that speaks MCP needs the command `undertab.exe --agent NAME mcp`.
 
-   ```powershell
-   .\undertab.exe key my-agent
-   .\undertab.exe doctor --agent my-agent
-   ```
-
-   `doctor` says what is in place and what is not.
-
-5. Try it:
-
-   ```powershell
-   $env:UNDERTAB_AGENT = 'my-agent'
-   .\undertab.exe open https://example.com
-   .\undertab.exe list
-   .\undertab.exe screenshot 123 --out picture.png     # the tab's number from `open`
-   ```
-
-   The tab opens behind the one you are in. Press *Stop all agents* in the window under the icon, and try again.
-
-6. For an agent that speaks MCP, the command is `undertab.exe mcp` with `UNDERTAB_AGENT` set to the agent's name.
+`setup` writes a registry key for your user, not for the profile. Your own browser could find the program too, but only an
+extension with Undertab's id may start it, and that one is not in your own profile. You can run `setup` again whenever
+something is wrong.
 
 ## Linux
 
@@ -108,16 +89,17 @@ The same, without linking. The automatic trial needs a screen, and the browser's
 ```
 
 By hand, one thing is different: a browser with a profile folder of its own looks for the program *in that folder*, so
-`undertab install` does not reach it. Give the browser a home of its own instead:
+`undertab setup` does not reach it. Give the browser a home of its own instead:
 
 ```sh
 export HOME=$(mktemp -d)        # only in this terminal
 mkdir -p "$HOME/.config/vivaldi"
-./undertab install --browser vivaldi
 vivaldi --no-first-run &
+./undertab setup --browser vivaldi
 ```
 
-Everything is then in that folder, also the keys. Go on from step 3 above.
+Everything is then in that folder, also the keys. The agent must run with the same `HOME`, or it looks for its key in
+another place, and says so.
 
 ## Removing everything
 
@@ -125,7 +107,7 @@ After trying it by hand:
 
 1. Press *Remove* at Undertab in the browser's extensions, or delete the whole profile below. The rights, the history and
    the agents' keys that the extension keeps go with it.
-2. `undertab uninstall` removes exactly what `install` made, and says what. `--dry-run` only says it.
+2. `undertab uninstall` removes exactly what `setup` made, and says what, but not the agents' keys. `--dry-run` only says it.
 3. Delete the agents' keys: `%APPDATA%\undertab` on Windows, `~/.config/undertab` on Linux.
 4. Close the browser window of the trial, and delete the profile's folder (`%TEMP%\undertab-profile` above) and the folder
    you unpacked.

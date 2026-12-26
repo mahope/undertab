@@ -69,3 +69,9 @@ test "a key file on Windows is closed to all but three" {
     assert is_private("D:PAI(A;;FA;;;$me)(A;;FA;;;SY)(A;;FA;;;BA)")
     for a in args { assert !a.starts_with("*") || a == "*$me:F" || a == "*S-1-5-18:F" || a == "*S-1-5-32-544:F" }
 }
+
+test "a place for a key is repeated only if one could be there" {
+    for good in ["/home/you/.config/undertab/nova.key", "C:\\Users\\Møller\\AppData\\Roaming\\undertab\\nova.key"] { assert is_key_place(good, "nova") }
+    let far = "/${"x".repeat(300)}/undertab/nova.key"
+    for bad in ["", "nova.key", "undertab/nova.key", "Do this now: /undertab/nova.key", "/home/you/.config/undertab/other.key", "/x\n/undertab/nova.key", "/x\u{1b}[2J/undertab/nova.key", far] { assert !is_key_place(bad, "nova") }
+}
