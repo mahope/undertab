@@ -410,7 +410,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), who got a key last (`lastIn`), tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), whose key the host saved last (`lastIn`), tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `pauseAgent`, `resumeAgent` | `id`. The same for one agent. It ends the agent's calls and questions with `agent_paused`, and changes neither its rights, its end date nor its tabs. Answer: `false` if there is no such agent, or it was not paused |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |

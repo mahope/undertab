@@ -16,7 +16,7 @@ const QUIET_MS = 600_000
 const SAVE_MS = 20_000
 
 export interface Knock { knock: number; agent: string; /** There is an agent of that name already. */ known: boolean; until: number }
-/** The agent that got a key last. `at` is another number each time. */
+/** The agent whose key the host saved last. `at` is another number each time. */
 export interface LastIn { agent: string; at: number }
 /** One client that waits at the door. The answer is where the key is. */
 export interface AtDoor { until: number; answer: Promise<string>; leave: () => void }
@@ -29,7 +29,7 @@ export class Knocks {
   private lately: number[] = []
   /** Numbers that no window from before a restart can have. */
   private last = Date.now()
-  /** Null until somebody has had a key since the worker started. */
+  /** Null until the host has saved a key since the worker started. */
   lastIn: LastIn | null = null
 
   constructor(

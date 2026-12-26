@@ -332,7 +332,7 @@ pub fn is_key_place(file: str, agent: str) -> bool {
     absolute && file.len() <= 260 && clean_line(file) == file && !file.contains("\"") && (file.ends_with("/$NAME/$agent.key") || file.ends_with("\\$NAME\\$agent.key"))
 }
 
-/// The browser and this program have been started with different folders for settings.
+/// The browser and this program seem to have been started with different folders for settings.
 priv fn other_folder(theirs: str, agent: str, ours: str) -> Answer {
     let place = if is_key_place(theirs, agent) { "at \"$theirs\" (not verified)" } else { "in another place" }
     .Refused { code: "other_folder", message: "the answer was that the key is saved $place, and this program looks for it at \"$ours\"", sent: .Some(false), needs: "", steps: .None }
