@@ -3,7 +3,7 @@ namespace host
 
 /// Drive background tabs in the user's own browser, under the user's rules.
 @derive(cli.Command)
-@cli.Command(name: "undertab", version: "0.0.1", after_help: """
+@cli.Command(name: "undertab", version: "0.0.2", after_help: """
 How it works:
   You work in tabs of your own, in the background of the user's browser. You never see the user's tabs.
   1. undertab open https://shop.example     prints the number of your new tab
@@ -34,7 +34,7 @@ Exit codes:
   1  it could not be done, such as an element that is not there. Read the page again
   2  the command is written wrong
   3  refused by the rules or by the user. Do not try to get around it
-  4  no browser answers. Nothing was done
+  4  no browser answers, or its extension is from another version. Nothing was done
   5  the result is unknown: it may have been carried out. Do not repeat it before you have looked
   6  the key is missing, wrong or no longer valid
 

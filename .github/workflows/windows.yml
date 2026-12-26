@@ -1,0 +1,106 @@
+# Makes the Windows program, which only Windows can link, and tries an update from an older version and back again in
+# Vivaldi and Chrome, each on a machine that is new and thrown away afterwards. Publishes nothing: the folder is kept
+# for some days beside the run, and only if every trial went well. Runs when it is started by hand, or for a branch that
+# is called windows/….
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["windows/**"]
+permissions:
+  contents: read
+env:
+  # The version before, which the update is tried from.
+  BEFORE: ed515391d3679383616aa17a4905e386b706ea6e
+  VIVALDI: 8.3.4191.64
+  CHROME: 159.0.8154.112
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        which: [new, before]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19
+      - if: matrix.which == 'before'
+        run: git checkout --detach "$BEFORE"
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: "parts-${{ matrix.which }}", path: build/package/undertab-windows, retention-days: 1, include-hidden-files: true }
+  # Once, so that what is tried is what is kept.
+  link:
+    needs: parts
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { path: made }
+      - name: Link both versions
+        shell: pwsh
+        run: |
+          foreach ($which in 'before', 'new') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File "made\parts-$which\link.ps1"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-ready.ps1 -From made\parts-new -To made\ready
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: linked, path: "made/parts-before\nmade/ready", retention-days: 1, include-hidden-files: true }
+  cut:
+    needs: link
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: linked, path: made }
+      - name: End the update at every moment, and start it again
+        run: node tests/windows-update-cut.mjs made/parts-before made/ready
+  update:
+    needs: link
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [vivaldi, chrome]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: linked, path: made }
+      - name: Get the browser
+        shell: pwsh
+        run: |
+          if ('${{ matrix.browser }}' -eq 'vivaldi') {
+            choco install vivaldi --version $env:VIVALDI -y --no-progress
+            $program = Get-ChildItem "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          } else {
+            npx --yes @puppeteer/browsers@2.13.2 install "chrome@$env:CHROME" --path chrome
+            $program = Get-ChildItem chrome -Recurse -Filter chrome.exe | Select-Object -First 1
+          }
+          if (-not $program) { exit 1 }
+          "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
+          $program.VersionInfo.ProductVersion
+      - name: Update, and back again
+        timeout-minutes: 7
+        run: node tests/browser/update.mjs ${{ matrix.browser }} made/parts-before made/ready
+  ready:
+    needs: [cut, update]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: linked, path: made }
+      - run: cd made/ready && sha256sum --quiet -c FILES.txt && cat VERSION.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: undertab-windows-ready, path: made/ready, retention-days: 7, include-hidden-files: true }

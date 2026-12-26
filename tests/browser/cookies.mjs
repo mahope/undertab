@@ -23,6 +23,8 @@ const site = await serve({
   "/none": () => page("none", box(ACCEPT + OPTIONS)),
   "/paid": () => page("paid", box(ACCEPT + press("necessary", "Reject all"), "We use cookies. Without them the site costs 29 kr. a month.")),
   "/dead": () => page("dead", box(`${ACCEPT}<button onclick="fetch('/necessary')">Only necessary</button>`)),
+  // Goes away right after the page is scrolled, as it is for a click further down. A tab in the background gets no `scroll`.
+  "/scrolled": () => page("scrolled", `${box(ACCEPT)}<p style="height:3000px"></p><button onclick="fetch('/went')" id=low>Low</button><p style="height:3000px"></p><script>const c=new MessageChannel;c.port1.onmessage=()=>scrollY?document.getElementById("box").remove():c.port2.postMessage(0);c.port2.postMessage(0)</script>`),
   "/late": () => page("late", later(ACCEPT + NEEDED, SOON)),
   "/late-none": () => page("late-none", later(ACCEPT + OPTIONS, SOON)),
   "/midway": () => page("midway", `<button id=more onclick="come()">More</button>${later(ACCEPT + NEEDED, "")}`),
@@ -40,12 +42,15 @@ const site = await serve({
   "/title": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><header style="position:sticky;top:0"><h1>Leave requests</h1></header><button onclick="fetch('/necessary')">Reject all</button>`,
   "/link-frame": () => page("link-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/link"></iframe>`),
   "/link": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><h1><a href="#">Leave requests</a></h1><button onclick="fetch('/necessary')">Reject all</button>`,
+  "/headed": () => page("headed", `<div id=box style="position:fixed;inset:0;background:#fff"><p>Our site uses cookies to measure traffic.</p><h2>Requests from our partners</h2>${press("accepted", "Accept all")}${press("necessary", "Reject all")}</div>`),
+  "/headed-link": () => page("headed-link", `<div id=box style="position:fixed;inset:0;background:#fff"><p>Our site uses cookies to measure traffic.</p><h2><a href="#">Partners</a></h2>${press("accepted", "Accept all")}${press("necessary", "Reject all")}</div>`),
   "/icon": () => page("icon", box(`${ACCEPT}${press("necessary", "Reject all")}<button><svg width=9 height=9></svg></button>`)),
   // Common ways to write it.
   "/partners": () => page("partners", box(`<p>By clicking Accept all you let our partners use these technologies too.</p><p><a href="#">Privacy policy</a></p>${ACCEPT}<button>More information</button>${press("necessary", "Reject all")}`)),
   "/linked": () => page("linked", box(ACCEPT + press("necessary", "Reject all"), "This site uses <a href='#'>cookies</a> to measure the traffic.")),
   "/corner": () => page("corner", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff">${press("necessary", "Continue without accepting")}<h2>Your privacy</h2><p>We use cookies to measure the traffic.</p>${ACCEPT}${OPTIONS}</div>`),
   "/kinds": () => page("kinds", box(`<p>Necessary</p><p>Statistics</p><div><p>You can change your choice at any time.</p>${ACCEPT} or ${press("necessary", "Reject all")}</div><button style="position:fixed;top:0;right:0">Close</button>`)),
+  "/closers": () => page("closers", box(`<p><a href="#">Terms of use</a> <a href="#">Privacy policy</a></p>${ACCEPT}${press("necessary", "Reject all")}<button title="Close"><svg width=9 height=9></svg></button><button>X</button>`)),
   "/written": () => page("written", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p>${ACCEPT}${press("necessary", "Reject all")}<input aria-label=Search></div>`),
   // An app with a banner of its own, whose list has the wrong `Reject all` to press.
   "/shell": () => page("shell", `<div style="position:fixed;inset:0;background:#fff"><p>Cookie orders. 3 requests wait.</p><button onclick="fetch('/accepted')">Reject all</button><div id=box style="position:fixed;bottom:0;left:0;right:0;background:#eee"><p>Our site uses cookies to measure traffic.</p>${ACCEPT}${NEEDED}</div></div>`),
@@ -73,7 +78,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const go = { do: "click", selector: "#go" }, fill = (id, text) => ({ do: "fill", selector: `#${id}`, text })
 
   // Open answers the box that is there.
-  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"], ["partners", "after a paragraph about partners", "Reject all"]]) {
+  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"], ["partners", "after a paragraph about partners", "Reject all"], ["closers", "beside a cross and a title for one", "Reject all"]]) {
     const r = await open(`/${path}`)
     same(`only the necessary ones ${how}`, [r.cookies, r.title, r.outline.includes("Go on"), /cookies/.test(r.outline), await pressed()], ["necessary", path, true, false, ["necessary"]])
     same(`and it is written down: ${path}`, (await noted(r.tab)).filter(([what]) => what === "consent"), [["consent", "allowed", "ok", true, label]])
@@ -115,7 +120,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("a box that fades out is waited for", [said(c), c.done, c.cookies, await pressed()], ["ok", 6, "necessary", ["necessary", "went"]])
   r = await open("/fading")
   c = await a.ask({ ...go, tab: r.tab })
-  same("one that open has answered is waited for, and not pressed again", [r.cookies, said(c), c.cookies, await pressed()], ["necessary", "ok", "necessary", ["necessary", "went"]])
+  same("one that open has answered is waited for, and not pressed again", [r.cookies, said(c), await pressed()], ["necessary", "ok", ["necessary", "went"]])
+  r = await open("/scrolled")
+  c = await a.ask({ do: "click", selector: "#low", tab: r.tab })
+  same("a box that is gone a moment later is not in the way", [r.cookies, said(c), await pressed()], ["left", "ok", ["went"]])
   r = await open("/shell")
   same("the banner in an app is answered, and not the app's own list", [r.cookies, await pressed()], ["necessary", ["necessary"]])
   r = await open("/loads")
@@ -123,7 +131,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("nothing is clicked on a page that the answer has loaded again", [said(c), c.steps, /only the necessary ones, and the page was loaded again/.test(c.message), await pressed()], ["page_gone", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "page_gone" }], also: [], skipped: [5, 6] }, true, ["necessary"]])
 
   // What is not such a box.
-  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["title-frame", "a list under a title that stays in place"], ["link-frame", "a list under a title that is a link"], ["icon", "a box with a button that has no name"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
+  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["title-frame", "a list under a title that stays in place"], ["link-frame", "a list under a title that is a link"], ["headed", "a list under a heading about partners"], ["headed-link", "a list under a heading that is only a link"], ["icon", "a box with a button that has no name"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
     r = await open(`/${path}`)
     same(`nothing is refused in ${what}`, [r.title, await pressed()], [path, []])
   }

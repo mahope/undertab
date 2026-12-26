@@ -132,7 +132,8 @@ pub fn exit_code(answer: Answer) -> u8 {
         .Refused { code, .. } => {
             if may_be_done(answer) { UNKNOWN }
             else if holds(ABOUT_THE_KEY, code) { NO_KEY }
-            else if code == "bad_request" || code == "unsupported_version" { USAGE }
+            else if code == "bad_request" { USAGE }
+            else if code == "unsupported_version" { NOBODY }
             else if holds(COULD_NOT, code) || holds(PERHAPS_DONE, code) { FAILED }
             // The rules, the user, and whatever a later version may answer.
             else { REFUSED }
