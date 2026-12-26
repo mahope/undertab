@@ -1,4 +1,5 @@
 /** The first page: three short steps, one at a time. Whether agents ask, which sites to keep to oneself, and that the agent may begin. */
+import { look, type Door } from "./door.js"
 import type { Finals } from "./policy.js"
 import { arm } from "./guard.js"
 import { aboutKnock, knockCard, type KnockCard } from "./knock-card.js"
@@ -46,14 +47,13 @@ const choice = (f: Finals, now: Finals | null) => h("label", { className: "choic
 
 /** What the last step shows: what is in the way, the question when an agent asks, and who has come in. */
 const door = h("div", { id: "door", aria: { live: "polite" } })
-let card: KnockCard | undefined, came = "", shown = "", had: string[] | undefined
+let card: KnockCard | undefined, shown = "", seen: Door | undefined
 async function showDoor(): Promise<void> {
-  const { connected, newAgents, knocks, agents } = await ask("status"), ids = agents.map((a) => a.id), first = knocks.find((k) => k.knock === card?.knock) ?? knocks[0]
-  // The yes may have been given in another window, and an agent can be removed again.
-  came = ids.find((id) => had && !had.includes(id)) ?? (ids.includes(came) ? came : "")
-  had = ids
+  const { connected, newAgents, knocks, agents, lastIn } = await ask("status"), first = knocks.find((k) => k.knock === card?.knock) ?? knocks[0]
+  seen = look(seen, agents.map((a) => a.id), lastIn)
+  const { came } = seen
   if (!first) card = undefined
-  else if (card?.about !== aboutKnock(first, newAgents)) { card = knockCard(first, newAgents, async (agent) => { came = agent || came; await showDoor() }); card.el.dataset.key = `knock ${card.about}` }
+  else if (card?.about !== aboutKnock(first, newAgents)) { card = knockCard(first, newAgents, showDoor); card.el.dataset.key = `knock ${card.about}` }
   if (card && first) card.update(words.ask.left(Math.max(0, Math.floor((first.until - Date.now()) / 60_000))), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
   const now = card ? card.el.dataset.key! : !connected ? "offline" : came ? `in ${came}` : "waiting"
   if (now !== shown) {

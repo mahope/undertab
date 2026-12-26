@@ -16,6 +16,8 @@ const QUIET_MS = 600_000
 const SAVE_MS = 20_000
 
 export interface Knock { knock: number; agent: string; /** There is an agent of that name already. */ known: boolean; until: number }
+/** The agent whose key the host saved last. `at` is another number each time. */
+export interface LastIn { agent: string; at: number }
 /** One client that waits at the door. The answer is where the key is. */
 export interface AtDoor { until: number; answer: Promise<string>; leave: () => void }
 interface Open { knock: number; agent: string; /** When it was put. */ put: number; until: number; waiting: number; /** The user has said yes. */ taken: boolean; answer: Promise<string>; let: (file: string) => void; no: (why: Failure) => void; timer: ReturnType<typeof setTimeout> }
@@ -27,6 +29,8 @@ export class Knocks {
   private lately: number[] = []
   /** Numbers that no window from before a restart can have. */
   private last = Date.now()
+  /** Null until the host has saved a key since the worker started. */
+  lastIn: LastIn | null = null
 
   constructor(
     private readonly state: () => { stopped: boolean; paused: string[]; agents: { id: string }[] },
@@ -114,6 +118,7 @@ export class Knocks {
   /** The agent has a key, wherever the user gave it one. Those who wait for it go on. */
   arrived(agent: string, file: string): void {
     this.quiet.delete(agent)
+    this.lastIn = { agent, at: ++this.last }
     const it = this.open.get(agent)
     if (!it) return
     clearTimeout(it.timer)

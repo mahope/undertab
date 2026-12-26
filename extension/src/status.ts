@@ -1,6 +1,6 @@
 /** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
 import type { Doing } from "./doing.js"
-import type { Knock } from "./knock.js"
+import type { Knock, LastIn } from "./knock.js"
 import type { Agent, Finals } from "./policy.js"
 import type { Entry } from "./records.js"
 import type { Language } from "./words.js"
@@ -44,6 +44,7 @@ export interface Status {
   handovers: Handover[]
   /** Agents without a key that want in. */
   knocks: Knock[]
+  lastIn: LastIn | null
 }
 export interface Group { id: string; title: string; sites: string[]; /** Closed now. */ closed: boolean; /** Not blocked from the start. */ open: boolean }
 /** `closed` in a group is the choice for all of it. For one site, see `siteState` in `windows.ts`. */

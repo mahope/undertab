@@ -144,7 +144,7 @@ client                               extension                    host
 2. The host finds the file's place from the name alone, by the rule above. It takes no path from anybody. It writes the file whole or not at all, for the user alone, and answers `{"key": {"id": 5, "file": "…"}}`, or `"problem"` with what went wrong. No answer, error or log has a byte of the secret.
 3. Only then does the extension save the agent, and says `{"key": {"id": 5, "done": true}}`. If it cannot, or if the user has pressed stop meanwhile, it says `"undo": true`, and the host puts back what was there before. The host does the same if the browser goes away before either. It leaves the file alone if somebody has written another key there since.
    Between the file and this there is a moment when another call with the same name finds the key and ends with `not_signed_in`. It can be made again.
-4. The client is told where the file is and reads it itself. If it looks in another place, because the two were started with different settings folders, it ends with `other_folder` and names both. It repeats a place only if a key for that agent could be there.
+4. The client is told where the file is and reads it itself. If it looks in another place, because the two were started with different settings folders, it ends with `other_folder` and names both. It repeats a place only if a key for that agent could be there, between quotes, and says that it has not verified it: whoever answers at the port may have made it up.
 
 What a client sends reaches the extension wrapped in `{"client": N, …}`, and what the host does with `key` it does only for the browser. So no client can have a file written.
 
@@ -410,7 +410,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), whose key the host saved last (`lastIn`), tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `pauseAgent`, `resumeAgent` | `id`. The same for one agent. It ends the agent's calls and questions with `agent_paused`, and changes neither its rights, its end date nor its tabs. Answer: `false` if there is no such agent, or it was not paused |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |

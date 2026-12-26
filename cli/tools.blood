@@ -283,7 +283,7 @@ pub fn advice(code: str) -> str {
         "agent_expired" => "The time the user gave you has run out. Tell the user: under Settings in the extension they can give you more."
         "no_key" => "Your key cannot be used. The message says which file and why. Tell the user: only they should put that right."
         "key_not_saved" => "The user let you in, but the key could not be saved on this computer. Tell the user what the extension says. When it is put right, make the call again."
-        "other_folder" => "The browser and this program were started with different folders for settings, often XDG_CONFIG_HOME. Tell the user both paths: UNDERTAB_KEY_FILE can name the browser's."
+        "other_folder" => "The browser and this program were probably started with different folders for settings, often XDG_CONFIG_HOME. Tell the user what the message says. If the browser's file is in a folder of theirs, UNDERTAB_KEY_FILE can name that file."
         "not_now" => "The user is not to be asked again just now. Do not try again before the user says so."
         "too_many_knocks" => "Other agents wait to be let in. Tell the user to answer them in the browser, and make the call again then."
         "ask_expired" => "The user did not answer. Find out whether they are there before you try again."
