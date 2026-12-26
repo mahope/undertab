@@ -184,7 +184,7 @@ const M = [
   ["a link in a sentence about cookies says nothing", "cookies", [], "page-cookies.js", /text \+= node\.data;/, "if (!linked) text += node.data;"],
   ["a refusal above the text is not known", "cookies", [], "page-cookies.js", /\/without\|uden\/\.test/, "/^$/.test"],
   ["the kinds of cookies are taken for something else", "cookies", [], "page-cookies.js", /only\(p\.text, KINDS\)/, "false"],
-  ["a button that stays in place is another box", "cookies", [], "page-cookies.js", / && !matches\(el, `\$\{PRESSED\},a`\)/, ""],
+  ["a button that stays in place is another box", "cookies", [], "page-cookies.js", / && !(?:Page\.)?matches\(el, `\$\{PRESSED\},a`\)/, ""],
   ["an app that holds a box about cookies is taken for one", "cookies", [], "page-cookies.js", / && !any\("\*", other\)/, ""],
   ["a row of buttons that stays in place is a box of its own", "cookies", [], "page-cookies.js", /position === "sticky" \? COOKIE : WORDS/, 'position === "sticky" ? WORDS : WORDS'],
   ["a hidden field keeps a box about cookies from being answered", "cookies", [], "page-cookies.js", /any\(WRITTEN, shows\)/, "any(WRITTEN, () => true)"],
