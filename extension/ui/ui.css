@@ -67,7 +67,10 @@ option { background-color: var(--field); color: var(--ink); }
 ::placeholder { color: var(--quiet); opacity: 1; }
 input[aria-invalid="true"] { border: 2px solid var(--halt); }
 input[type="radio"] { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; accent-color: var(--ink); flex: none; }
+input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--ink); flex: none; cursor: pointer; }
 label { font-weight: 600; }
+.tick { display: flex; gap: 10px; align-items: start; min-height: 44px; padding: 10px 0; cursor: pointer; }
+.tick + .quiet { margin: -8px 0 0 30px; }
 .field { display: grid; gap: 4px; align-content: start; max-width: 420px; width: 100%; }
 .line { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .line .field { flex: 1 1 240px; }

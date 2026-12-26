@@ -97,7 +97,7 @@ test("with no browser, every way ends within five seconds and never as a success
   const began = Date.now(), results = (await Promise.all(under)).map((m) => m.result)
   assert.ok(Date.now() - began < 5000)
   assert.deepEqual(results.map((r) => [r.isError, words(r).code, words(r).text.includes("result is unknown")]), [[true, "lost", true], [true, "lost", true], [true, "unreachable", false]])
-  const silent = await startFalseHost(helper.secret, () => {}), closing = await startFalseHost(helper.secret, (_, __, socket) => socket.destroy()), late = await startFalseHost(helper.secret, (m, reply) => { if (m.type === "hello") reply({ v: 2, type: "welcome", session: "a b" }) })
+  const silent = await startFalseHost(helper.secret, () => {}), closing = await startFalseHost(helper.secret, (_, __, socket) => socket.destroy()), late = await startFalseHost(helper.secret, (m, reply) => { if (m.type === "hello") reply({ v: 3, type: "welcome", session: "a b" }) })
   for (const f of [b, silent, closing, late]) {
     const t = f === b ? s : startServer(f), at = Date.now(), { result } = await t.call("open", { url: "https://shop.example/" })
     assert.deepEqual([result.isError, words(result).code], [true, "unreachable"])
@@ -109,7 +109,7 @@ test("with no browser, every way ends within five seconds and never as a success
 
 test("only reading is tried again when the session has ended", limit, async () => {
   for (const [name, args, times] of [["read", { tab: 1 }, 2], ["click", { tab: 1, ref: "e1" }, 1]]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? { v: 2, type: "welcome", session: "abc" } : { v: 2, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), s = startServer(f)
+    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? { v: 3, type: "welcome", session: "abc" } : { v: 3, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), s = startServer(f)
     assert.equal(words((await s.call(name, args)).result).code, "session_expired")
     assert.equal(f.got.filter((m) => m.type === "call").length, times)
     await s.stop(); f.stop()

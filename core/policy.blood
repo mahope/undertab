@@ -30,6 +30,9 @@ pub enum Action {
     /// can ask for this: the extension does, and stops the download unless it is allowed.
     Receive
     Script
+    /// Presses the button in a box about cookies that leaves only the necessary ones. No agent can ask
+    /// for this either: the extension does it when it meets such a box.
+    Consent
 }
 
 /// Not an `Option`: a missing limit must never read as no limit.
@@ -152,6 +155,8 @@ pub enum Refusal {
     /// A download link must go through `Download`.
     UseDownload
     TooManyAsks
+    /// The button may do more than leave only the necessary cookies.
+    NotNecessary
     /// The approval was for something else, is used, or has expired.
     ApprovalVoid
 }
@@ -309,7 +314,7 @@ priv fn names_target(d: Deed) -> bool {
     match d.target {
         .Some(t) => !t.element.is_empty()
         .None => match d.action {
-            .Check | .Click | .Submit | .Upload => false
+            .Check | .Click | .Submit | .Upload | .Consent => false
             // A download by address is tied to the address.
             .Download => !d.detail.is_empty()
             _ => true
@@ -352,6 +357,7 @@ priv fn refuse(s: State, d: Deed, now: u64) -> Option<Refusal> {
     if d.action is .Receive { if judge_file(s, agent, d.detail) is .Some(why) { return .Some(why) } }
     if d.target is .Some(t) {
         if judge_target(s, agent, t) is .Some(why) { return .Some(why) }
+        if d.action is .Consent && !only_necessary(t) { return .Some(.NotNecessary) }
         if t.download && d.action is .Click { return .Some(.UseDownload) }
     }
     if d.action is .Script && !may_script(agent, d.touches, now) { return .Some(.ScriptOff) }

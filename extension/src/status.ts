@@ -84,6 +84,8 @@ export interface Messages {
   /** The browser asks where to save each file, so agents download nothing. `tryDownloads` takes that back. */
   asksWhere: [object, boolean]
   tryDownloads: [object, boolean]
+  necessaryCookies: [object, boolean]
+  setNecessaryCookies: [{ on: boolean }, boolean]
   language: [object, Language]
   setLanguage: [{ language: Language }, boolean]
   history: [{ limit: number; before?: number }, Entry[]]

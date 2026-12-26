@@ -1,0 +1,151 @@
+/// Which button in a box about cookies leaves only the necessary ones. It is pressed without anybody being
+/// asked, so whatever is not known to do that is left alone. As for `click_asks`, a page can lie about itself.
+namespace policy
+
+/// The cookies a site works without asking for, and what may stand around them on a button.
+const NECESSARY: str = """
+necessary
+essential
+nødvendige
+påkrævede
+"""
+
+/// Without one of these it could be the heading of a list: `Necessary cookies`.
+const TAKING: str = """
+only
+just
+accept
+allow
+use
+continue with
+proceed with
+kun
+accepter
+tillad
+brug
+fortsæt med
+"""
+
+const AROUND_NECESSARY: str = """
+strictly
+technically
+the
+cookies
+cookie
+strengt
+teknisk
+de
+"""
+
+const REFUSING: str = """
+reject
+decline
+deny
+refuse
+afvis
+afslå
+"""
+
+/// What is refused. All of it leaves the necessary ones, which no site asks about.
+const REFUSED: str = """
+all but necessary
+all but essential
+all except necessary
+all except essential
+all non essential
+all non necessary
+all optional
+all additional
+non essential
+non necessary
+unnecessary
+optional
+additional
+all
+alle undtagen nødvendige
+alle på nær nødvendige
+alle ikke nødvendige
+alle valgfrie
+ikke nødvendige
+unødvendige
+valgfrie
+alle
+"""
+
+/// The same said as a whole.
+const WITHOUT_ACCEPTING: str = """
+continue without accepting
+continue without agreeing
+fortsæt uden at acceptere
+fortsæt uden accept
+"""
+
+/// What a box says that asks about cookies. A link to a policy says less.
+const ASKING: str = """
+use cookies
+uses cookies
+using cookies
+use of cookies
+cookies to
+cookies for
+accept cookies
+accept all cookies
+allow cookies
+allow all cookies
+such as cookies
+our own cookies
+third party cookies
+bruger cookies
+bruger egne cookies
+såsom cookies
+tredjepartscookies
+anvender cookies
+benytter cookies
+brug af cookies
+cookies til
+accepter cookies
+accepter alle cookies
+tillad cookies
+tillad alle cookies
+"""
+
+/// The other answer. `Approve all` and `Reject all` are about something else.
+const ACCEPTING: str = """
+accept
+allow
+agree
+accepter
+tillad
+godkend
+"""
+
+/// Whether pressing `t` leaves only the necessary cookies, and does nothing else.
+pub fn only_necessary(t: Target) -> bool {
+    // A list or a switch called `Only necessary` may still need something else to be pressed.
+    if !(t.kind is .Button | .Submit | .Link | .Other) || (t.kind is .Link && leads_somewhere(t.href)) { return false }
+    if t.unnamed_image || hides_something(t.text) || hides_something(t.name) { return false }
+    // What the user or the agent has written would be sent along.
+    if t.form is .Form { changed, password, .. } && (changed || password) { return false }
+    // `Reject all and subscribe for 29 kr.` has other words. A box with a price may mean the same without them.
+    if !words(t.context).contains(" cookie") || has_price(t.context) { return false }
+    let labels: Vec<str> = []
+    // Several names of one element come with ` / ` between them.
+    for text in [t.text.clone(), t.name.clone()] {
+        for part in text.split(" / ") { let label = words(part); if !is_blank(label) { labels.push(label) } }
+    }
+    let alone = is_only_about_cookies(t.context)
+    let asks = has_any(words(t.context), ASKING) && has_any(words(t.context), ACCEPTING)
+    all(labels, { l => takes_necessary(l) || refuses(l, alone, asks) })
+}
+
+priv fn takes_necessary(label: str) -> bool {
+    has_any(label, NECESSARY) && has_any(label, TAKING) && is_blank(without(without(without(label, TAKING), AROUND_NECESSARY), NECESSARY))
+}
+
+/// `alone`: the box is known to be about nothing but cookies. Elsewhere `Decline` may answer something else.
+/// `asks`: it asks whether cookies may be used. Without that, `Reject all` may be about whatever else is there.
+priv fn refuses(label: str, alone: bool, asks: bool) -> bool {
+    if is_blank(without(label, WITHOUT_ACCEPTING)) { return alone || asks }
+    if !starts_with_any(label, REFUSING) || !is_blank(without(without(without(label, REFUSED), REFUSING), "cookies\ncookie")) { return false }
+    alone || has_any(label, "cookies\ncookie") || (asks && has_any(label, REFUSED))
+}

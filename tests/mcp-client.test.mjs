@@ -10,7 +10,7 @@ import { HOST } from "./host.mjs"
 import { envOf, MODERN, startServer, until, VERSIONS, words } from "./mcp.mjs"
 
 const helper = await key(), MINUTE = 60_000
-const welcome = { v: 2, type: "welcome", session: "abc" }
+const welcome = { v: 3, type: "welcome", session: "abc" }
 const clients = new Set()
 after(async () => { for (const c of clients) await c.close().catch(() => {}); assert.ok(printed.length > 20); assert.deepEqual(leaks(), [], "a secret came out") })
 
@@ -94,8 +94,8 @@ describe("what takes time", { concurrency: true, timeout: 85_000 }, () => {
     if (m.type === "hello") return reply(welcome)
     const { id, do: action } = JSON.parse(m.body)
     if (action === "cancel") return
-    reply({ v: 2, type: "waiting", id, reason: "final_word", expiresInMs: 300_000 })
-    setTimeout(() => reply({ v: 2, type: "result", id, ...answer }), ms)
+    reply({ v: 3, type: "waiting", id, reason: "final_word", expiresInMs: 300_000 })
+    setTimeout(() => reply({ v: 3, type: "result", id, ...answer }), ms)
   }
 
   test("waiting for the user becomes progress for those who ask, and does not use up the call's time", async () => {

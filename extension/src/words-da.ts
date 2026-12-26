@@ -106,6 +106,7 @@ export const da: Words = {
     from: { user: "Det har du selv bestemt.", under: (site) => `Det har du bestemt for ${site}.`, group: (title) => `Det er i gruppen »${title}«.`, none: "Det er ikke på nogen liste." }, close: "Luk det", open: "Åbn det", openAt: (site) => `Åbn ${site}`, forget: "Fortryd mit valg",
     groups: "Grupper af websteder", groupClosed: "Lukket", groupOpen: "Åben", openGroup: "Åbn", closeGroup: "Luk", count: (n) => many(n, "websted", "websteder"), groupsNow: (closed, open) => `${closed} lukkede, ${open} åbne`, yours: "Dine egne valg",
     clicksText: "Nogle sider reagerer ikke på et klik fra en udvidelse. Et klik gennem browseren selv virker dér, men det kan tage tastaturet fra dig, mens du skriver. Derfor er det slået fra, til du slår det til for et websted. Uden det giver agenten dig fanen.",
+    cookies: "Vælg kun de nødvendige cookies", cookiesText: "Når en side spørger en agent om cookies, trykker Undertab på knappen for kun de nødvendige eller den, der afviser alle. Findes sådan en knap ikke, får boksen lov at stå, og agenten får det at vide.",
     asksWhere: "Agenter kan ikke hente filer", asksWhereText: "Browseren spørger, hvor hver fil skal gemmes, og den boks ville åbne oven på det, du laver. Slå først spørgsmålet fra i browserens egne indstillinger for downloads.", tryDownloads: "Lad agenter hente filer igen",
     clicksAdd: "Slå til for et websted", clicksNone: "Slået fra alle steder", clicksOn: (sites) => `Slået til for ${list(sites)}`, turnOn: "Slå til", turnOff: "Slå fra",
     languages: { auto: "Samme som browseren", en: "English", da: "Dansk" }, intro: "Se introduktionen igen", more: "Sjældent nødvendigt",
@@ -127,11 +128,11 @@ export const da: Words = {
     and: list,
     actions: {
       open: "Åbnede en side", list: "Så sine faner igennem", close: "Lukkede fanen", handoff: "Gav dig fanen", read: "Læste siden", wait: "Ventede på siden", screenshot: "Tog et billede", fill: "Skrev", select: "Valgte i en liste", check: "Ændrede et kryds", click: "Klikkede på", submit: "Sendte en formular",
-      upload: "Uploadede", download: "Downloadede", script: "Kørte kode",
+      upload: "Uploadede", download: "Downloadede", script: "Kørte kode", consent: "Valgte kun de nødvendige cookies",
     },
     tried: {
       open: "Prøvede at åbne en side", list: "Prøvede at se sine faner", close: "Prøvede at lukke fanen", handoff: "Prøvede at give dig fanen", read: "Prøvede at læse siden", wait: "Ventede på siden", screenshot: "Prøvede at tage et billede", fill: "Prøvede at skrive", select: "Prøvede at vælge i en liste", check: "Prøvede at ændre et kryds", click: "Prøvede at klikke på", submit: "Prøvede at sende en formular",
-      upload: "Prøvede at uploade", download: "Prøvede at downloade", script: "Prøvede at køre kode",
+      upload: "Prøvede at uploade", download: "Prøvede at downloade", script: "Prøvede at køre kode", consent: "Prøvede at vælge kun de nødvendige cookies",
     },
     did: {
       approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte", pause: (agent) => `Du satte ${agent} på pause`, admit: (agent) => `Du lukkede ${agent} ind`, renew: (agent) => `Du gav ${agent} en ny nøgle`, turn_away: (agent) => `Du lukkede ikke ${agent} ind`, unpause: (agent) => `Du lod ${agent} fortsætte`,

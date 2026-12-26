@@ -31,7 +31,7 @@ const exact = (secret, fields) => JSON.parse(JSON.stringify(signed(secret, field
 test("a signed call is carried out, and its answer has its id", async () => {
   const s = start(), session = await s.hello()
   assert.match(session, /^[A-Za-z0-9_-]{22}$/)
-  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 2, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
+  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 3, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
 })
 
 test("nobody is let in without the right key, and never twice with the same count", async () => {
@@ -67,7 +67,7 @@ test("another version is told which one works", async () => {
   const s = start()
   for (const m of [{ v: 1, type: "hello" }, { do: "open", url: "https://shop.example/" }, 1, null, [], "x"]) {
     const { error } = await s.send(m)
-    assert.deepEqual([error.code, error.supported], ["unsupported_version", [2]])
+    assert.deepEqual([error.code, error.supported], ["unsupported_version", [3]])
   }
 })
 
@@ -117,6 +117,22 @@ test("steps that end before the last say how far they got", async () => {
   const s = start(async (work) => { work.progress = { done: 1, of: 3, unsure: true }; work.begin(); throw new Failure("not_found", "step 2 of 3, click: element not found") }), session = await s.hello()
   const { error } = await s.send(exact(a.secret, { session, body: { id: "1", do: "steps", tab: 1, steps: Array(3).fill({ do: "click", ref: "e1" }) } }))
   assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, { done: 1, of: 3, unsure: true }])
+})
+
+test("steps that went on after a failure say what became of each", async () => {
+  const progress = { done: 1, of: 6, unsure: false, failed: [{ step: 2, code: "not_found" }, { step: 4, code: "not_kept" }], also: [3], skipped: [5, 6] }
+  const s = start(async (work) => { work.progress = progress; work.begin(); throw new Failure("not_found", "step 2 of 6, fill: element not found; step 4 of 6, select: not kept") }), session = await s.hello()
+  const { error } = await s.send(exact(a.secret, { session, body: { id: "1", do: "steps", tab: 1, steps: Array(6).fill({ do: "click", ref: "e1" }) } }))
+  assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, progress])
+})
+
+test("a call that is cut off after a failure accounts for the steps that were left", async () => {
+  const s = start(async (work) => { work.progress = { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4], begun: 5 }; work.begin(); await new Promise(() => {}) }), session = await s.hello()
+  void s.send(exact(a.secret, { session, body: { id: "long", do: "steps", tab: 1, steps: Array(7).fill({ do: "click", ref: "e1" }) } }))
+  await turn()
+  await s.send(exact(a.secret, { session, seq: 2, body: { id: "c", do: "cancel", call: "long" } }))
+  const { error } = s.answers.find((m) => m.id === "long")
+  assert.deepEqual([error.code, error.steps], ["cancelled", { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4, 6, 7], begun: 5 }])
 })
 
 test("an agent can cancel its own calls from another connection, and nobody else's", async () => {

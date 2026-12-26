@@ -38,7 +38,7 @@ test "only one complete JSON value is accepted" {
 }
 
 test "the host's own refusal is in the form of the protocol" {
-    assert refusal_message("invalid_json", "why") == "{\"v\":2,\"type\":\"result\",\"ok\":false,\"error\":{\"code\":\"invalid_json\",\"message\":\"why\",\"sent\":false}}"
+    assert refusal_message("invalid_json", "why") == "{\"v\":3,\"type\":\"result\",\"ok\":false,\"error\":{\"code\":\"invalid_json\",\"message\":\"why\",\"sent\":false}}"
 }
 
 test "a reply names its client and keeps the body as sent" {

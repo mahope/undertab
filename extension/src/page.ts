@@ -1,7 +1,7 @@
 /** The one way in to the page scripts. Loaded last, see `page-access.ts`. */
 namespace Page {
   export interface Ask {
-    do: "find" | "text" | "read" | "inspect" | "look" | "user" | "mark" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "submit" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus" | "masks" | "around" | "upload"
+    do: "find" | "text" | "read" | "inspect" | "look" | "user" | "mark" | "watch" | "fill" | "select" | "check" | "checked" | "click" | "submit" | "seen" | "arm" | "disarm" | "point" | "outward" | "focus" | "masks" | "around" | "upload" | "cookies"
     /** From an outline, or a CSS selector that takes the first match. */
     ref?: string
     selector?: string
@@ -38,6 +38,11 @@ namespace Page {
     code?: string
     /** The page can make it possible by itself. */
     soon?: true
+    /** Something else lies over the element. */
+    covered?: true
+    /** For "cookies": whether a box asks about them, and the buttons there that may take only the necessary ones. */
+    asks?: boolean
+    choices?: (Facts & { ref: string })[]
     /** For "find" and "text": it is on the page. */
     there?: boolean
     /** For "find": it is not there, and the page is still being written. */
@@ -74,6 +79,7 @@ namespace Page {
     if (ask.do === "mark") { markSecrets(); return {} }
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
     if (ask.do === "masks") return masks()
+    if (ask.do === "cookies") return cookieBox()
     if (ask.do === "around") return around(ask.index!, ask.boxes!)
     if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)

@@ -1,6 +1,6 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
 import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
-import { Calls, Failure, type Fields, type Note, type Outcome, type Work } from "./calls.js"
+import { Calls, Failure, type Fields, type Note, type Outcome, type Progress, type Work } from "./calls.js"
 import { endCode, runCode } from "./code.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
@@ -64,6 +64,13 @@ async function noted(work: Work): Promise<void> {
   begun.set(work, writing)
   await writing
 }
+/** Ends what was written down of an attempt that did nothing, before the same call tries again. */
+async function unfinished(work: Work, code: string): Promise<void> {
+  const n = await begun.get(work)
+  if (n === undefined) return
+  await keep({ ...asEntry(work, { ok: false, code, sent: false, ms: 0 }), n })
+  begun.delete(work)
+}
 async function finished(work: Work, outcome: Outcome): Promise<void> {
   doings.over(work, outcome.ok ? "ok" : outcome.code!)
   const n = await begun.get(work)?.catch(() => undefined)
@@ -97,6 +104,10 @@ const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefine
 
 /** After a click: how long what the page fetches because of it is waited for, and a page that it leads to. */
 const FETCHING_MS = 2000, LEADING_MS = 10_000
+/** How long a frame is asked whether it holds a box about cookies. One that is busy is passed over. */
+const COOKIES_MS = 1000
+/** How long a box that has been answered gets to go away. Many fade out. */
+const FADING_MS = 3000
 /** A page that has shown something and then not changed for this long is not waited for, though something is still on its way. */
 const SHOWN_MS = 400
 /** A page is done with something when it has not changed for this long, and one that never rests is not waited for longer than the other. */
@@ -115,10 +126,15 @@ async function patient<T>(work: Work, attempt: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. */
-export async function act(work: Work, request: Omit<Request, "where">, token?: string): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
+/** Looks, judges, asks if need be, and acts. `token`, for the tests: only if the element is still what was looked at then. `seen`: it has been looked at already. `among`: only in one of these documents. */
+export async function act(work: Work, request: Omit<Request, "where">, token?: string, seen?: Seen, among?: Set<string>): Promise<{ answer: Page.Answer; at: number; kept: () => Promise<boolean>; look: () => Promise<string[]> } | undefined> {
   const target = await allow(work, "Fill"), whole: Request = { ...request, where: whereOf(work) }, r = await rules
-  const allowed = await decide(work, target, r, questions!, () => patient(work, lookAt(work, target, whole)), () => noted(work))
+  const look_ = async () => {
+    const there = seen ?? await patient(work, lookAt(work, target, whole))
+    if (among && there && !among.has(there.deed.document)) throw new Failure("page_gone", `${COOKIES_CHOSEN}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
+    return there
+  }
+  const allowed = await decide(work, target, r, questions!, look_, () => noted(work))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
   const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
@@ -155,11 +171,79 @@ async function outcome(work: Work, page: string, since: number, kept: boolean, c
 }
 const addressOf = async ({ fields }: Work) => (await chrome.tabs.get(fields.tab as number).catch(() => undefined))?.url ?? ""
 export async function clickOn(work: Work, { real = false, token }: { real?: boolean; token?: string } = {}): Promise<object> {
-  const tab = work.fields.tab as number, page = await addressOf(work), net = traffic(tab)
-  try {
-    const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token))!
-    return { ...(await outcome(work, page, at, await kept(), answer.click!, net, look)), opened: await openedFrom(tab, at) }
-  } finally { net.end() }
+  const tab = work.fields.tab as number
+  const once = async (among?: Set<string>) => {
+    const page = await addressOf(work), net = traffic(tab)
+    try {
+      const { answer, at, kept, look } = (await act(work, { action: "Click", what: real ? "real" : "click" }, token, undefined, among))!
+      return { ...(await outcome(work, page, at, await kept(), answer.click!, net, look)), opened: await openedFrom(tab, at) }
+    } finally { net.end() }
+  }
+  try { return await once() } catch (e) {
+    // It was only looked at, so nothing has been pressed yet.
+    if (!(e instanceof Failure && e.covered)) throw e
+    // An answer can load the page again, and then what has been filled in is gone.
+    const among = new Set((await survey(await allow(work, "Read"))).map((f) => f.document)), cookies = await answerCookies(work, tab)
+    if (cookies === "left") throw new Failure(e.code, `${e.message}. ${COOKIES_LEFT}`)
+    if (!cookies) throw e
+    for (const until = Date.now() + FADING_MS; ;) {
+      await unfinished(work, e.code)
+      try { return { ...(await once(among)), cookies } } catch (again) {
+        if (!(again instanceof Failure && again.covered)) throw again
+        // Once it has been written down, the user may have been asked, and is not asked over and over.
+        if (begun.has(work) || Date.now() > until) throw new Failure(again.code, `${COOKIES_CHOSEN}, but ${again.message}`)
+        await new Promise((r) => setTimeout(r, 150))
+        work.signal.throwIfAborted()
+      }
+    }
+  }
+}
+
+// ---- Boxes about cookies
+
+const COOKIES_LEFT = "There is a box about cookies too, and it was left: no button was pressed that is known to take only the necessary ones and that did so. If it is in the way, use handoff"
+const COOKIES_CHOSEN = "A box about cookies was answered with only the necessary ones"
+/** The button pressed last in each tab. While its box fades out it can still be found, and it is not pressed again. */
+const chosen = new Map<number, { ref: string | undefined; at: number }>()
+/**
+ * Presses the button for only the necessary cookies, if a box asks and the user has left this on. "left": there is a box, and
+ * no button that the core knows to do that. Then nothing is pressed. Nobody is asked, and it is written down by itself.
+ */
+async function answerCookies(work: Work, tab: number): Promise<"necessary" | "left" | undefined> {
+  if (!(await readSettings()).necessaryCookies) return undefined
+  let asks = false, sent = false
+  // Answering again does no harm, so the call does not count it as something that has been sent.
+  const step: Work = { ...work, action: "consent", fields: { tab }, note: {}, more: false, follows: false, careful: false, release: () => {}, begin: () => { work.signal.throwIfAborted(); sent = true } }
+  const target = await allow(step, "Read"), { core } = await rules
+  const open = (await survey(target)).filter((f) => !f.why), looks = await Promise.all(open.map((frame) => askPage(target, frame, { do: "cookies" }, COOKIES_MS).catch(() => ({}) as Page.Answer)))
+  asks = looks.some((l) => l.asks)
+  for (const [i, { choices = [] }] of looks.entries()) {
+    const frame = open[i]!
+    for (const { ref, token, newTab, deed: { target: element, page } } of choices) {
+      const seen: Seen = { frame, place: frame.touches, token, newTab, deed: { agent: work.agent, action: "Consent", tab, document: frame.document, touches: frame.touches, target: element, page, detail: "" } }
+      if (refusal(core, seen.deed)) continue
+      const last = chosen.get(tab)
+      if (last && last.ref === ref && Date.now() - last.at < FADING_MS) return "necessary"
+      step.fields = { tab, ref }
+      step.note.label = (element.text || element.name).slice(0, 200)
+      const from = Date.now(), address = await addressOf(step), net = traffic(tab)
+      const over = (outcome: Omit<Outcome, "ms">) => finished(step, { ...outcome, ms: Date.now() - from }).catch((e) => console.error("the history cannot be written:", e))
+      try {
+        const { answer, at, kept, look } = (await act(step, { action: "Click", what: "click" }, token, seen))!
+        const { changed } = await outcome(step, address, at, await kept(), answer.click!, net, look)
+        void over({ ok: true, sent: true })
+        if (changed) chosen.set(tab, { ref, at: Date.now() })
+        return changed ? "necessary" : "left"
+      } catch (e) {
+        // A box in a frame of its own often takes the frame with it when it is answered.
+        const gone = sent && e instanceof Failure && e.code === "page_gone" && !work.signal.aborted && !!(await addressOf(step))
+        void over(gone ? { ok: true, sent } : { ok: false, code: e instanceof Failure ? e.code : "failed", sent })
+        work.signal.throwIfAborted()
+        return gone ? "necessary" : "left"
+      } finally { net.end() }
+    }
+  }
+  return asks ? "left" : undefined
 }
 
 // ---- What an answer says of the page
@@ -283,10 +367,11 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     try {
       const loading = await loaded(tab, signal), file = ledToFile(tab, (url) => refusal(r.core, deed(agent, "Read", tab, [url])))
       if (file) throw file
+      const cookies = await answerCookies({ ...work, fields: { tab } }, tab).catch(() => { signal.throwIfAborted(); return undefined })
       const { url, title } = await chrome.tabs.get(tab)
       // The page may have led somewhere else, and nothing from a refused one goes out.
       must(deed(agent, "Read", tab, [url ?? ""]))
-      return { tab, url, title, loading }
+      return { tab, url, title, loading, ...(cookies && { cookies }) }
     // Another call may have given it to the user meanwhile, and then it is theirs.
     } catch (e) { if (r.holds(agent, tab)) await chrome.tabs.remove(tab).catch(() => {}); throw e }
   },
@@ -406,43 +491,69 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   },
 }
 
-/** One after another, each judged and noted as a call of its own. The first that fails is the last. */
+/** Steps that only fill something in, and codes that say that one could not be, and nothing more. */
+const FILLS = new Set(["fill", "select", "check"]), COULD_NOT = new Set(["not_found", "not_supported", "not_kept"])
+/**
+ * One after another, each judged and noted as a call of its own. When a field cannot be filled in, the other fields still are.
+ * Whatever may rest on what failed is not done: nothing is clicked, sent or waited for after it, and nothing final is done.
+ */
 async function steps(work: Work): Promise<unknown> {
-  const all = work.fields.steps as ({ do: string } & Fields)[], { tab } = work.fields, progress: NonNullable<Work["progress"]> = { done: 0, of: all.length, unsure: false }
+  const all = work.fields.steps as ({ do: string } & Fields)[], { tab } = work.fields, progress: Progress = { done: 0, of: all.length, unsure: false }
   work.progress = progress
   /** Clicks after which nothing was seen to change, and tabs that opened. */
   const unchanged: number[] = [], unclicked: number[] = [], opened: number[] = []
-  let changes: string[] | undefined, loading = false
-  for (const { do: action, ...fields } of all) {
+  let changes: string[] | undefined, loading = false, cookies: string | undefined
+  /** What the call fails with once the others have had their turn: the first failure, in the words of them all. */
+  let first: { code: string; needs: Work["needs"] } | undefined, end = false
+  /** Whether a step has found its element. Then a field that is not there is not missing because the page wants a login. */
+  let found = false
+  const words: string[] = [], failed = new Set<string>(), nameOf = ({ ref, selector, frame }: Fields) => JSON.stringify([ref, selector, frame])
+  for (const [i, { do: action, ...fields }] of all.entries()) {
+    const number = i + 1
     work.signal.throwIfAborted()
+    if (first && (end ||= !FILLS.has(action)) || failed.has(nameOf(fields))) { progress.skipped!.push(number); continue }
     // What only the user can do was seen while the step before waited, and that is over.
     work.needs = undefined
     const from = Date.now()
     let sent = false
-    const step: Work = { ...work, action, more: progress.done + 1 < progress.of, follows: progress.done > 0, fields: { ...fields, tab }, note: {}, release: () => {}, begin: () => { work.begin(); sent = progress.unsure = true } }
+    const begun = () => { work.begin(); sent = true; if (first) progress.begun = number; else progress.unsure = true }
+    const step: Work = { ...work, action, more: number < progress.of, follows: i > 0, careful: !!first, fields: { ...fields, tab }, note: {}, release: () => {}, begin: begun }
     // The time limit is that of the whole call, and it says what is needed when a step runs into it.
     Object.defineProperty(step, "needs", { get: () => work.needs, set: (needs: Work["needs"]) => { work.needs = needs } })
     const over = (outcome: Partial<Outcome> = {}) => finished(step, { ok: true as boolean, sent, ms: Date.now() - from, ...outcome }).catch((e) => console.error("the history cannot be written:", e))
     try {
-      const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[]; unclicked?: boolean; loading?: boolean }
+      const value = await carryOut(step) as { changed?: boolean; changes?: string[]; opened?: number[]; unclicked?: boolean; loading?: boolean; cookies?: string }
       void over()
       work.note.site = step.note.site ?? ""
-      progress.done++
-      progress.unsure = false
-      if (value.changed === false) unchanged.push(progress.done)
-      if (value.unclicked) unclicked.push(progress.done)
+      found = true
+      if (first) { progress.also!.push(number); delete progress.begun } else { progress.done++; progress.unsure = false }
+      if (value.changed === false) unchanged.push(number)
+      if (value.unclicked) unclicked.push(number)
+      cookies ??= value.cookies
       // Something else was done after the click, so what came of it is not all there is to tell.
-      const last = progress.done === progress.of
+      const last = number === progress.of
       changes = last && value.changes?.length ? value.changes : undefined
       loading = last && !!value.loading
       opened.push(...value.opened ?? [])
     } catch (e) {
-      const { code = "failed", message = String(e), needs } = e as Partial<Failure>
-      void over({ ok: false, code: e instanceof Failure ? code : "failed" })
-      throw new Failure(e instanceof Failure ? code : "failed", `step ${progress.done + 1} of ${progress.of}, ${action}: ${message}`, needs ?? step.needs)
+      // The call has its answer already, and this step was cut off.
+      if (work.signal.aborted) { void over({ ok: false, code: e instanceof Failure ? e.code : "failed" }); throw e }
+      const { code, message, needs = step.needs } = e instanceof Failure ? e : { code: "failed", message: String(e) }
+      if (code === "skipped") { doings.over(step, "ok"); progress.skipped!.push(number); continue }
+      void over({ ok: false, code })
+      delete progress.begun
+      first ??= { code, needs }
+      ;(progress.failed ??= []).push({ step: number, code })
+      progress.also ??= []; progress.skipped ??= []
+      words.push(`step ${number} of ${progress.of}, ${action}: ${message}`)
+      failed.add(nameOf(fields))
+      found ||= COULD_NOT.has(code) && code !== "not_found"
+      // A click may have been what brings the next page, and a refusal or a login is not about one field.
+      end ||= !FILLS.has(action) || !COULD_NOT.has(code) || (!!needs && !found)
     }
   }
-  return { done: progress.done, ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(unclicked.length && { unclicked }), ...(opened.length && { opened }) }
+  if (first) throw new Failure(first.code, words.join("; "), first.needs)
+  return { done: progress.done, ...(cookies && { cookies }), ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(unclicked.length && { unclicked }), ...(opened.length && { opened }) }
 }
 
 async function carryOut(work: Work): Promise<unknown> {

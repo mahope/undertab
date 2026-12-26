@@ -1,4 +1,4 @@
-# Protocol, version 2
+# Protocol, version 3
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
@@ -29,7 +29,7 @@ Client to host on loopback, and host to browser on standard input and output, us
 
 The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}`, after everything that client had asked for. A false `gone` can only cancel something.
 
-What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 2, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
+What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 3, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
 
 A client keeps its writing side open until it has its answers. If the connection ends first, the call has failed and its result is unknown. A client never reports success then, and does not repeat a final action by itself.
 
@@ -37,7 +37,7 @@ A client keeps its writing side open until it has its answers. If the connection
 
 ## Versions
 
-Every message between client and extension has `"v": 2`. The extension answers another version with `unsupported_version` and `"supported": [2]`, whatever else the message holds.
+Every message between client and extension has `"v": 3`. The extension answers another version with `unsupported_version` and `"supported": [3]`, whatever else the message holds.
 
 - A receiver ignores fields it does not know in *answers* and refuses them in *calls* (`bad_request`). A rule sent to an extension too old to know it must not be dropped in silence.
 - New answer fields and new error codes do not change the version. A client treats an unknown error code as a refusal. A new action, a new call field or a changed meaning does.
@@ -45,6 +45,7 @@ Every message between client and extension has `"v": 2`. The extension answers a
 | Version | New |
 |---|---|
 | 2 | `steps`. `find` and `full` in `read`, which cuts long texts and leaves out where most links lead unless asked. Answers tell what is on the page after the call. The line that is signed still begins with `undertab-call-1`: what is signed has not changed |
+| 3 | `steps` fills in the other fields after one that cannot be, where version 2 ended at the first failure. The error then has `failed`, `also` and `skipped`. The program and the extension have to be updated together |
 
 ## A connection
 
@@ -58,8 +59,8 @@ client                               extension
 ```
 
 ```json
-{ "v": 2, "type": "hello" }
-{ "v": 2, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
+{ "v": 3, "type": "hello" }
+{ "v": 3, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
 ```
 
 The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again. A new hello on the same connection also ends the session before it and cancels its calls.
@@ -67,7 +68,7 @@ The session is a random challenge for this connection. It ends with the connecti
 **A client checks the session before it signs:** 1 to 64 letters, digits, `-` and `_`. The session comes through the host. With line breaks in it, a false host could make one signature read as being for another `seq` and `body`.
 
 ```json
-{ "v": 2, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
+{ "v": 3, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
   "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"k3m9xa-14\"}", "mac": "…" }
 ```
 
@@ -129,9 +130,9 @@ client                               extension                    host
 ```
 
 ```json
-{ "v": 2, "type": "knock", "session": "c2Vzc2lvbi1leGFtcGxl", "agent": "mail-helper" }
-{ "v": 2, "type": "waiting", "reason": "user_lets_in", "expiresInMs": 300000 }
-{ "v": 2, "type": "let_in", "file": "/home/you/.config/undertab/mail-helper.key" }
+{ "v": 3, "type": "knock", "session": "c2Vzc2lvbi1leGFtcGxl", "agent": "mail-helper" }
+{ "v": 3, "type": "waiting", "reason": "user_lets_in", "expiresInMs": 300000 }
+{ "v": 3, "type": "let_in", "file": "/home/you/.config/undertab/mail-helper.key" }
 ```
 
 **The knock is not signed, so it can do one thing:** put a question with a name in it. A field more, or a name that breaks the rule for names, is `bad_request`, and nobody is asked. Nothing else about the sender is shown. A connection has one knock at a time. An extension from before this answers `bad_request`, and the client says that it is too old.
@@ -189,7 +190,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 
 | `do` | Fields | `value` in the result | Level |
 |---|---|---|---|
-| `open` | `url`. `find`, optional: of the page tell only the lines with this text, as for `read` | `tab`, `url`, `title`, `loading`, `missing` | read |
+| `open` | `url`. `find`, optional: of the page tell only the lines with this text, as for `read` | `tab`, `url`, `title`, `loading`, `missing`, `cookies` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own. One that the user has says `withUser: true`, with `url` and `title` empty | read |
 | `close` | | | read |
 | `handoff` | `message`, required, 1 to 500 characters: what the user should do | `back` | read |
@@ -199,12 +200,12 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose, more than one only in a list that takes several | `selected` | write |
 | `check` | element, `checked` | `checked` | write or final |
-| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `unclicked`, `loading`, `opened`: new tabs | write or final |
+| `click` | element, `position`: `{x, y}` from its corner, optional. `real`: with the browser's own input, optional | `sent`, `changed`, `changes`, `unclicked`, `loading`, `opened`: new tabs, `cookies` | write or final |
 | `submit` | element: the form or anything in it | `sent`, `changed`, `changes`, `loading` | final |
 | `upload` | element, `files`: `[{name, mime, data}]`, `data` in base64, `name` without a path | `files`: `[{name, size}]` that the field holds, and `emptied: true` if it holds none | final |
 | `download` | element, or `url`: the full address of the file | `name`, `size` | final |
 | `script` | `code`, `frame` optional | `returned`, as JSON | write, and a right of its own |
-| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `unclicked`: of clicks that were only a press, `opened`: new tabs | that of each step |
+| `steps` | `steps`: 1 to 50 of `fill`, `select`, `check`, `click`, `submit` and `wait`, each as `{do, …}` with its own fields but no `tab` or `timeoutMs`. No `wait` for `"user"` | `done`: how many. `changes` and `loading`: of the last click, `unchanged`: the numbers of clicks after which nothing was seen to change, `unclicked`: of clicks that were only a press, `opened`: new tabs, `cookies` | that of each step |
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
@@ -249,23 +250,38 @@ An element that only looks different now is in `now` alone. After a restart of t
 
 1. Each step is judged when its turn comes, on the page as it is then, and asked about if it must be. A yes is for one step.
 2. Each has a record of its own in the history, written before it is carried out. The call itself has none.
-3. The first that fails, is refused or is denied ends the call. The error is that of the step, `message` begins with its number, and `steps` says how far it got: `{"done": 2, "of": 5, "unsure": false}`. `unsure` is `true` if the next one may have been carried out. `sent` counts for all of them.
-4. `cancel`, stop, a handover and the call's time limit end it between two steps as well as within one. The time limit is for all steps together.
-5. If the fields of one step are wrong, the call is a `bad_request`, and none is begun.
-6. `waiting` comes once for each step that waits for the user.
+3. When a `fill`, `select` or `check` ends with `not_found`, `not_supported` or `not_kept`, the other fields are still filled in. Whatever may rest on the one that failed is skipped:
+   - the first `click`, `submit` or `wait` after it, and everything after that one, since a page may look different then
+   - a step on the same element, named in the same way
+   - a `check` that is final, also for an agent that is not asked. Nobody is asked about a step after a failure.
+
+   After any other failure all the rest is skipped: a refusal, a no from the user, a click that did not succeed, or a page that seems to ask for a login when none of the fields has been found. So no button that buys, sends or deletes is pressed on the strength of a step that failed. A page that sends by itself as a field is filled in does so here as well.
+4. A call with a failed step is an error, whatever else was carried out. `code` is that of the first failure, `message` has them all, each with its number, and `steps` accounts for every step: `{"done": 1, "of": 6, "unsure": false, "failed": [{"step": 2, "code": "not_found"}], "also": [3], "skipped": [4, 5, 6]}`. `done` counts those before the first failure, `also` has those that were carried out after it, and `unsure` is `true` if the first that failed may have been carried out. `sent` counts for all of them.
+5. `cancel`, stop, a handover and the call's time limit end it between two steps as well as within one, and then no more is tried. The time limit is for all steps together. The error is that of the ending. `failed` is only there if a step had failed before, `skipped` then has all that were left, and `begun` is the number of one that was under way.
+6. If the fields of one step are wrong, the call is a `bad_request`, and none is begun.
+7. `waiting` comes once for each step that waits for the user.
+
+**Boxes about cookies.** `open` answers a box that is there when the page has loaded, and `click` one that lies over what is to be clicked, also as a step. No other action looks for one.
+
+- The answer has `cookies: "necessary"` if the button for only the necessary cookies was pressed and the page changed. `"left"` says that there is a box, and that nothing was pressed or nothing changed, also when the agent may not write. A `click` on something under a box that is left fails, and its `message` says so.
+- The extension finds the box and its buttons. The policy core decides (`Consent`, in `core/cookies.blood`), from what the button and the box say: "Only necessary", "Kun nødvendige", or a refusal of all, such as "Reject all" and "Afvis alle", which leaves no more than the necessary ones. A refusal that does not name cookies counts only if the box says that it uses cookies and has a button that accepts, if the last thing said before the button is about cookies, and if every button in the box is called what such a button is called. The box is the nearest dialog, or what stays in place around the button and says something besides its buttons. English and Danish are known. A button that accepts more is never pressed, and neither is one that is unknown, a link to another page, a switch, or any button in a box that has a price in it, a field to write in, another box, the same button twice, or more text than can be read.
+- The user is not asked. It needs the same right to write as any click, and the site must be open to the agent. It is written down by itself in the history. An agent cannot ask for it as an action.
+- A click goes on when the box is gone, for up to three seconds. If the answer has loaded the page again, nothing is clicked, since what was filled in may be gone. The error is `page_gone`.
+- It does not count in `sent`: answering such a box twice does no harm.
+- The user can turn it off in the settings. Then boxes are left without a word, as in version 2.
 
 A click with the next step right after it is waited for until the page has what the click made it fetch, at most two seconds. If the next needs something that comes later, put a `wait` between them. A step after the first also waits up to two seconds for a button or a field that is disabled, and for a choice that is not in the list yet. A call by itself is answered at once.
 
 ## Results
 
 ```json
-{ "v": 2, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
-{ "v": 2, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
+{ "v": 3, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
+{ "v": 3, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
 `needs`, when it is there, names what only the user can do about it: `login`, `code`, `robot`, or `click` for a page that takes a click from nobody else. The `message` then suggests `handoff`. `steps`, for that action, is described above. `needs` comes with `not_found` for a `selector`, with `timeout` from `wait`, and with refused real clicks, and is a guess from what the page shows.
 
-`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [2]` in `error`.
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [3]` in `error`.
 
 A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
 
@@ -319,7 +335,7 @@ Each call has a connection of its own. Those that change the same tab are sent o
 1. The core answers `Ask` with a number. The extension keeps the call open and tells the client:
 
    ```json
-   { "v": 2, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
+   { "v": 3, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
    ```
 
    Nothing opens and nothing comes in front of what the user is doing. The extension's icon changes and gets a number, and there is a notification. The user opens the window.
@@ -339,7 +355,7 @@ An agent that is on its own gets `AllowFinal` with the same reason in place of `
 A login, a code or a check for robots is not the agent's to solve. It calls `handoff` with a message, and the call waits:
 
 ```json
-{ "v": 2, "type": "waiting", "id": "9", "reason": "user_has_tab" }
+{ "v": 3, "type": "waiting", "id": "9", "reason": "user_has_tab" }
 ```
 
 - There is no `expiresInMs`: the wait has no limit, and does not count in `timeoutMs`. A client may still give up. The tab stays with the user, and the agent can wait again with `wait` and `for: "user"`.
@@ -398,7 +414,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `stopped` | `true` after a stop. Anything but `false` or nothing at all is a stop |
 | `paused` | The names of the agents the user has paused. If it is there and is not a list of names, every call is refused |
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
-| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `language`: `auto`, `en` or `da`, and anything else is `auto` |
+| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `necessaryCookies`: whether boxes about cookies are answered, `true` unless the user has turned it off. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
 | `asksWhere` | `true` when the browser has turned out to ask where to save each file: its box was seen, or two files in a row got no name in time. Then nothing is downloaded. `"once"` after the first that got no name and no box was seen: the call ends with `timeout`, and the next download is tried |
 
@@ -425,6 +441,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
 | `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
 | `asksWhere`, `tryDownloads` | Whether downloads are refused because the browser asks where to save each file, and the user's word that it no longer does |
+| `necessaryCookies`, `setNecessaryCookies` | `on`. Whether boxes about cookies are answered with only the necessary ones |
 | `language`, `setLanguage` | The language of the windows. When it changes, every open window begins anew |
 | `history` | `limit`, `before`. Answer: records, the newest first. The history page does not use it: it reads the records from IndexedDB itself, so that ten thousand of them need not pass through the worker |
 

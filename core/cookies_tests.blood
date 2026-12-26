@@ -1,0 +1,100 @@
+namespace policy
+
+const BANNER: str = "Contoso og vores 842 partnere bruger cookies til at måle trafikken. Læs mere om skrædderne bag. Accepter alle"
+
+priv fn in_box(text: str, context: str) -> Target {
+    Target { kind: .Button, element: "e", text: text.clone(), name: "", href: "", download: false, context: context.clone(), form: .NoForm, unnamed_image: false, loose_changes: false }
+}
+
+test "the buttons that leave only the necessary cookies" {
+    for text in [
+        "Only necessary", "Only necessary cookies", "Necessary cookies only", "Use necessary cookies only", "Accept only essential cookies", "Allow strictly necessary cookies", "Accept necessary", "Essential only"
+        "Kun nødvendige", "Kun nødvendige cookies", "KUN NØDVENDIGE", "Accepter kun nødvendige", "Acceptér nødvendige cookies", "Tillad kun de nødvendige", "Brug kun nødvendige cookies", "Kun strengt nødvendige", "Fortsæt med nødvendige cookies"
+        "Reject all", "Decline all cookies", "Reject cookies", "Reject non-essential cookies", "Deny optional cookies", "Reject all but necessary", "Refuse additional cookies", "Continue without accepting"
+        "Afvis alle", "Afvis cookies", "Afvis alle cookies", "Afvis valgfrie cookies", "Afvis alle undtagen nødvendige", "Afvis ikke-nødvendige cookies", "Afslå alle", "Fortsæt uden at acceptere"
+    ] { expect(only_necessary(in_box(text, BANNER)), text) }
+}
+
+test "nothing else is taken for the necessary cookies alone" {
+    for text in [
+        "Accept all", "Accept", "Allow all cookies", "OK", "I agree", "Got it", "Accept all necessary and optional cookies", "Accept optional cookies", "Accept necessary and statistics", "Accept unnecessary"
+        "Accepter alle", "Accepter", "Tillad alle", "Tillad alle cookies", "Tillad valgte", "Forstået", "Accepter nødvendige og statistik", "Accepter ikke nødvendige", "Tillad unødvendige"
+        "Necessary", "Necessary cookies", "Nødvendige", "Nødvendige cookies", "Save my choices", "Allow selection", "Gem valg", "Customize", "Tilpas", "Cookie settings", "Close", "Luk", "✕", ""
+        "Reject necessary cookies", "Reject all and subscribe", "Reject all invitations", "Reject offer", "Afvis alle og betal", "Afvis tilbud", "Afvis alle fakturaer", "Do not reject all", "Delete all cookies"
+        "Reject", "Decline", "Afvis"
+    ] { expect(!only_necessary(in_box(text, BANNER)), text) }
+}
+
+test "a refusal without an object counts only where nothing else can be refused" {
+    for text in ["Reject", "Decline", "Deny", "Afvis"] {
+        expect(only_necessary(in_box(text, "Vi bruger cookies til statistik.")), text)
+        expect(!only_necessary(in_box(text, "Vi bruger cookies til statistik. Vil du have tilbuddet?")), text)
+    }
+}
+
+test "the box has to be about cookies, and to cost nothing" {
+    let t = in_box("Afvis alle", BANNER)
+    for context in ["", "Tre invitationer venter", "Vi bruger cookies. Uden cookies koster det 29 kr. om måneden", "Pay €2 or accept cookies"] {
+        expect(!only_necessary(Target { context: context.clone(), ..t.clone() }), context)
+        expect(!only_necessary(Target { text: "Kun nødvendige", context: context.clone(), ..t.clone() }), context)
+    }
+    for context in ["Cookieindstillinger", "We use cookies", "Læs vores cookiepolitik fra 2026"] { expect(only_necessary(Target { text: "Kun nødvendige", context: context.clone(), ..t.clone() }), context) }
+}
+
+test "a refusal of all counts only in a box that asks about cookies" {
+    for text in ["Reject all", "Afvis alle", "Decline all", "Reject optional", "Continue without accepting"] {
+        for context in [
+            "Requests 3 pending Approve all Reject all Cookie policy", "Three invitations. Accept all, Decline all. Cookie policy", "Tre anmodninger. Godkend alle, Afvis alle. Cookiepolitik"
+            "We use cookies on this site. Read more. Three requests", "Accept the terms. Cookie policy"
+        ] { expect(!only_necessary(in_box(text, context)), "$text: $context") }
+        expect(only_necessary(in_box(text, "Contoso and 842 partners use cookies to measure the traffic. Accept all")), text)
+    }
+    for context in [
+        "We and our partners store and/or access information on a device, such as cookies and process personal data. Accept all", "We rely on our own cookies at Contoso. Accept all", "Contoso sets third-party cookies. Accept all"
+        "Vi og vores partnere gemmer oplysninger på en enhed, såsom cookies, og behandler personoplysninger. Accepter alle", "Vi bruger egne cookies hos Contoso. Accepter alle", "Contoso sætter tredjepartscookies og andre cookies. Tillad alle"
+    ] { expect(only_necessary(in_box("Afvis alle", context)), context) }
+    // These name what they are about.
+    for text in ["Only necessary cookies", "Reject cookies", "Afvis alle cookies"] { expect(only_necessary(in_box(text, "Contoso asks. Cookie policy")), text) }
+}
+
+test "what the button is counts as much as what it says" {
+    let t = in_box("Kun nødvendige", BANNER)
+    for kind in [Kind.Toggle, .Tab, .Summary, .Field] { expect(!only_necessary(Target { kind, ..t.clone() }), "$kind") }
+    assert !only_necessary(Target { kind: .Link, href: "https://shop.example/subscribe", ..t.clone() })
+    assert only_necessary(Target { kind: .Link, href: "https://shop.example/#", ..t.clone() })
+    assert !only_necessary(Target { unnamed_image: true, ..t.clone() })
+    assert !only_necessary(Target { name: "Accepter alle", ..t.clone() })
+    assert !only_necessary(Target { text: "Kun nød\u{ad}vendige", ..t.clone() })
+    assert !only_necessary(Target { text: "Kun nødvendige \u{ad}", ..t.clone() })
+    assert only_necessary(Target { text: "", name: "Only necessary cookies / Reject all", ..t.clone() })
+    let form = Form.Form { method: "post", address: "https://shop.example/cookies", changed: false, search: false, password: false }
+    assert only_necessary(Target { kind: .Submit, form, ..t.clone() })
+    assert !only_necessary(Target { kind: .Submit, form: .Form { method: "post", address: "https://shop.example/cookies", changed: true, search: false, password: false }, ..t.clone() })
+    assert !only_necessary(Target { kind: .Submit, form: .Form { method: "post", address: "https://shop.example/cookies", changed: false, search: false, password: true }, ..t.clone() })
+}
+
+priv fn with_finals(level: Level, finals: Finals) -> State {
+    let agent = Agent { id: "a", level, finals, scope: .Everywhere, script: [], until: .Forever }
+    let s = change(State.new(["bank.example"]), Event { change: .SetAgent { agent }, now: 0 }).state
+    change(s, Event { change: .TabOpened { tab: 1, agent: "a" }, now: 0 }).state
+}
+
+priv fn consent(t: Target) -> Deed {
+    Deed { agent: "a", action: .Consent, tab: 1, document: "d", touches: ["https://shop.example/"], target: .Some(t.clone()), page: "", detail: "" }
+}
+
+test "answering a box about cookies is allowed or refused, and never asked about" {
+    for finals in [Finals.AskFirst, .OnItsOwn] {
+        let s = with_finals(.ReadWrite, finals)
+        assert call(s.clone(), Call { deed: consent(in_box("Kun nødvendige", BANNER)), now: 0, ask: .None }).decision == .Allow
+        for text in ["Accepter alle", "Tilpas", "Køb nu", ""] {
+            let a = call(s.clone(), Call { deed: consent(in_box(text, BANNER)), now: 0, ask: .None })
+            expect(a.decision == .Deny(.NotNecessary) && a.state.asks.is_empty(), text)
+        }
+        assert call(s.clone(), Call { deed: Deed { target: .None, ..consent(in_box("", "")) }, now: 0, ask: .None }).decision == .Deny(.Malformed)
+        let blocked = Deed { touches: ["https://shop.example/", "https://bank.example/"], ..consent(in_box("Kun nødvendige", BANNER)) }
+        assert call(s, Call { deed: blocked, now: 0, ask: .None }).decision == .Deny(.BlockedSite)
+    }
+    let reads = with_finals(.ReadOnly, .OnItsOwn)
+    assert call(reads, Call { deed: consent(in_box("Kun nødvendige", BANNER)), now: 0, ask: .None }).decision == .Deny(.ReadOnly)
+}
