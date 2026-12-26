@@ -212,7 +212,7 @@ pub struct Call {
 
 /// One of the two has been updated and the other has not, or the browser still runs the old extension.
 priv fn other_version() -> Answer {
-    .Refused { code: "unsupported_version", message: "the extension that runs in the browser is not from the same version as this program ($VERSION). Press the arrow for reload at $NAME on the browser's page with extensions, or start the browser again. If it still says this, put the program and the extension in from the same package", sent: .Some(false), needs: "", steps: .None }
+    .Refused { code: "unsupported_version", message: "the extension that runs in the browser is not from the same version as this program ($VERSION). Press the arrow for reload at $NAME on the browser's page with extensions, or start the browser again. If this agent uses $NAME as an MCP server, start the agent again too. If it still says this, put the program and the extension in from the same package", sent: .Some(false), needs: "", steps: .None }
 }
 
 /// Without a secret it only says hello, and `Value(Null)` means that an extension answered.

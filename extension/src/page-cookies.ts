@@ -34,12 +34,12 @@ namespace Page {
 
   /** A paragraph, or a button or link with what the paragraph says before it. */
   interface Piece { text: string; el?: Element; link?: boolean; /** What comes after it is about it. */ heading?: boolean }
-  /** What a box says, in the page's order, up to what is `enough`. A paragraph of nothing but links to policies says nothing. */
+  /** What a box says, in the page's order, up to what is `enough`. A paragraph of nothing but links to policies says nothing, but a heading does. */
   function pieces(box: Element, enough?: (text: string) => boolean): Piece[] {
     const out: Piece[] = []
     let text = "", own = false, done = false, heading = false
     const flush = () => {
-      if (own || !(COOKIE.test(text) || only(text, CHOICES))) { out.push({ text, heading }); done ||= enough?.(text) === true }
+      if (own || heading || !(COOKIE.test(text) || only(text, CHOICES))) { out.push({ text, heading }); done ||= enough?.(text) === true }
       text = ""; own = false
     }
     const walk = (node: Node, linked: boolean): void => {
@@ -101,7 +101,7 @@ namespace Page {
     if (said.some((p) => p.el && !p.link && !known(called(p.el) || (attr(p.el, "title") ?? "").toLowerCase().trim()))) return false
     const at = said.findIndex((p) => p.el === el), here = said[at]
     if (!here) return false
-    /** The first that says more than which kinds there are, or that the choice can be changed. A heading just before a button is what the button is about, whatever it says. */
+    /** The first that says more than which kinds there are, or that the choice can be changed. A heading just before a button is what the button is about, unless it only names kinds of cookies. */
     const about = (some: Piece[], above: boolean) => some.find((p) => p.text && (!p.el || p === here) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || (!(above && p.heading) && CHANGING.test(p.text)))))
     const before = about(said.slice(0, at + 1).reverse(), true)
     // `Continue without accepting` often stands in a corner above the text.

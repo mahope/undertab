@@ -10,6 +10,7 @@ import os from "node:os"
 import path from "node:path"
 import { report, sleep, until } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
+import { mcpClient } from "./program.mjs"
 
 if (process.platform !== "win32" || !process.env.CI) throw new Error("this is for a Windows machine that is thrown away afterwards")
 const [kind, before, ready] = process.argv.slice(2), { APPDATA, LOCALAPPDATA } = process.env, ID = "omomhmpchihfidiagcfhkfpokglammii", AGENT = "helper"
@@ -88,6 +89,14 @@ const works = async () => {
   const o = await json("open", url("/page")), tab = String(o.value?.tab)
   return [o.ok, (await json("read", tab)).out?.includes("Hello"), (await json("close", tab)).ok, (await json("list")).ok]
 }
+/** An agent that has the program running as its MCP server the whole time. Gives what the model reads. */
+const server = async () => {
+  const child = spawn(program, ["--agent", AGENT, "mcp"], { stdio: ["pipe", "pipe", "pipe"] }), ask = await mcpClient(child)
+  return {
+    list: async () => { const { result } = await ask("tools/call", { name: "list", arguments: {} }), text = result.content.map((c) => c.text ?? "").join("\n"); printed.push(text); return { ok: !result.isError, text } },
+    stop: () => new Promise((ok) => { child.once("close", ok); child.stdin.end() }),
+  }
+}
 /** What an agent gets when the two are not from the same version: soon, and with what to do. */
 const apart = async () => { const r = await json("open", url("/apart")); return { ok: r.ok, code: r.error?.code, soon: r.ms < 10_000, exit: r.code, says: `${r.error?.message} ${r.next ?? r.error?.next ?? ""}`, ms: r.ms } }
 
@@ -102,6 +111,8 @@ try {
   same("its agent has a key", (await run(program, ["key", AGENT], { input: first })).code, 0)
   await connected()
   same("the version before works", [await running(), ...(await works())], ["0.0.1", true, true, true, true])
+  const oldServer = await server()
+  same("so does its MCP server", (await oldServer.list()).ok, true)
   const had = await rights(), registry = () => spawnSync("reg.exe", ["query", "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\undertab.host", "/ve"], { encoding: "utf8" }).stdout, beforeRegistry = registry(), files = inside(root), beside = JSON.stringify(mine())
 
   const refused = async () => { const r = await update(broken); return [r.code, /is not as it was made|does not belong there/.test(r.out)] }
@@ -121,7 +132,7 @@ try {
   const hold = spawn("powershell.exe", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${path.join(root, "extension", "worker.js")}','Open','Read','Read');'held';[Console]::In.ReadLine()`])
   await new Promise((ok) => hold.stdout.once("data", ok))
   const stuck = await update(ready); hold.stdin.end("\n"); await new Promise((ok) => hold.once("close", ok))
-  same("an update that cannot be finished is undone", [stuck.code, /FAILED, and all is as it was/.test(stuck.out), inside(root)], [1, true, files])
+  same("an update that cannot be finished is undone", [stuck.code, /FAILED, and all is as it was: (?!the new program)/.test(stuck.out), inside(root)], [1, true, files])
 
   // The update, with the browser open.
   const put = await update(ready)
@@ -135,6 +146,13 @@ try {
   await pressReload(); await connected()
   same("after the reload the new version works with the same key", [await running(), ...(await works())], ["0.0.2", true, true, true, true])
   same("the agent may do what it could", await rights(), had)
+  const stale = await oldServer.list()
+  same("an MCP server that still runs says that it is not from the same version", [stale.ok, /unsupported_version/.test(stale.text)], [false, true])
+  const waits = await update(ready)
+  same("and the next update waits for it", [waits.code, /still runs.*MCP server/.test(waits.out)], [2, true])
+  await oldServer.stop()
+  const newServer = await server()
+  same("started again it works", (await newServer.list()).ok, true)
   const c = await json("open", url("/cookies")); await json("close", String(c.value?.tab))
   same("a box about cookies is answered", [c.value?.cookies, hits.includes("/necessary"), hits.includes("/all")], ["necessary", true, false])
 
@@ -159,6 +177,9 @@ try {
   same("the new extension with the old program: told at once", [other.ok, other.code, other.soon, hits.includes("/apart")], [false, "unsupported_version", true, false])
   await pressReload(); await connected()
   same("the version before works again, with the new key", [await running(), await rights(), ...(await works())], ["0.0.1", had, true, true, true, true])
+  const late = await newServer.list()
+  same("the newer MCP server says what to do", [late.ok, /unsupported_version/.test(late.text), /MCP server, start the agent again/.test(late.text)], [false, true, true])
+  await newServer.stop()
   const again = await update(previous, "-Back")
   same("and forward again", [again.code, version(root), version(previous)], [0, NEW, OLD])
   await end(); await start(); await us.again(); await connected()

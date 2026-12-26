@@ -92,13 +92,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
 
 It finds the folder that is in use, checks every file, and puts the new program and the new extension there. The browser can
 stay open. The registry, the keys and the browser's settings are not touched. If something goes wrong on the way, everything
-is put back.
+is put back. If the window is closed or the power goes in the middle, run it again: it first puts back what was moved.
 
 **Then press the arrow for reload** at Undertab on `vivaldi://extensions` or `chrome://extensions`, or start the browser
-again. *Developer mode* has to stay on, or the browser switches the extension off. Until then the browser runs the old extension, and calls end at once with `unsupported_version` and what to do.
+again. *Developer mode* has to stay on, or the browser switches the extension off. Until then the browser runs the old
+extension, and calls end at once with `unsupported_version` and what to do.
+
+**Then restart every agent that uses Undertab as an MCP server.** Its server is a program that already runs, and it stays the
+old one until the agent starts it again. An agent that calls the command line needs nothing.
 
 **Back:** `update.ps1 -Back`, in the folder in use or in its `previous`, lets the two versions change places. Reload the
-extension after that too. The key and what the agent may do stay as they are.
+extension and restart the agents after that too. The key and what the agent may do stay as they are.
 
 **A new key for an agent:** move `%APPDATA%\undertab\NAME.key` away. The next call that NAME makes asks you, you press
 *Allow*, and the call goes on. The key goes from the browser to the file and is never shown. The old one no longer works,

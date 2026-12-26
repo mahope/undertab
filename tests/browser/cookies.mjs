@@ -41,6 +41,7 @@ const site = await serve({
   "/link-frame": () => page("link-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/link"></iframe>`),
   "/link": () => `<p>This site uses cookies to remember you. <button>Accept</button></p><h1><a href="#">Leave requests</a></h1><button onclick="fetch('/necessary')">Reject all</button>`,
   "/headed": () => page("headed", `<div id=box style="position:fixed;inset:0;background:#fff"><p>Our site uses cookies to measure traffic.</p><h2>Requests from our partners</h2>${press("accepted", "Accept all")}${press("necessary", "Reject all")}</div>`),
+  "/headed-link": () => page("headed-link", `<div id=box style="position:fixed;inset:0;background:#fff"><p>Our site uses cookies to measure traffic.</p><h2><a href="#">Partners</a></h2>${press("accepted", "Accept all")}${press("necessary", "Reject all")}</div>`),
   "/icon": () => page("icon", box(`${ACCEPT}${press("necessary", "Reject all")}<button><svg width=9 height=9></svg></button>`)),
   // Common ways to write it.
   "/partners": () => page("partners", box(`<p>By clicking Accept all you let our partners use these technologies too.</p><p><a href="#">Privacy policy</a></p>${ACCEPT}<button>More information</button>${press("necessary", "Reject all")}`)),
@@ -125,7 +126,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("nothing is clicked on a page that the answer has loaded again", [said(c), c.steps, /only the necessary ones, and the page was loaded again/.test(c.message), await pressed()], ["page_gone", { done: 3, of: 6, unsure: false, failed: [{ step: 4, code: "page_gone" }], also: [], skipped: [5, 6] }, true, ["necessary"]])
 
   // What is not such a box.
-  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["title-frame", "a list under a title that stays in place"], ["link-frame", "a list under a title that is a link"], ["headed", "a list under a heading about partners"], ["icon", "a box with a button that has no name"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
+  for (const [path, what] of [["app", "an app that fills the window"], ["requests-first", "a list above a line about cookies"], ["toolbar", "a list under a line about cookies"], ["bare", "a box that has other buttons too"], ["leave-frame", "a list in a frame, under a line about cookies"], ["title-frame", "a list under a title that stays in place"], ["link-frame", "a list under a title that is a link"], ["headed", "a list under a heading about partners"], ["headed-link", "a list under a heading that is only a link"], ["icon", "a box with a button that has no name"], ["written", "a box with a field to write in"], ["app-frame", "an app in a frame"], ["list", "a list with the same button at each line"], ["long", "a long box that has a price further down"]]) {
     r = await open(`/${path}`)
     same(`nothing is refused in ${what}`, [r.title, await pressed()], [path, []])
   }

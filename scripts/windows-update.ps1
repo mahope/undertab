@@ -10,113 +10,193 @@
 #
 # It changes nothing outside FOLDER: not the registry, not the keys, not the browser or its settings. The browser may
 # be open. It runs the old extension until you press the arrow for reload at Undertab on its page with extensions.
+#
+# Every move is written down in FOLDER\update-moves.txt before it is made. If the script is ended in the middle, the
+# next run first puts everything back. FILES.txt protects against damage, not against somebody who changes both.
 param([string]$To = '', [switch]$Back, [switch]$Check)
 $ErrorActionPreference = 'Stop'
-$here = $PSScriptRoot
+$here = $PSScriptRoot.TrimEnd('\')
 $names = 'undertab.exe', 'extension', 'VERSION.txt', 'FILES.txt', 'INSTALL.md', 'LICENSE', 'update.ps1'
+$utf8 = New-Object Text.UTF8Encoding $false
 
 function Stop-Early([string]$why) { Write-Output "NOTHING WAS CHANGED: $why"; exit 2 }
+function Test-There([string]$path) { [IO.File]::Exists($path) -or [IO.Directory]::Exists($path) }
 function Get-Version([string]$folder) {
     $file = Join-Path $folder 'VERSION.txt'
-    if (Test-Path -LiteralPath $file) { (Get-Content -LiteralPath $file -TotalCount 1).Trim() } else { 'an unknown version' }
+    if ([IO.File]::Exists($file)) { [IO.File]::ReadAllText($file).Trim() } else { 'an unknown version' }
 }
 # Get-FileHash is not found when Windows PowerShell is started from a newer PowerShell.
 function Get-Sum([string]$file) {
     $sha = [Security.Cryptography.SHA256]::Create(); $stream = [IO.File]::OpenRead($file)
     try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLower() } finally { $stream.Dispose(); $sha.Dispose() }
 }
-# Every file that FILES.txt names has to be as it was made, and extension\ may hold nothing else: the browser would load it.
+# What a version cannot do without. Gives what is wrong, or nothing.
+function Test-Whole([string]$folder) {
+    foreach ($name in 'undertab.exe', 'extension\manifest.json') { if (-not [IO.File]::Exists((Join-Path $folder $name))) { return "$folder has no $name" } }
+    ''
+}
+# Every file of a version has to be named in FILES.txt and be as it was made, and extension\ may hold nothing else: the
+# browser would load it.
 function Test-Files([string]$folder) {
+    $wrong = Test-Whole $folder
+    if ($wrong) { return $wrong }
     $list = Join-Path $folder 'FILES.txt'
-    if (-not (Test-Path -LiteralPath $list)) { return "$list is missing" }
+    if (-not [IO.File]::Exists($list)) { return "$list is missing" }
     $known = @{}
-    foreach ($line in Get-Content -LiteralPath $list) {
+    foreach ($line in [IO.File]::ReadAllLines($list)) {
         if ($line -notmatch '^([0-9a-f]{64})  \./(.+)$') { return "$list is damaged" }
         $sum = $Matches[1]; $name = $Matches[2].Replace('/', '\')
         $known[$name] = $true
-        if (@($names) -notcontains $name.Split('\')[0]) { continue }
+        if ($names -notcontains $name.Split('\')[0]) { continue }
         $file = Join-Path $folder $name
-        if (-not (Test-Path -LiteralPath $file)) { return "$file is missing" }
+        if (-not [IO.File]::Exists($file)) { return "$file is missing" }
         if ((Get-Sum $file) -ne $sum) { return "$file is not as it was made" }
     }
-    foreach ($name in 'undertab.exe', 'extension\manifest.json') { if (-not $known[$name]) { return "$list does not name $name" } }
+    foreach ($name in $names) { if ($name -ne 'FILES.txt' -and [IO.File]::Exists((Join-Path $folder $name)) -and -not $known[$name]) { return "$list does not name $name" } }
     $extension = Join-Path $folder 'extension'
-    foreach ($file in Get-ChildItem -LiteralPath $extension -Recurse -File -Force) {
-        if (-not $known['extension' + $file.FullName.Substring($extension.Length)]) { return "$($file.FullName) does not belong there" }
+    foreach ($file in [IO.Directory]::GetFiles($extension, '*', 'AllDirectories')) {
+        if (-not $known['extension' + $file.Substring($extension.Length)]) { return "$file does not belong there" }
     }
     ''
 }
+# Whether the program can start on this computer.
+function Test-Starts([string]$program) {
+    try {
+        $about = New-Object Diagnostics.ProcessStartInfo $program, '--version'
+        $about.UseShellExecute = $false; $about.RedirectStandardOutput = $true; $about.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($about)
+        if (-not $process.WaitForExit(20000)) { $process.Kill(); return $false }
+        $process.ExitCode -eq 0 -and $process.StandardOutput.ReadToEnd() -match '^\d+\.\d+\.\d+\s*$'
+    } catch { $false }
+}
+function Copy-Whole([string]$a, [string]$b) {
+    if ([IO.File]::Exists($a)) { [IO.File]::Copy($a, $b); return }
+    [void][IO.Directory]::CreateDirectory($b)
+    foreach ($each in [IO.Directory]::GetFileSystemEntries($a)) { Copy-Whole $each (Join-Path $b (Split-Path -Leaf $each)) }
+}
+# Gives it another name, all of it or nothing. Move-Item takes a folder file by file when one of them is held. A scanner
+# may hold a new file for a moment, so it is tried for three seconds.
+function Rename-Whole([string]$a, [string]$b) {
+    for ($i = 1; ; $i++) {
+        try { if ([IO.Directory]::Exists($a)) { [IO.Directory]::Move($a, $b) } else { [IO.File]::Move($a, $b) }; return }
+        catch { if ($i -ge 10) { throw }; Start-Sleep -Milliseconds 300 }
+    }
+}
+function Remove-Whole([string]$path) { if ([IO.Directory]::Exists($path)) { Remove-Item -LiteralPath $path -Recurse -Force } elseif ([IO.File]::Exists($path)) { Remove-Item -LiteralPath $path -Force } }
 
 if (-not $To) {
     $key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\undertab.host'
     if (-not (Test-Path -LiteralPath $key)) { Stop-Early 'Undertab is not installed for this user. Run "undertab setup" with this version instead.' }
     $about = (Get-Item -LiteralPath $key).GetValue('')
-    if (-not $about -or -not (Test-Path -LiteralPath $about)) { Stop-Early "the registry leads to $about, which is not there" }
+    if (-not $about -or -not [IO.File]::Exists($about)) { Stop-Early "the registry leads to $about, which is not there" }
     $To = Split-Path -Parent ([IO.File]::ReadAllText($about) | ConvertFrom-Json).path
 }
-if (-not (Test-Path -LiteralPath $To)) { Stop-Early "$To is not there" }
+if (-not (Test-Path -LiteralPath $To -PathType Container)) { Stop-Early "$To is not there" }
 $To = (Resolve-Path -LiteralPath $To).ProviderPath.TrimEnd('\')
-foreach ($name in 'undertab.exe', 'extension\manifest.json') { if (-not (Test-Path -LiteralPath (Join-Path $To $name))) { Stop-Early "$To has no $name" } }
-$previous = Join-Path $To 'previous'; $staged = Join-Path $To 'incoming'; $aside = Join-Path $To 'outgoing'
-foreach ($left in $staged, $aside) { if (Test-Path -LiteralPath $left) { Stop-Early "$left is left from an update that was cut short. Look at it, and move what is missing back before you remove it." } }
+$previous = Join-Path $To 'previous'; $staged = Join-Path $To 'incoming'; $aside = Join-Path $To 'outgoing'; $journal = Join-Path $To 'update-moves.txt'
+
+# On the disk before the move is made. The line for a move is whole, or the move has not been made.
+function Write-Down([string]$line) {
+    $stream = New-Object IO.FileStream $journal, 'Append', 'Write', 'Read'
+    try { $bytes = $utf8.GetBytes("$line`n"); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+}
+function Move-Noted([string]$a, [string]$b) {
+    if (-not (Test-There (Join-Path $To $a))) { return }
+    Write-Down "$a|$b"
+    Rename-Whole (Join-Path $To $a) (Join-Path $To $b)
+}
+# Takes back every move that was made, the last one first, or only clears up if all of them were. Gives what could not be
+# done. Can be cut short too, and done again.
+function Undo-Moves {
+    $text = [IO.File]::ReadAllText($journal)
+    $lines = @($text.Substring(0, $text.LastIndexOf("`n") + 1).Split("`n") | Where-Object { $_ -and $_ -ne 'begun' })
+    if ($lines -notcontains 'done') {
+        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+            $a, $b = $lines[$i].Split('|') | ForEach-Object { Join-Path $To $_ }
+            if (-not (Test-There $b)) { if (Test-There $a) { continue }; "$a and $b are both missing"; continue }
+            try {
+                # The new `previous`, which is empty again by now.
+                if ([IO.Directory]::Exists($a) -and -not [IO.Directory]::GetFileSystemEntries($a).Count) { [IO.Directory]::Delete($a) }
+                if (Test-There $a) { if ($i -lt $lines.Count - 1) { "$a and $b are both there" }; continue }
+                Rename-Whole $b $a
+            } catch { "$b has to be moved to ${a}: $($_.Exception.Message)" }
+        }
+    }
+}
+# What is left is a copy, or two versions old. If something holds it, the next run takes it.
+function Clear-Rest {
+    try {
+        foreach ($left in $staged, $aside) { Remove-Whole $left }
+        if ([IO.Directory]::Exists($previous) -and -not [IO.Directory]::GetFileSystemEntries($previous).Count) { [IO.Directory]::Delete($previous) }
+        Remove-Whole $journal
+    } catch { Write-Output "Some old files in $To are in use. The next run removes them." }
+}
+
+if ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was cut short. Run this without -Check, and it is put back first" }
+# Only one at a time. The file goes away with whoever holds it.
+try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None', 1, 'DeleteOnClose' }
+catch { Stop-Early "another update of $To is under way, or the folder cannot be written in: $($_.Exception.Message)" }
+if ([IO.File]::Exists($journal)) {
+    $trouble = @(Undo-Moves)
+    if ($trouble.Count) { Write-Output "FAILED: an update that was cut short could not be put back. Close the browser and agents, and run this again."; $trouble; exit 1 }
+    Clear-Rest
+    if ([IO.File]::Exists($journal)) { exit 1 }
+    Write-Output 'An earlier update that was cut short has been cleared up.'
+}
+foreach ($left in $staged, $aside) { if (Test-There $left) { Stop-Early "$left is there, and this script did not leave it. Look at what it is, and move it away." } }
+$wrong = Test-Whole $To
+if ($wrong) { Stop-Early $wrong }
 
 if ($Back) {
-    if (-not (Test-Path -LiteralPath (Join-Path $previous 'undertab.exe'))) { Stop-Early "there is no version before this one in $previous" }
-    $from = $previous
+    if (-not (Test-There $previous)) { Stop-Early "there is no version before this one in $previous" }
+    $from = $previous; $wrong = Test-Whole $previous
 } else {
-    if ($here.TrimEnd('\') -eq $To) { Stop-Early 'start update.ps1 from the folder with the new version, or use -Back' }
-    $wrong = Test-Files $here
-    if ($wrong) { Stop-Early $wrong }
-    $from = $here
+    if ($here -eq $To) { Stop-Early 'start update.ps1 from the folder with the new version, or use -Back' }
+    $from = $here; $wrong = Test-Files $here
 }
+if ($wrong) { Stop-Early $wrong }
 Write-Output "In:  $(Get-Version $To), in $To"
 Write-Output "New: $(Get-Version $from)"
-foreach ($name in $names) { if ((Test-Path -LiteralPath (Join-Path $from $name)) -or (Test-Path -LiteralPath (Join-Path $To $name))) { Write-Output "     $name" } }
+foreach ($name in $names) { if ((Test-There (Join-Path $from $name)) -or (Test-There (Join-Path $To $name))) { Write-Output "     $name" } }
 if ($Check) { Write-Output 'Only looked. Nothing was changed.'; exit 0 }
 
 # A program that runs can be moved by itself, but it cannot be removed, and neither can the folder it is in be moved.
-if (-not $Back -and (Test-Path -LiteralPath (Join-Path $previous $names[0]))) {
-    try { [IO.File]::Open((Join-Path $previous $names[0]), 'Open', 'ReadWrite', 'None').Dispose() }
-    catch { Stop-Early "the browser still runs the program in $previous. Press the arrow for reload at Undertab on its page with extensions first." }
+$old = Join-Path $previous 'undertab.exe'
+if (-not $Back -and [IO.File]::Exists($old)) {
+    try { [IO.File]::Open($old, 'Open', 'ReadWrite', 'None').Dispose() }
+    catch { Stop-Early "the program in $previous still runs. Press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again." }
 }
 
-# The new files come into the folder first, under another name. After that everything is moving, which can be undone.
-$moved = New-Object System.Collections.ArrayList
-# Gives it another name, all of it or nothing. Move-Item takes a folder file by file when one of them is held.
-function Rename-Whole([string]$a, [string]$b) { if (Test-Path -LiteralPath $a -PathType Container) { [IO.Directory]::Move($a, $b) } else { [IO.File]::Move($a, $b) } }
-function Move-Noted([string]$a, [string]$b) { if (Test-Path -LiteralPath $a) { Rename-Whole $a $b; [void]$moved.Add(@($a, $b)) } }
+# The new files come into the folder first, under another name. After that everything is moving.
 try {
-    New-Item -ItemType Directory -Path $staged | Out-Null
-    if ($Back) { foreach ($name in $names) { Move-Noted (Join-Path $previous $name) (Join-Path $staged $name) } }
+    Write-Down 'begun'
+    [void][IO.Directory]::CreateDirectory($staged)
+    if ($Back) { foreach ($name in $names) { Move-Noted "previous\$name" "incoming\$name" } }
     else {
-        foreach ($name in $names) { if (Test-Path -LiteralPath (Join-Path $here $name)) { Copy-Item -LiteralPath (Join-Path $here $name) -Destination $staged -Recurse } }
+        foreach ($name in $names) { if (Test-There (Join-Path $here $name)) { Copy-Whole (Join-Path $here $name) (Join-Path $staged $name) } }
         $wrong = Test-Files $staged
         if ($wrong) { throw $wrong }
-        # It has to be able to start on this computer before it takes the place of one that can.
-        $said = ''; try { $said = & (Join-Path $staged $names[0]) --version 2>$null } catch { }
-        if ("$said" -notmatch '^undertab \d') { throw 'the new program does not start on this computer' }
-        Move-Noted $previous $aside
-        New-Item -ItemType Directory -Path $previous | Out-Null
     }
-    foreach ($name in $names) {
-        Move-Noted (Join-Path $To $name) (Join-Path $previous $name)
-        Move-Noted (Join-Path $staged $name) (Join-Path $To $name)
-    }
+    # It has to be able to start on this computer before it takes the place of one that can.
+    if (-not (Test-Starts (Join-Path $staged 'undertab.exe'))) { throw 'the new program does not start on this computer' }
+    if (-not $Back) { Move-Noted 'previous' 'outgoing'; [void][IO.Directory]::CreateDirectory($previous) }
+    foreach ($name in $names) { Move-Noted $name "previous\$name"; Move-Noted "incoming\$name" $name }
+    # Something else may have taken a file away meanwhile.
+    $wrong = if ($Back) { Test-Whole $To } else { Test-Files $To }
+    if (-not $wrong) { $wrong = Test-Whole $previous }
+    if ($wrong) { throw $wrong }
+    Write-Down 'done'
 } catch {
     $why = $_.Exception.Message
-    for ($i = $moved.Count - 1; $i -ge 0; $i--) {
-        $pair = $moved[$i]
-        if ($pair[1] -eq $aside -and (Test-Path -LiteralPath $previous)) { Remove-Item -LiteralPath $previous } # Empty again by now.
-        Rename-Whole $pair[1] $pair[0]
-    }
-    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Recurse -Force }
-    if (-not $Back -and (Test-Path -LiteralPath $previous) -and -not (Get-ChildItem -LiteralPath $previous -Force)) { Remove-Item -LiteralPath $previous }
+    $trouble = @(Undo-Moves)
+    if (-not $trouble.Count) { $wrong = Test-Whole $To; if ($wrong) { $trouble = @($wrong) } }
+    if ($trouble.Count) { Write-Output "FAILED, and not all could be put back: $why"; $trouble; Write-Output 'Close the browser and agents, and run this again: it goes on putting back.'; exit 1 }
     Write-Output "FAILED, and all is as it was: $why"
+    Clear-Rest
     exit 1
 }
-# From here on the other version is in place. What was in `previous` before an update is two versions old.
-foreach ($left in $staged, $aside) { if (Test-Path -LiteralPath $left) { Remove-Item -LiteralPath $left -Recurse -Force } }
+Clear-Rest
 Write-Output "Now in: $(Get-Version $To). The one before is in $previous"
-Write-Output 'Next: press the arrow for reload at Undertab on the browser''s page with extensions. Until then calls end with "unsupported_version".'
+Write-Output 'Next: press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again. Until then calls end with "unsupported_version".'
 exit 0
 
