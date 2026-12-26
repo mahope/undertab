@@ -138,7 +138,7 @@ function Clear-Rest {
 
 if ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was cut short. Run this without -Check, and it is put back first" }
 # Only one at a time. The file goes away with whoever holds it.
-try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None', 1, ([IO.FileOptions]::DeleteOnClose) }
+try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), ([IO.FileMode]::OpenOrCreate), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose) }
 catch { Stop-Early "another update of $To is under way, or the folder cannot be written in: $($_.Exception.Message)" }
 if ([IO.File]::Exists($journal)) {
     $trouble = @(Undo-Moves)

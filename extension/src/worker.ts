@@ -106,8 +106,8 @@ const sizeOf = (limit: unknown) => Math.min(Math.max((limit as number | undefine
 const FETCHING_MS = 2000, LEADING_MS = 10_000
 /** How long a frame is asked whether it holds a box about cookies. One that is busy is passed over. */
 const COOKIES_MS = 1000
-/** How long a box that has been answered gets to go away. Many fade out. */
-const FADING_MS = 3000
+/** How long a box that has been answered gets to go away. Many fade out, and in a tab in the background each timer of the page comes up to a second late. */
+const FADING_MS = 5000
 /** A page that has shown something and then not changed for this long is not waited for, though something is still on its way. */
 const SHOWN_MS = 400
 /** A page is done with something when it has not changed for this long, and one that never rests is not waited for longer than the other. */

@@ -174,7 +174,7 @@ const M = [
   ["a click under a box about cookies is not made again", "cookies", [], "worker.js", /if \(!\(e instanceof Failure && e\.covered\)\)/, ""],
   ["an answer to a box about cookies is not written down", "cookies", [], "worker.js", /void over\(\{ ok: true, sent: true \}\);/, ""],
   ["a click on a page that an answer about cookies has loaded again", "cookies", [], "worker.js", /among && there && /, "false && "],
-  ["a box about cookies that fades out is not waited for", "cookies", [], "worker.js", /FADING_MS = 3000/, "FADING_MS = 0"],
+  ["a box about cookies that fades out is not waited for", "cookies", [], "worker.js", /FADING_MS = 5000/, "FADING_MS = 0"],
   ["a click is given up when what was in the way is gone", "cookies", [], "worker.js", /return await once\(among\);(?=\s*\}\s*catch \(again\) \{\s*throw)/, "throw still;"],
   ["the same button at each line of a list answers for cookies", "cookies", [], "page-cookies.js", /times\.get\(f\.box\)\?\.get\(f\.label\) !== 1/, "false"],
   ["a refusal of something else in the box answers for cookies", "cookies", [], "page-cookies.js", /return COOKIE\.test\(\(before/, "return true || COOKIE.test((before"],
