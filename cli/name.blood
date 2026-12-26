@@ -3,7 +3,7 @@ namespace host
 
 pub const NAME: str = "undertab"
 /// The same as in the `cli.Command` in `main.blood`, which takes no constant.
-pub const VERSION: str = "0.0.1"
+pub const VERSION: str = "0.0.2"
 /// What the browser calls the host, and the name of the manifest it looks for.
 pub const HOST_NAME: str = "undertab.host"
 /// The extension this program accepts, fixed by the `key` in the extension manifest.

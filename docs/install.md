@@ -79,6 +79,31 @@ An agent that speaks MCP needs the command `undertab.exe --agent NAME mcp`.
 extension with Undertab's id may start it, and that one is not in your own profile. You can run `setup` again whenever
 something is wrong.
 
+## Updating on Windows
+
+The program and the extension have to be from the same version. `.github/workflows/windows.yml` puts a folder together
+with both, `undertab-windows-ready`, and tries it: from the version before to this one and back, in Vivaldi and Chrome, on a
+machine that is thrown away afterwards. Nothing needs to be linked on your computer.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1 -Check   # looks, and changes nothing
+powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
+```
+
+It finds the folder that is in use, checks every file, and puts the new program and the new extension there. The browser can
+stay open. The registry, the keys and the browser's settings are not touched. If something goes wrong on the way, everything
+is put back.
+
+**Then press the arrow for reload** at Undertab on `vivaldi://extensions` or `chrome://extensions`, or start the browser
+again. *Developer mode* has to stay on, or the browser switches the extension off. Until then the browser runs the old extension, and calls end at once with `unsupported_version` and what to do.
+
+**Back:** `update.ps1 -Back`, in the folder in use or in its `previous`, lets the two versions change places. Reload the
+extension after that too. The key and what the agent may do stay as they are.
+
+**A new key for an agent:** move `%APPDATA%\undertab\NAME.key` away. The next call that NAME makes asks you, you press
+*Allow*, and the call goes on. The key goes from the browser to the file and is never shown. The old one no longer works,
+and what the agent may do stays as it was.
+
 ## Linux
 
 The same, without linking. The automatic trial needs a screen, and the browser's program:

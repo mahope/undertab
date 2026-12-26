@@ -210,6 +210,11 @@ pub struct Call {
     pub answer: Option<Answer> = .None
 }
 
+/// One of the two has been updated and the other has not, or the browser still runs the old extension.
+priv fn other_version() -> Answer {
+    .Refused { code: "unsupported_version", message: "the extension that runs in the browser is not from the same version as this program ($VERSION). Press the arrow for reload at $NAME on the browser's page with extensions, or start the browser again. If it still says this, put the program and the extension in from the same package", sent: .Some(false), needs: "", steps: .None }
+}
+
 /// Without a secret it only says hello, and `Value(Null)` means that an extension answered.
 pub fn Call.new(agent: str, move secret: Vec<u8>, move request: Request) -> Call {
     Call { agent: agent.clone(), secret, request, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
@@ -303,6 +308,8 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock, std.sys.Env, 
                 if c.secret.is_empty() { c.answer = .Some(.Value(.Null)); return }
                 c.send()
             }
+            // What the extension says of itself does not tell anybody what to do.
+            .Result(.Refused { code, .. }) if code == "unsupported_version" => c.answer = .Some(other_version())
             .Result(answer) => c.answer = .Some(answer)
             _ => {}
         }
@@ -349,7 +356,7 @@ priv fn Call.heard_at_door(mut c: Call, move said: Said) needs { std.sys.Clock, 
             c.send()
         }
         // An extension from before there was a door does not know the message.
-        .Result(.Refused { code, .. }) if code == "bad_request" => c.answer = .Some(.Refused { code: "unsupported_version", message: "the extension is too old to ask the user to let you in", sent: .Some(false), needs: "", steps: .None })
+        .Result(.Refused { code, .. }) if code == "bad_request" => c.answer = .Some(other_version())
         .Result(answer) => c.answer = .Some(answer)
         _ => {}
     }

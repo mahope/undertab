@@ -1,0 +1,74 @@
+# Makes the Windows program, which only Windows can link, and tries an update from an older version and back again in
+# Vivaldi and Chrome, each on a machine that is new and thrown away afterwards. Publishes nothing: the folder is kept
+# for some days beside the run. Runs when it is started by hand, or for a branch that is called windows/….
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["windows/**"]
+permissions:
+  contents: read
+env:
+  # The version before, which the update is tried from.
+  BEFORE: ed515391
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        which: [new, before]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19
+      - if: matrix.which == 'before'
+        run: git checkout --detach "$BEFORE"
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: "parts-${{ matrix.which }}", path: build/package/undertab-windows, retention-days: 1, include-hidden-files: true }
+  update:
+    needs: parts
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [vivaldi, chrome]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { path: made }
+      - name: Link both versions
+        shell: pwsh
+        run: |
+          foreach ($which in 'before', 'new') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File "made\parts-$which\link.ps1"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-ready.ps1 -From made\parts-new -To made\undertab-windows-ready
+          exit $LASTEXITCODE
+      - name: Get the browser
+        shell: pwsh
+        run: |
+          if ('${{ matrix.browser }}' -eq 'vivaldi') {
+            choco install vivaldi -y --no-progress
+            $program = Get-ChildItem "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          } else {
+            npx --yes @puppeteer/browsers@2 install chrome@stable --path chrome
+            $program = Get-ChildItem chrome -Recurse -Filter chrome.exe | Select-Object -First 1
+          }
+          if (-not $program) { exit 1 }
+          "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
+          $program.VersionInfo.ProductVersion
+      - name: Update, and back again
+        timeout-minutes: 7
+        run: node tests/browser/update.mjs ${{ matrix.browser }} made/parts-before made/undertab-windows-ready
+      - if: matrix.browser == 'vivaldi'
+        uses: actions/upload-artifact@v4
+        with: { name: undertab-windows-ready, path: made/undertab-windows-ready, retention-days: 7, include-hidden-files: true }
+
