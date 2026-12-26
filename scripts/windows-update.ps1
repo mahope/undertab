@@ -106,19 +106,23 @@ function Move-Noted([string]$a, [string]$b) {
     Rename-Whole (Join-Path $To $a) (Join-Path $To $b)
 }
 # Takes back every move that was made, the last one first, or only clears up if all of them were. Gives what could not be
-# done. Can be cut short too, and done again.
+# done. Can be cut short too, and done again: it writes down each that is back, since
+# another file may have its name by then.
 function Undo-Moves {
     $text = [IO.File]::ReadAllText($journal)
-    $lines = @($text.Substring(0, $text.LastIndexOf("`n") + 1).Split("`n") | Where-Object { $_ -and $_ -ne 'begun' })
-    if ($lines -notcontains 'done') {
+    $all = @($text.Substring(0, $text.LastIndexOf("`n") + 1).Split("`n") | Where-Object { $_ })
+    $lines = @($all | Where-Object { $_.Contains('|') })
+    if ($all -notcontains 'done') {
         for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+            if ($all -contains "back $i") { continue }
             $a, $b = $lines[$i].Split('|') | ForEach-Object { Join-Path $To $_ }
-            if (-not (Test-There $b)) { if (Test-There $a) { continue }; "$a and $b are both missing"; continue }
+            if (-not (Test-There $b)) { if (Test-There $a) { Write-Down "back $i" } else { "$a and $b are both missing" }; continue }
             try {
                 # The new `previous`, which is empty again by now.
                 if ([IO.Directory]::Exists($a) -and -not [IO.Directory]::GetFileSystemEntries($a).Count) { [IO.Directory]::Delete($a) }
                 if (Test-There $a) { if ($i -lt $lines.Count - 1) { "$a and $b are both there" }; continue }
                 Rename-Whole $b $a
+                Write-Down "back $i"
             } catch { "$b has to be moved to ${a}: $($_.Exception.Message)" }
         }
     }
@@ -134,7 +138,7 @@ function Clear-Rest {
 
 if ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was cut short. Run this without -Check, and it is put back first" }
 # Only one at a time. The file goes away with whoever holds it.
-try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None', 1, 'DeleteOnClose' }
+try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None', 1, ([IO.FileOptions]::DeleteOnClose) }
 catch { Stop-Early "another update of $To is under way, or the folder cannot be written in: $($_.Exception.Message)" }
 if ([IO.File]::Exists($journal)) {
     $trouble = @(Undo-Moves)

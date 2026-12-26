@@ -107,7 +107,7 @@ try {
     gone(to)
   })
   // The putting back is cut too, and started once more.
-  const late = kinds[1].moments - 1, again = Array.from({ length: Math.floor((late - 1) / 2) }, (_, i) => i + 1)
+  const late = kinds[1].moments - 1, again = Array.from({ length: late - 1 }, (_, i) => i + 1)
   await many(again, async (after) => {
     const to = place(OLD, OLD)
     await update(CUTTING, to, { after: late })
@@ -135,6 +135,13 @@ try {
     refuses("back while a file in the extension is held", (to) => held(path.join(to, "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
     refuses("back while a file in the version before is held", (to) => held(path.join(to, "previous", "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
   ])
+  // The putting back meets a file that is held, does the rest, and can be finished later.
+  const half = place(OLD, OLD)
+  await update(CUTTING, half, { after: late })
+  const release = await held(path.join(half, "extension", "manifest.json"), "Read"), first = await update(NEW, half)
+  await release()
+  const second = await update(NEW, half)
+  same("a putting back that is held up is finished by the next run", [first.code, /could not be put back/.test(first.out), second.code, holds(half)], [1, true, 0, state("new", "old")])
   // The lock lies in the folder while it is held, so it is looked at afterwards.
   const to = place(OLD), free = await held(path.join(to, "update.lock"), "None"), two = await update(NEW, to)
   await free(); fs.rmSync(path.join(to, "update.lock"), { force: true })

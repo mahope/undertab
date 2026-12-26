@@ -184,8 +184,12 @@ export async function clickOn(work: Work, { real = false, token }: { real?: bool
     if (!(e instanceof Failure && e.covered)) throw e
     // An answer can load the page again, and then what has been filled in is gone.
     const among = new Set((await survey(await allow(work, "Read"))).map((f) => f.document)), cookies = await answerCookies(work, tab)
-    if (cookies === "left") throw new Failure(e.code, `${e.message}. ${COOKIES_LEFT}`)
-    if (!cookies) throw e
+    if (cookies !== "necessary") {
+      const still = cookies ? new Failure(e.code, `${e.message}. ${COOKIES_LEFT}`) : e
+      if (begun.has(work)) throw still
+      // What was in the way can be gone by now, such as a box that was answered before and has faded out.
+      try { return await once(among) } catch (again) { throw again instanceof Failure && again.covered ? still : again }
+    }
     for (const until = Date.now() + FADING_MS; ;) {
       await unfinished(work, e.code)
       try { return { ...(await once(among)), cookies } } catch (again) {

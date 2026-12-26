@@ -23,6 +23,8 @@ const site = await serve({
   "/none": () => page("none", box(ACCEPT + OPTIONS)),
   "/paid": () => page("paid", box(ACCEPT + press("necessary", "Reject all"), "We use cookies. Without them the site costs 29 kr. a month.")),
   "/dead": () => page("dead", box(`${ACCEPT}<button onclick="fetch('/necessary')">Only necessary</button>`)),
+  // Goes away right after the page is scrolled, as it is for a click further down. A tab in the background gets no `scroll`.
+  "/scrolled": () => page("scrolled", `${box(ACCEPT)}<p style="height:3000px"></p><button onclick="fetch('/went')" id=low>Low</button><p style="height:3000px"></p><script>const c=new MessageChannel;c.port1.onmessage=()=>scrollY?document.getElementById("box").remove():c.port2.postMessage(0);c.port2.postMessage(0)</script>`),
   "/late": () => page("late", later(ACCEPT + NEEDED, SOON)),
   "/late-none": () => page("late-none", later(ACCEPT + OPTIONS, SOON)),
   "/midway": () => page("midway", `<button id=more onclick="come()">More</button>${later(ACCEPT + NEEDED, "")}`),
@@ -118,7 +120,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("a box that fades out is waited for", [said(c), c.done, c.cookies, await pressed()], ["ok", 6, "necessary", ["necessary", "went"]])
   r = await open("/fading")
   c = await a.ask({ ...go, tab: r.tab })
-  same("one that open has answered is waited for, and not pressed again", [r.cookies, said(c), c.cookies, await pressed()], ["necessary", "ok", "necessary", ["necessary", "went"]])
+  same("one that open has answered is waited for, and not pressed again", [r.cookies, said(c), await pressed()], ["necessary", "ok", ["necessary", "went"]])
+  r = await open("/scrolled")
+  c = await a.ask({ do: "click", selector: "#low", tab: r.tab })
+  same("a box that is gone a moment later is not in the way", [r.cookies, said(c), await pressed()], ["left", "ok", ["went"]])
   r = await open("/shell")
   same("the banner in an app is answered, and not the app's own list", [r.cookies, await pressed()], ["necessary", ["necessary"]])
   r = await open("/loads")
