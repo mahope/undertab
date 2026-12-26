@@ -17,28 +17,53 @@ namespace Page {
 
   /** What a refusal is about, or what it leaves. */
   const NAMED = /cookie|necessary|essential|nødvendig|påkræv/i
-  const PRESSED = "button,a,[role=button],input", WORDS = /\p{L}/u
+  const PRESSED = "button,[role=button],input", WORDS = /\p{L}/u
+  const words = (text: string) => new Set(text.split(" "))
+  /** What the buttons of a box about cookies are called. With any other word on one of them, `Reject all` can be about something else. */
+  const CHOICES = words("accept accepting all allow agree agreeing i ok okay got it yes no thanks reject decline deny refuse without continue and only just use the necessary essential strictly non optional additional selected selection save confirm my choices choice preferences settings options manage customize customise personalize show view see hide more less details learn read about our privacy policy close back cancel partners vendors statistics marketing functional analytics performance targeting advertising consent "
+    + "accepter acceptér acceptere alle tillad forstået godkend ja nej tak afvis afslå uden at accept fortsæt og kun brug de nødvendige strengt ikke valgfrie valgte udvalgte gem bekræft mine valg indstillinger præferencer vælg tilpas administrer vis skjul flere mere mindre detaljer læs om privatliv privatlivspolitik luk tilbage annuller partnere leverandører statistik funktionelle samtykke")
+  /** What stands between the question and its buttons: kinds of cookies, and that the choice can be changed. */
+  const KINDS = words("necessary essential strictly functional statistics analytics performance preferences marketing targeting advertising always active on off or and nødvendige strengt funktionelle statistik præferencer markedsføring altid aktiv aktive til fra eller og")
+  const CHANGING = /\b(change|withdraw|manage|update)\b.*\b(choices?|consent|preferences|settings)\b|\byour (choices?|privacy|consent)\b|(ændre|træk|tilbagekald).*(valg|samtykke)|\b(dit|dine) (valg|samtykke|privatliv)/i
+  const only = (text: string, of: Set<string>): boolean => (text.toLowerCase().match(/\p{L}+/gu) ?? []).every((w) => of.has(w))
 
   const shows = (el: Element): boolean => getComputedStyle(el).display === "contents" || Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty: true })
   const apart = (el: Element): boolean => matches(el, DIALOG) || ["fixed", "sticky"].includes(getComputedStyle(el).position)
-  /** What `el` says in pieces, in the page's order, without its buttons and links and the boxes in it. `after`: it comes after `mark`. */
-  function* pieces(el: Element, mark?: Element): Generator<{ text: string; after: boolean }> {
-    let after = false
-    function* walk(node: Node): Generator<{ text: string; after: boolean }> {
-      if (node === mark) after = true
-      else if (node instanceof Text) { if (WORDS.test(node.data)) yield { text: node.data, after } }
-      else if (node instanceof Element && !unread(get.tag(node)) && shows(node) && (node === el || !(matches(node, PRESSED) || (apart(node) && !(mark && within(mark, node)))))) {
-        for (const child of children(node)) yield* walk(child)
+  const called = (el: Element): string => clean([get.text(el), attr(el, "aria-label"), attr(el, "value")].filter(Boolean).join(" "), Infinity).toLowerCase()
+
+  /** A paragraph, or a button or link with what the paragraph says before it. `inside`: the boxes that it lies in, within the one that is read. */
+  interface Piece { text: string; el?: Element; link?: boolean; inside: Element[] }
+  /** What a box says, in the page's order. A paragraph of nothing but links says nothing. */
+  function pieces(box: Element): Piece[] {
+    const out: Piece[] = []
+    let text = "", own = false
+    const flush = (inside: Element[]) => { if (own) out.push({ text, inside }); text = ""; own = false }
+    const walk = (node: Node, inside: Element[], linked: boolean): void => {
+      if (node instanceof Text) { text += node.data; if (!linked && WORDS.test(node.data)) own = true; return }
+      if (!(node instanceof Element) || unread(get.tag(node)) || !shows(node)) return
+      if (get.tag(node) === "br") { flush(inside); return }
+      if (node !== box && matches(node, PRESSED)) {
+        if (node instanceof HTMLInputElement && !["button", "submit"].includes(node.type)) return
+        flush(inside)
+        out.push({ text: "", el: node, inside })
+        return
       }
+      const link = get.tag(node) === "a"
+      if (link) out.push({ text: own ? text : "", el: node, link, inside })
+      const within_ = node !== box && apart(node) ? [...inside, node] : inside, block = !["inline", "contents"].includes(getComputedStyle(node).display)
+      if (block) flush(inside)
+      for (const child of children(node)) walk(child, within_, linked || link)
+      if (block) flush(within_)
     }
-    yield* walk(el)
+    walk(box, [], false)
+    flush([])
+    return out
   }
-  /** Whether it says anything besides what its buttons and links are called. */
-  const speaks = (el: Element): boolean => !pieces(el).next().done
+  const texts = (el: Element): string[] => pieces(el).filter((p) => !p.el).map((p) => p.text)
 
   /**
    * The nearest thing that asks: a dialog, or something that stays in place while the page moves, or a frame of its own.
-   * A row of buttons that stays in place is a part of what it lies in. `known`: which elements have been asked whether they speak.
+   * A row that stays in place and does not name cookies is a part of what it lies in. `known`: what has been asked already.
    */
   function boxOf(el: Element, known: Map<Element, boolean>): Element | undefined {
     let last = el
@@ -47,7 +72,7 @@ namespace Page {
       if (get.tag(at) === "body") break
       if (matches(at, DIALOG)) return at
       if (!apart(at)) continue
-      if (!known.has(at)) known.set(at, speaks(at))
+      if (!known.has(at)) { const said = texts(at); known.set(at, getComputedStyle(at).position === "sticky" ? said.some((t) => COOKIE.test(t)) : said.length > 0) }
       if (known.get(at)) return at
     }
     return top === self ? undefined : last
@@ -57,27 +82,32 @@ namespace Page {
     const said = textOf(box, [], BOX + 10), whole = said.length <= BOX
     if (!COOKIE.test(said) || !(whole || matches(box, DIALOG))) return undefined
     const any = (css: string, fits: (el: Element) => boolean) => { for (const el of every(css, box)) if (fits(el)) return true; return false }
-    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && shows(el) && speaks(el)
+    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && !matches(el, `${PRESSED},a`) && shows(el) && texts(el).length > 0
     return { said, sure: whole && !any(WRITTEN, shows) && !any("*", other) }
   }
-  /** Whether what stands before a button, in the nearest thing around it that says something, is about cookies. In an app `Reject all` can be about the list above it. */
-  function follows(el: Element, box: Element): boolean {
-    for (let at = up(el); at; at = up(at)) {
-      const said = [...pieces(at, el)]
-      if (said.length) return said.some(({ text, after }) => !after && COOKIE.test(text))
-      if (at === box) return false
-    }
-    return false
+  /**
+   * Whether a refusal that does not say what it is about is the answer about cookies. The last thing said before it must be
+   * about them, and every button must be one that such a box has. In an app, `Reject all` can be about a list.
+   */
+  function answers(el: Element, said: Piece[]): boolean {
+    if (said.some((p) => p.el && !p.link && !COOKIE.test(called(p.el)) && !only(called(p.el), CHOICES))) return false
+    const at = said.findIndex((p) => p.el === el), here = said[at]
+    if (!here) return false
+    /** The first that says more than which kinds there are, or that the choice can be changed. */
+    const about = (some: Piece[]) => some.find((p) => p.text && (!p.el || p === here) && p.inside.every((x) => here.inside.includes(x)) && (COOKIE.test(p.text) || !(only(p.text, KINDS) || CHANGING.test(p.text))))
+    const before = about(said.slice(0, at + 1).reverse())
+    // `Continue without accepting` often stands in a corner above the text.
+    return COOKIE.test((before ?? (/without|uden/.test(called(el)) ? about(said.slice(at + 1)) : undefined))?.text ?? "")
   }
 
   /** `asks`: there is such a box, whatever its buttons say. */
   export function cookieBox(): Answer {
     const found: { el: Element; label: string; box: Element; said: string }[] = [], boxes = new Map<Element, ReturnType<typeof asking>>()
-    const known = new Map<Element, boolean>(), around = new Map<Element | null, Element | undefined>(), times = new Map<Element, Map<string, number>>()
+    const known = new Map<Element, boolean>(), around = new Map<Element | null, Element | undefined>(), times = new Map<Element, Map<string, number>>(), read = new Map<Element, Piece[]>()
     let asks = false
     for (const el of every("button,a,[role=button],input[type=button],input[type=submit]")) {
       // Cheap first, since a page can have thousands of them.
-      const label = clean([get.text(el), attr(el, "aria-label"), attr(el, "value")].filter(Boolean).join(" "), Infinity).toLowerCase(), less = LESS.test(label)
+      const label = called(el), less = LESS.test(label)
       if (label.length > LONGEST || (!less && (asks || !MORE.test(label)))) continue
       if (!Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty: true })) continue
       const parent = up(el)
@@ -97,7 +127,9 @@ namespace Page {
     for (const f of found) {
       if (choices.length === MOST) break
       // The same answer more than once in one box is about the lines of a list.
-      if (times.get(f.box)?.get(f.label) === 1 && (NAMED.test(f.label) || follows(f.el, f.box))) choices.push(f)
+      if (times.get(f.box)?.get(f.label) !== 1) continue
+      if (!NAMED.test(f.label) && !read.has(f.box)) read.set(f.box, pieces(f.box))
+      if (NAMED.test(f.label) || answers(f.el, read.get(f.box)!)) choices.push(f)
     }
     return { asks, choices: choices.map(({ el, said }) => { const f = facts(el); return { ...f, ref: refer(el), deed: { ...f.deed, target: { ...f.deed.target, context: said } } } }) }
   }
