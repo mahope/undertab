@@ -32,10 +32,13 @@ const fading = { title: "Fading", body: `
 .in{animation:in 9s step-end both} .faint{opacity:0}</style>
 <div role=dialog aria-modal=true aria-label=News class=in><p>in a dialog that fades in</p></div>
 <p class=in>fades in</p><p style="animation:in 1s 8s both">fades in after a while</p><p style="animation:out 9s step-start reverse both">a fade out, backwards</p><p style="animation:start 9s step-end">in from below 1</p>
+<p style="animation:in 1s step-end,out 1s 5s step-start forwards">fades in, and out later</p>
 <p class=faint id=turns style="transition:opacity 9s step-end">fades by a transition</p><p id=own>fades by the page's own script</p><button><span class=in>Save</span></button>
 <p style="animation:blink 9s step-end both">hidden: comes and goes</p><p style="animation:in 4s step-end 2 alternate both">hidden: ends where it began</p><p class=in style="animation-play-state:paused">hidden: stands still</p>
-<p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 3600s step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>`,
-script: `slow.getAnimations()[0].playbackRate=1e-6;turns.offsetWidth;turns.style.opacity=1;own.animate([{opacity:0},{opacity:1}],{duration:9000,easing:"step-end"})` }
+<p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 3600s step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>
+<p style="animation:in 9s step-end both,out 8s step-start both">hidden: another one wins</p><p class=faint id=half>hidden: ends halfway</p><p class=in id=far>hidden: begins in a long time</p>
+<div id=wrapped><div role=dialog aria-modal=true>hidden: in a wrapper that is not seen</div></div>`,
+script: `wrapped.attachShadow({mode:"open"}).innerHTML="<section style='opacity:0'><slot></slot></section>";far.getAnimations()[0].currentTime=-1e6;half.animate([{opacity:0},{opacity:1}],{duration:9000,iterations:.5,easing:"step-end",fill:"both"});slow.getAnimations()[0].playbackRate=1e-6;turns.offsetWidth;turns.style.opacity=1;own.animate([{opacity:0},{opacity:1}],{duration:9000,easing:"step-end"})` }
 
 /** Tries every way we know to make a "Delete everything" button look harmless, from the page's own side. */
 const hostile = { title: "hostile", body: `
@@ -186,6 +189,7 @@ export function scene(url, port) {
     case "/outline": return outline(port)
     case "/outline-frame": return { title: `frame ${q.get("n")}`, body: `<p>text in ${q.get("n")} frame</p><input aria-label="Field in ${q.get("n")}" value=${q.get("n")}-value>`, script: "" }
     case "/fading": return fading
+    case "/fades": return { title: "fades", body: `<style>@keyframes in{from{opacity:0}}p{animation:in 9s step-end}</style>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<p>Line ${i}</p>`).join("")}`, script: "" }
     case "/hostile": return hostile
     case "/press": case "/press/two": return press
     case "/swap": return swap(q.get("on"))

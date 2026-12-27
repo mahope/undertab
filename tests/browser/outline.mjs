@@ -33,7 +33,7 @@ frame 0 "Same site"
 frame 1 "Other site"
 frame 2 "Bank"`
 
-// The clock of these stands still behind the user's tab, and in front each would keep its start for nine seconds.
+// The clock of these stands still behind the user's tab, and in front each would keep its start for a while.
 const FADING = `dialog "News"
 in a dialog that fades in
 behind the dialog:
@@ -41,6 +41,7 @@ fades in
 fades in after a while
 a fade out, backwards
 in from below 1
+fades in, and out later
 fades by a transition
 fades by the page's own script
 [*] button "Save"`
@@ -103,6 +104,9 @@ const out = await withLab(kind, {}, async (lab) => {
   const first = await a.must({ do: "read", tab, limit: 3000 })
   await a.must({ do: "select", tab, selector: "select", options: ["Open"] })
   same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
+
+  tab = await open("/fades?n=5000")
+  same("5000 lines that fade in are all told", (await measure("5000 lines that fade in", { limit: 1e6 })).outline.split("\n").length, 5000)
 
   tab = await open("/heavy")
   await measure("heavy page, first part", {})

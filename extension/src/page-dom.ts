@@ -87,18 +87,24 @@ namespace Page {
    * frames, so there that animation stands at its start for as long as an agent works. We judge by the last keyframe also
    * when the animation does not stay there: what the style is without it cannot be asked without touching the page.
    */
-  export const fadesIn = (el: Element): boolean => Element.prototype.getAnimations.call(el).some(({ effect, playState, playbackRate }) => {
-    if (!effect || playState !== "running" || playbackRate <= 0) return false
-    const { endTime, iterationStart = 0, iterations = 1, direction } = effect.getComputedTiming()
-    // Not one that never ends or goes by how far the page is scrolled. Nor a slow one, which could tell us what no user waits to see.
-    if (typeof endTime !== "number" || endTime / playbackRate > SOON) return false
-    const even = Math.ceil(iterationStart + iterations) % 2 === 0
-    const turned = direction === "reverse" || (direction === "alternate" && even) || (direction === "alternate-reverse" && !even)
-    const frames = (effect as KeyframeEffect).getKeyframes()
-    const at = (offset: number) => frames.filter((f) => f.computedOffset === offset && f.opacity !== undefined).at(-1)?.opacity
-    const end = at(turned ? 0 : 1)
-    return end === undefined ? at(turned ? 1 : 0) !== undefined : !(parseFloat(String(end)) < FAINT)
-  })
+  export const fadesIn = (el: Element): boolean => {
+    let seen = false
+    // The last of those that have a say now is the one that counts.
+    for (const { effect, playState, playbackRate, currentTime } of Element.prototype.getAnimations.call(el)) {
+      const time = effect?.getComputedTiming(), frames = (effect as KeyframeEffect | null)?.getKeyframes().filter((f) => f.opacity !== undefined)
+      if (!time || !frames?.length || time.progress === null) continue
+      const { delay = 0, activeDuration, iterationStart = 0, iterations = 1, direction } = time, rounds = iterationStart + iterations
+      const turned = direction === "reverse" || (direction === "alternate" && rounds % 2 === 0) || (direction === "alternate-reverse" && rounds % 2 === 1)
+      const at = (offset: number) => frames.filter((f) => f.computedOffset === offset).at(-1)?.opacity
+      const end = at(turned ? 0 : 1)
+      // Not one that never ends or goes by how far the page is scrolled. Nor a slow one, which could tell us what no user waits to see.
+      seen = playState === "running" && playbackRate > 0 && typeof activeDuration === "number" && (typeof currentTime === "number" || currentTime === null)
+        && (delay + activeDuration - Math.min(0, currentTime ?? 0)) / playbackRate <= SOON
+        && iterations > 0 && Number.isInteger(rounds)
+        && (end === undefined ? at(turned ? 1 : 0) !== undefined : parseFloat(String(end)) >= FAINT)
+    }
+    return seen
+  }
   /** Under this an opacity hides what it is on. */
   export const FAINT = 0.05
   /** Milliseconds that something may take to fade in, its delay counted in. */
@@ -107,8 +113,9 @@ namespace Page {
   export function shows(el: Element): boolean {
     const visible = (opacityProperty: boolean) => Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty })
     if (visible(true) || !visible(false)) return visible(true)
-    for (let at: Element | null = el; at; at = up(at)) if (getComputedStyle(at).opacity === "0" && !fadesIn(at)) return false
-    return true
+    let fading = false
+    for (let at: Element | null = el; at; at = over(at)) if (getComputedStyle(at).opacity === "0") { if (!fadesIn(at)) return false; fading = true }
+    return fading
   }
   /** Where an event goes next. What a shadow root shows in a slot passes through that slot. */
   export const over = (node: Node): Element | null => {
