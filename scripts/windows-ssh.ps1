@@ -45,25 +45,30 @@ if (-not $Remove) {
 
 $mark = " undertab-$Agent"
 $latin = [Text.Encoding]::GetEncoding(28591)
+# Three bytes that an editor may put first.
+$bom = $latin.GetString([byte[]](0xEF, 0xBB, 0xBF))
 # A list as it is, byte for byte, without the lines that this script has written for the agent.
 function Read-List([string]$path) {
     $had = if ([IO.File]::Exists($path)) { $latin.GetString([IO.File]::ReadAllBytes($path)) } else { '' }
     # In UTF-16, sshd does not read it, so no key in it opens anything.
     if ($had -match '^(\xFF\xFE|\xFE\xFF)') { if ($Remove) { $had = '' } else { throw 'it is not in a form that sshd reads' } }
     $lines = @([regex]::Matches($had, '[^\n]*\n|[^\n]+\z') | ForEach-Object { $_.Value })
-    $ours = @($lines | Where-Object { $_.StartsWith('restrict,command=') -and $_.TrimEnd().EndsWith($mark) })
+    $ours = @($lines | Where-Object { ($_.StartsWith('restrict,command=') -or $_.StartsWith($bom + 'restrict,command=')) -and $_.TrimEnd().EndsWith($mark) })
     $others = @($lines | Where-Object { $ours -cnotcontains $_ })
     @{ Path = $path; Ours = $ours; Kept = -join $others; Active = @($others | Where-Object { $_ -notmatch '^\s*(#|\z)' }) }
+}
+function Remove-Copy([string]$copy) {
+    try { if ([IO.File]::Exists($copy)) { [IO.File]::Delete($copy) } } catch { Write-Output "A copy that would let the agent in again could not be deleted: $copy" }
 }
 # Written beside it and changed over, so that a list is never half there. The rights of the one before are kept.
 function Write-List([string]$path, [string]$text) {
     $beside = "$path.undertab"
     # The list from before the first change is kept for good. One with a line that this script wrote is not, as it would let that agent in.
     $before = "$path.before-undertab"
-    $ours = [IO.File]::Exists($path) -and $latin.GetString([IO.File]::ReadAllBytes($path)) -match '(?m)^restrict,command=.* undertab-[a-z0-9-]+\r?$'
+    $ours = [IO.File]::Exists($path) -and $latin.GetString([IO.File]::ReadAllBytes($path)) -match "(?m)^($bom)?restrict,command=.* undertab-[a-z0-9-]+\s*?$"
     if ($ours -or [IO.File]::Exists($before)) { $before = "$path.last-undertab" }
     try {
-        if ([IO.File]::Exists($path)) { [IO.File]::WriteAllBytes($beside, $latin.GetBytes($text)); [IO.File]::Replace($beside, $path, $before); if ($Remove) { try { [IO.File]::Delete($before) } catch { Write-Output "A copy that would let the agent in again could not be deleted: $before" } }; return }
+        if ([IO.File]::Exists($path)) { [IO.File]::WriteAllBytes($beside, $latin.GetBytes($text)); [IO.File]::Replace($beside, $path, $before); if ($Remove) { Remove-Copy $before }; return }
         [void][IO.Directory]::CreateDirectory((Split-Path $path))
         [IO.File]::WriteAllBytes($beside, $latin.GetBytes($text))
         # sshd refuses a list that others may write in.
@@ -85,6 +90,10 @@ $lost = ''
 try {
     $path = $own; $lists = @(Read-List $own)
     if ($admin) { $path = $everyAdmin; $lists += Read-List $everyAdmin }
+    # After a change that was cut short, the copy may be all there is.
+    foreach ($l in $lists) { foreach ($copy in "$($l.Path).last-undertab", "$($l.Path).before-undertab") {
+        if (-not [IO.File]::Exists($l.Path) -and [IO.File]::Exists($copy)) { Stop-Early "the list $($l.Path) is not there, but a copy of it is: $copy. Change its name back, or delete it if you do not need it, and try again" }
+    } }
     # sshd goes by the first line with a key, so the same key on another line could open more than ours does.
     $keys = @(if ($Remove) { $lists | ForEach-Object { $_.Ours } | ForEach-Object { [regex]::Match($_, 'ssh-ed25519 (\S+)').Groups[1].Value } } else { ($Key -split ' ')[1] })
     $still = @(foreach ($l in $lists) { foreach ($line in $l.Active) { if ($line.Contains("--agent $Agent mcp") -or $line.TrimEnd().EndsWith($mark) -or @($keys | Where-Object { $line.Contains($_) })) { $l.Path; break } } })
@@ -102,6 +111,8 @@ try {
         $done += $path
     } else {
         foreach ($l in $lists) { if ($l.Ours) { $path = $l.Path; $had = $true; Write-List $path $l.Kept; $done += $path } }
+        # One may be left from a removal that was cut short, or of a line that was removed by hand.
+        foreach ($l in $lists) { Remove-Copy "$($l.Path).last-undertab" }
         if (-not $done -and -not $still) { Stop-Early "there is no key for $Agent in $(($lists | ForEach-Object { $_.Path }) -join ' or ')" }
     }
 } catch {

@@ -126,6 +126,8 @@ try {
     }
 
     // Taken back in the list of keys.
+    // An editor has put its mark first and a space last. It is still the agent's line.
+    fs.writeFileSync(list, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(fs.readFileSync(list, "latin1").replace(/\n$/, " \r\n"), "latin1")]))
     // Another agent comes and goes beside it. No copy is kept with the line of the first.
     const second = ["-Agent", "second", "-Key", ownKey], other2 = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-ssh.ps1", ...args])
     same(`${place}: two agents do not touch each other's line`, [(await other2(...second)).code, (await other2("-Agent", "second", "-Remove")).code, (await run(SSH, ssh(["-T"]), PING)).out.trim()], [0, 0, PONG])
@@ -133,6 +135,21 @@ try {
     same(`${place}: and no copy has it`, [fs.existsSync(`${list}.before-undertab`), fs.existsSync(`${list}.last-undertab`)], [false, false])
     same(`${place}: then the key opens nothing`, isShut(await run(SSH, ssh(), PING)), true)
     same(`${place}: there is nothing to remove twice`, (await keys("-Remove")).code, 2)
+
+    // Windows stopped halfway, and only the copy is there. It is not touched, whatever is asked for.
+    fs.rmSync(list)
+    const halfway = []
+    for (const copy of [`${list}.last-undertab`, `${list}.before-undertab`]) {
+      fs.writeFileSync(copy, `${ownKey}\n`)
+      for (const args of [["-Remove"], ["-Key", publicKey]]) { const r = await keys(...args); halfway.push([r.code, r.out.includes("Change its name back"), fs.readFileSync(copy, "utf8") === `${ownKey}\n`, fs.existsSync(list)]) }
+      fs.rmSync(copy)
+    }
+    same(`${place}: a copy that is all there is of the list is not deleted`, halfway, Array(4).fill([2, true, true, false]))
+    // Two agents, and the line of the first is taken out by hand.
+    await keys("-Key", publicKey); await other2(...second)
+    fs.writeFileSync(list, fs.readFileSync(list, "latin1").split("\n").filter((l) => !l.includes(`--agent ${AGENT} `)).join("\n"), "latin1")
+    const byHand = [fs.existsSync(`${list}.last-undertab`), (await keys("-Remove")).code, fs.existsSync(`${list}.last-undertab`), fs.existsSync(`${list}.before-undertab`)]
+    same(`${place}: a line taken out by hand is not left in a copy either`, [byHand, (await other2("-Agent", "second", "-Remove")).code], [[true, 2, false, false], 0])
 
     // A list that the user has already, with a key of their own as the last line, without a line end.
     for (const name of [list, `${list}.before-undertab`, `${list}.last-undertab`]) fs.rmSync(name, { force: true })
@@ -170,7 +187,7 @@ try {
     fs.appendFileSync(list, `restrict,command="${program} --agent ${AGENT} mcp" ${publicKey.split(" ").slice(0, 2).join(" ")} undertab-${AGENT}\n`)
     const half = await keys("-Remove")
     same(`${place}: it does not say that a key is shut out when another line still lets it in`, [half.code, half.out.includes("can still open this computer"), fs.readFileSync(list, "utf8").includes("restrict,")], [1, true, false])
-    fs.rmSync(list)
+    for (const name of [list, `${list}.before-undertab`, `${list}.last-undertab`]) fs.rmSync(name, { force: true })
   }
   report({ kind, version: fs.readFileSync(path.join(root, "VERSION.txt"), "utf8").trim(), sshd: must(SSH, ["-V"]), cases })
 } catch (e) { console.error(`after: ${last}`); console.error(e); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
