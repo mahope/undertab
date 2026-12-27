@@ -31,7 +31,7 @@ const exact = (secret, fields) => JSON.parse(JSON.stringify(signed(secret, field
 test("a signed call is carried out, and its answer has its id", async () => {
   const s = start(), session = await s.hello()
   assert.match(session, /^[A-Za-z0-9_-]{22}$/)
-  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 2, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
+  assert.deepEqual(await s.send(exact(a.secret, { session, body: { id: "7", do: "open", url: "https://shop.example/" } })), { client: 1, v: 4, type: "result", id: "7", ok: true, value: { url: "https://shop.example/" } })
 })
 
 test("nobody is let in without the right key, and never twice with the same count", async () => {
@@ -67,7 +67,7 @@ test("another version is told which one works", async () => {
   const s = start()
   for (const m of [{ v: 1, type: "hello" }, { do: "open", url: "https://shop.example/" }, 1, null, [], "x"]) {
     const { error } = await s.send(m)
-    assert.deepEqual([error.code, error.supported], ["unsupported_version", [2]])
+    assert.deepEqual([error.code, error.supported], ["unsupported_version", [4]])
   }
 })
 
@@ -82,6 +82,7 @@ test("fields nobody knows are refused, outside the signature and in it", async (
     { do: "fly" }, { do: "toString" }, { do: "__proto__" }, { do: "Receive" }, { do: "receive" }, { do: 1 }, { do: "list", approved: true }, { do: "list", tab: 1 }, { do: "open" }, { do: "open", url: "https://shop.example/", find: "" }, { do: "open", url: 1 },
     { do: "list", timeoutMs: 999 }, { do: "list", timeoutMs: 600_001 }, { do: "list", timeoutMs: "5000" }, { do: "list", timeoutMs: null },
     { do: "close" }, { do: "close", tab: "1" }, { do: "close", tab: 0 }, { do: "close", tab: 1.5 }, { do: "handoff", tab: 1, message: "x".repeat(501) },
+    ...[999, 3_600_001, 1000.5, "5000", null].flatMap((patienceMs) => [{ do: "handoff", tab: 1, message: "x", patienceMs }, { do: "wait", tab: 1, for: "user", patienceMs }]), { do: "wait", tab: 1, for: "load", patienceMs: 5000 }, { do: "list", patienceMs: 5000 },
     { do: "click", tab: 1 }, { do: "click", ...at, selector: "#a" }, { do: "click", ...at, frame: "f1" }, { do: "click", ...at, ask: 1 }, { do: "click", ...at, position: { x: 1 } }, { do: "click", ...at, position: { x: 1, y: 1, z: 1 } },
     { do: "fill", ...at }, { do: "select", ...at, options: [] }, { do: "select", ...at, options: [1] }, { do: "check", ...at, checked: "true" }, { do: "wait", tab: 1 }, { do: "wait", tab: 1, for: "ever" }, { do: "wait", tab: 1, for: { selector: "#a", text: "b" } },
     { do: "screenshot", tab: 1, format: "gif" }, { do: "upload", ...at, files: [{ name: "a", mime: "text/plain" }] },
@@ -95,6 +96,7 @@ test("fields nobody knows are refused, outside the signature and in it", async (
   assert.deepEqual(s.done, [])
   const good = [
     { do: "list" }, { do: "list", timeoutMs: 1000 }, { do: "close", tab: 1 }, { do: "handoff", tab: 1, message: "x" }, { do: "read", tab: 1 }, { do: "read", tab: 1, frame: "f1" }, { do: "wait", tab: 1, for: "load" }, { do: "wait", tab: 1, for: { text: "b", frame: "f1" } },
+    { do: "handoff", tab: 1, message: "x", patienceMs: 1000 }, { do: "wait", tab: 1, for: "user", patienceMs: 3_600_000 },
     { do: "screenshot", tab: 1, format: "png" }, { do: "fill", ...at, text: "" }, { do: "select", ...at, options: ["a", ""] }, { do: "check", ...at, checked: false }, { do: "click", tab: 1, selector: "#a", frame: "f1", position: { x: 1, y: 2.5 } }, { do: "submit", ...at },
     { do: "upload", ...at, files: [{ name: "a", mime: "text/plain", data: "YQ==" }] }, { do: "download", ...at }, { do: "download", tab: 1, selector: "#a" }, { do: "download", tab: 1, url: "https://shop.example/a" }, { do: "script", tab: 1, code: "1" },
     { do: "read", tab: 1, find: "a", full: true }, { do: "steps", tab: 1, steps: [{ do: "fill", ref: "e1", text: "" }, { do: "wait", for: "load" }, { do: "check", selector: "#a", frame: "f1", checked: true }] }, { do: "steps", tab: 1, steps: Array(50).fill({ do: "click", ref: "e1" }) },
@@ -117,6 +119,22 @@ test("steps that end before the last say how far they got", async () => {
   const s = start(async (work) => { work.progress = { done: 1, of: 3, unsure: true }; work.begin(); throw new Failure("not_found", "step 2 of 3, click: element not found") }), session = await s.hello()
   const { error } = await s.send(exact(a.secret, { session, body: { id: "1", do: "steps", tab: 1, steps: Array(3).fill({ do: "click", ref: "e1" }) } }))
   assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, { done: 1, of: 3, unsure: true }])
+})
+
+test("steps that went on after a failure say what became of each", async () => {
+  const progress = { done: 1, of: 6, unsure: false, failed: [{ step: 2, code: "not_found" }, { step: 4, code: "not_kept" }], also: [3], skipped: [5, 6] }
+  const s = start(async (work) => { work.progress = progress; work.begin(); throw new Failure("not_found", "step 2 of 6, fill: element not found; step 4 of 6, select: not kept") }), session = await s.hello()
+  const { error } = await s.send(exact(a.secret, { session, body: { id: "1", do: "steps", tab: 1, steps: Array(6).fill({ do: "click", ref: "e1" }) } }))
+  assert.deepEqual([error.code, error.sent, error.steps], ["not_found", true, progress])
+})
+
+test("a call that is cut off after a failure accounts for the steps that were left", async () => {
+  const s = start(async (work) => { work.progress = { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4], begun: 5 }; work.begin(); await new Promise(() => {}) }), session = await s.hello()
+  void s.send(exact(a.secret, { session, body: { id: "long", do: "steps", tab: 1, steps: Array(7).fill({ do: "click", ref: "e1" }) } }))
+  await turn()
+  await s.send(exact(a.secret, { session, seq: 2, body: { id: "c", do: "cancel", call: "long" } }))
+  const { error } = s.answers.find((m) => m.id === "long")
+  assert.deepEqual([error.code, error.steps], ["cancelled", { done: 1, of: 7, unsure: false, failed: [{ step: 2, code: "not_found" }], also: [3], skipped: [4, 6, 7], begun: 5 }])
 })
 
 test("an agent can cancel its own calls from another connection, and nobody else's", async () => {

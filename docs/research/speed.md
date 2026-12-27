@@ -67,7 +67,7 @@ Changing one row among 300 takes 12 to 24 ms longer without load and 70 to 85 ms
 
 ## What made the difference
 
-- **`steps`:** up to all of a form in one call. Each step is still judged, asked about and noted by itself, and the first one that fails or is refused ends the call.
+- **`steps`:** up to all of a form in one call. Each step is still judged, asked about and noted by itself, and nothing is clicked or sent after one that fails or is refused. (Since version 3 of the protocol the other fields are still filled in.)
 - **Answers that tell what is on the page.** After `open` the page, and after a click what is new.
 - **A short form of `read`.** On the 43 public pages it has 73 % of the characters of the full one, with every handle.
 - **Waiting for events, not for a time.** `open` asked every 250 ms whether the page was there.

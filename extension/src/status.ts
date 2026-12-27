@@ -1,5 +1,7 @@
 /** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
+import type { Needs } from "./calls.js"
 import type { Doing } from "./doing.js"
+import type { Knock, LastIn } from "./knock.js"
 import type { Agent, Finals } from "./policy.js"
 import type { Entry } from "./records.js"
 import type { Language } from "./words.js"
@@ -27,7 +29,9 @@ export interface Asked {
   /** When nobody can answer it any more. */
   until: number
 }
-export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string }
+export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string; /** Whether the agent waits for it, or has just done so. */ listens: boolean; /** What the page seems to need the user for, if it was looked for. */ needs?: Needs }
+/** A tab that the user has given back while the agent did not wait, and that it has done nothing with yet. */
+export interface Unheard { tab: number; agent: string; site: string; since: number }
 export interface Status {
   /** When the worker started. A call without an end from before that was cut off; one from after it is still under way. */
   started: number
@@ -41,6 +45,10 @@ export interface Status {
   agents: (Agent & { paused: boolean; tabs: number; doing: Doing | null })[]
   questions: Asked[]
   handovers: Handover[]
+  unheard: Unheard[]
+  /** Agents without a key that want in. */
+  knocks: Knock[]
+  lastIn: LastIn | null
 }
 export interface Group { id: string; title: string; sites: string[]; /** Closed now. */ closed: boolean; /** Not blocked from the start. */ open: boolean }
 /** `closed` in a group is the choice for all of it. For one site, see `siteState` in `windows.ts`. */
@@ -57,8 +65,16 @@ export interface Messages {
   answer: [{ ask: number; yes: boolean }, boolean]
   continue: [{ tab: number; since: number }, boolean]
   keep: [{ tab: number; since: number }, boolean]
+  /** The user has seen that an agent has not gone on. */
+  know: [{ tab: number; since: number }, boolean]
   /** Brings a tab to the front, because the user asked for it. */
   visit: [{ tab: number }, boolean]
+  /** Yes to an agent that wants in. `known`: what the question said. `finals` null for one that is known, which keeps what it may do. */
+  letIn: [{ knock: number; known: boolean; finals: Finals | null }, { came: boolean; problem: string }]
+  turnAway: [{ knock: number }, boolean]
+  /** Has the host save a new key, for a new agent or for one that is there. `file` is empty when that went wrong. */
+  connectAgent: [{ id: string; known: boolean }, { file: string; problem: string }]
+  /** These give the secret itself, for an agent that the host cannot save it for. */
   newAgent: [{ id: string }, string]
   newKey: [{ id: string }, string]
   removeAgent: [{ id: string }, boolean]
@@ -74,6 +90,13 @@ export interface Messages {
   /** The browser asks where to save each file, so agents download nothing. `tryDownloads` takes that back. */
   asksWhere: [object, boolean]
   tryDownloads: [object, boolean]
+  necessaryCookies: [object, boolean]
+  setNecessaryCookies: [{ on: boolean }, boolean]
+  /** Whether there is an address for messages. The address itself is never told. */
+  message: [object, boolean]
+  setMessage: [{ address: string | null }, boolean]
+  /** Empty when it was taken, and otherwise the number of the answer, or `none`. */
+  tryMessage: [object, string]
   language: [object, Language]
   setLanguage: [{ language: Language }, boolean]
   history: [{ limit: number; before?: number }, Entry[]]

@@ -19,5 +19,13 @@ jobs:
           $SUDO apt-get install -y -qq --no-install-recommends clang-19 lld-19
       # sshd run by root needs this folder, writable by root only. Nothing makes it in a container.
       - run: install -d -m 755 /run/sshd
-      - run: scripts/check.sh
+      - name: Check
+        shell: bash
+        run: set -o pipefail; scripts/check.sh 2>&1 | tee check.log
+      # The log can only be read by those who are logged in to the server. Agents that work on a pull request are not.
+      - name: Say on the pull request what failed
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env: { TOKEN: "${{ github.token }}", TO: "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/issues/${{ github.event.number }}/comments" }
+        run: node scripts/tell-failure.mjs check.log
       - run: scripts/build-windows-objects.sh

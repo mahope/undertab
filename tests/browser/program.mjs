@@ -31,11 +31,10 @@ export async function mcpClient(child) {
   return ask
 }
 
-/** `agent` is one of the lab's. Its key is saved where the program looks for it. */
-export function asProgram(lab, agent) {
-  const home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))
+/** `agent` is one of the lab's, and its key is saved where the program looks for it. One without a secret has to ask to be let in, from the `home` where the lab's host saves keys. */
+export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))) {
   const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "pipe"] }) // On somebody's computer it would ask them to answer.
-  saveKey(env, agent)
+  if (agent.secret) saveKey(env, agent)
   return {
     /** One command: its value, or `error` with the code. */
     cli: async (...args) => {

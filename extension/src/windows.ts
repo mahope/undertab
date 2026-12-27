@@ -2,9 +2,12 @@
  * The worker's side of the user's own windows. Only pages of the extension are heard: scripts that run
  * beside web pages have the extension's id too, but not its address.
  */
+import { Failure } from "./calls.js"
+import { isOn, send } from "./message.js"
 import { asksWhere, setAsksWhere } from "./files.js"
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
-import { blockedSites, type Agent } from "./policy.js"
+import type { Keeper, Knocks } from "./knock.js"
+import { blockedSites, type Agent, type Finals } from "./policy.js"
 import type { Rules } from "./rules.js"
 import { readSettings, saveSettings } from "./settings.js"
 import type { Message, Messages, Sites } from "./status.js"
@@ -32,18 +35,51 @@ export function siteState({ groups, opened, closed }: Sites, site: string): { cl
   return { closed: false, at: mine ?? listed ?? "", by: mine !== undefined ? "user" : listed !== undefined ? "group" : "none" }
 }
 
+/** What a new agent begins with. */
+const beginner = (id: string, finals: Finals): Agent => ({ id, level: "ReadWrite", finals, scope: "Everywhere", script: [], until: "Forever" })
+
+/**
+ * Makes a key, has the host save it, and only then lets the agent in, or changes the key of one that is known. That one
+ * keeps its rights. `still` says whether it is wanted yet. If anything goes wrong, all is as it was. Gives the key's place.
+ */
+export async function giveKey(rules: Rules, keeper: Keeper, id: string, finals: Finals, still: () => boolean): Promise<string> {
+  const known = (await knownAgents()).find((k) => k.rights.id === id), rights = known?.rights ?? beginner(id, finals)
+  const { secret, key } = await newSecret(), saved = await keeper.save(id, secret)
+  try {
+    if (still()) {
+      await saveAgent({ rights, key })
+      if (still() && (known || rules.admit(rights))) { keeper.done(saved.id); return saved.file }
+      await (known ? saveAgent(known) : removeAgent(id))
+    }
+    throw new Failure("stopped", "the user has stopped all agents")
+  } catch (e) {
+    keeper.undo(saved.id)
+    throw e instanceof Failure ? e : new Failure("key_not_saved", "the browser could not keep the key")
+  }
+}
+
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
   const handlers: { [K in keyof Messages]: Handler<K> } = {
     ...own,
+    async connectAgent({ id, known }) {
+      if (!isAgentId(id) || known !== !!(await keyOf(id))) return { file: "", problem: "" }
+      try {
+        // After a stop too: it is the user who does this, and the agent can do nothing before the stop is lifted.
+        const file = await giveKey(await rules, own.keeper, id, (await readSettings()).newAgents ?? "AskFirst", () => true)
+        if (known) own.renewed(id)
+        own.knocks.arrived(id, file)
+        return { file, problem: "" }
+      } catch (e) { return { file: "", problem: e instanceof Error ? e.message : String(e) } }
+    },
     async newAgent({ id }) {
       if (!isAgentId(id) || (await keyOf(id))) return ""
       const { secret, key } = await newSecret(), finals = (await readSettings()).newAgents ?? "AskFirst"
-      const rights: Agent = { id, level: "ReadWrite", finals, scope: "Everywhere", script: [], until: "Forever" }
+      const rights = beginner(id, finals)
       await saveAgent({ rights, key })
       return (await rules).admit(rights) ? secret : ""
     },
@@ -88,6 +124,10 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     },
     asksWhere,
     async tryDownloads() { await setAsksWhere(false); return true },
+    necessaryCookies: async () => (await readSettings()).necessaryCookies,
+    async setNecessaryCookies({ on }) { await saveSettings({ ...(await readSettings()), necessaryCookies: on === true }); return true },
+    message: isOn,
+    tryMessage: () => send("trial"),
     language: async () => (await readSettings()).language,
     async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
@@ -100,14 +140,14 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it. A pause is the same for one agent.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "history", "sites", "realClicks", "language", "asksWhere"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "turnAway", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
     const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
     const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
     if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
-    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "language", "asksWhere"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
     return true
   })
 }

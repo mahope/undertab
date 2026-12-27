@@ -7,7 +7,11 @@ const SECRET_BYTES: u64 = 32
 const KEY_FILE_MAX: u64 = 1024
 
 /// Why there is no secret, in words for the user.
-pub struct NoKey { pub why: str }
+pub struct NoKey {
+    pub why: str
+    /// Whether there simply is no file, so that asking to be let in can help.
+    pub missing: bool = false
+}
 
 pub fn is_agent_name(name: str) -> bool {
     if name.is_empty() || name.len() > 64 || name.byte(0) == '-' { return false }
@@ -58,7 +62,7 @@ pub fn read_secret(path: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sy
         // Without waiting, so a pipe in its place cannot hold the call up. The file that is checked is
         // the one that is read.
         let file = try { std.sys.Fs.open(path, .ReadNonBlock)? } catch { std.sys.IoError { kind, .. } => {
-            fail NoKey { why: if kind is .NotFound { "there is no key at $path; save it with `$NAME key NAME`" } else { trouble(std.sys.IoError { kind, path: path.clone() }) } }
+            fail NoKey { why: if kind is .NotFound { "there is no key at $path" } else { trouble(std.sys.IoError { kind, path: path.clone() }) }, missing: kind is .NotFound }
         } }
         defer std.sys.Fs.close_quiet(move file)
         let about = std.sys.Fs.stat_fd(file) ?? fail NoKey { why: "$path cannot be read" }

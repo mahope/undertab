@@ -12,7 +12,7 @@ export interface Target { tab: number; judge: (touches: string[]) => string | un
 export const turns = new Map<number, number>()
 
 /** In this order. Each adds to the global `Page` of the extension's isolated world. */
-const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-copy.js", "page-fill.js", "page-click.js", "page-files.js", "page.js"]
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-copy.js", "page-fill.js", "page-click.js", "page-files.js", "page-cookies.js", "page.js"]
 
 export interface Frame {
   document: string
@@ -177,7 +177,7 @@ export async function onlyUser(target: Target, frames: (Frame & { why: string | 
 /** The answer, or the page script's reason as the call's failure. */
 export async function mustAsk(target: Target, frame: Frame, ask: Page.Ask): Promise<Page.Answer> {
   const answer = await askPage(target, frame, ask)
-  if (answer.problem) throw Object.assign(new Failure(answer.code ?? "failed", answer.problem), { soon: !!answer.soon })
+  if (answer.problem) throw Object.assign(new Failure(answer.code ?? "failed", answer.problem), { soon: !!answer.soon, covered: !!answer.covered })
   return answer
 }
 

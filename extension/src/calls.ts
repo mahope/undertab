@@ -2,15 +2,18 @@
  * The protocol between a client and the extension: hello, signed calls, time limits, `cancel` and the
  * form of answers. It knows nothing of tabs, and `run` does the work. See `docs/protocol.md`.
  */
-import { Session, type SignedCall } from "./keys.js"
+import { isAgentId, Session, type SignedCall } from "./keys.js"
+import type { AtDoor } from "./knock.js"
 
-/** Of the protocol. The first one had no `steps`, and `read` said less. */
-export const VERSION = 2
+/** Of the protocol. In the first `read` said less and there was no `steps`, and in the second those ended at the first failure. */
+export const VERSION = 4
 
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
   /** The page can make it possible by itself, so it may be worth another try. */
   soon = false
+  /** Something else lies over the element. */
+  covered = false
   /** `needs`: what on the page only the user can do. */
   constructor(readonly code: string, message: string, readonly needs?: Needs) { super(message) }
 }
@@ -20,6 +23,19 @@ export type Needs = "login" | "code" | "robot" | "click"
 
 /** What the client asks for. Every field has been checked against `FIELDS`. */
 export interface Fields { [name: string]: unknown }
+
+/** How far a call with several steps has got. Steps are counted from 1. */
+export interface Progress {
+  /** How many were carried out before the first that was not, and whether that one may have been. */
+  done: number
+  of: number
+  unsure: boolean
+  /** Only once a step has failed. `also`: those after it that were carried out all the same. `begun`: one that was under way when the call ended. */
+  failed?: { step: number; code: string }[]
+  also?: number[]
+  skipped?: number[]
+  begun?: number
+}
 
 /** One call on its way. */
 export interface Work {
@@ -31,12 +47,15 @@ export interface Work {
   note: Note
   /** What the page seems to need the user for, in case the time runs out. */
   needs?: Needs | undefined
-  /** For several steps in one call: how many are done, of how many, and whether the one after them may have been. */
-  progress?: { done: number; of: number; unsure: boolean }
+  progress?: Progress
+  /** It waited for the user, who still has the tab. */
+  still?: boolean
   /** It is a step, and another comes right after it. */
   more?: boolean
   /** It is a step, and another was carried out right before it. */
   follows?: boolean
+  /** It is a step after one that failed, so it is given up unless it is known to be harmless. */
+  careful?: boolean
   /** Called when the agent has been sent the answer. */
   told?: () => void
   /** Ends when the call is cancelled or out of time, or its client has left. */
@@ -75,6 +94,7 @@ const element = {
   frame: optional(text(200)),
 }
 const tab = { tab: whole }
+const patience: Check = (v) => whole(v, {}) && (v as number) >= 1000 && (v as number) <= 3_600_000
 
 /** What can be a step of `steps`: what is done in a page and is over at once, or waits for the page. */
 const STEPS = new Set(["fill", "select", "check", "click", "submit", "wait"]), MOST_STEPS = 50
@@ -90,13 +110,15 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   open: { url: is("string"), find: optional(text(200)) },
   list: {},
   close: tab,
-  handoff: { ...tab, message: text(500) },
+  // `patienceMs`: how long the client waits before it is told that the user still has the tab.
+  handoff: { ...tab, message: text(500), patienceMs: optional(patience) },
   // All of the page, one frame of it, or one element. `from` is the `next` of an earlier answer, `find` a text that lines must have.
   read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole), find: optional(text(200)), full: optional(is("boolean")) },
   wait: {
     ...tab,
     for: (v) => v === "load" || v === "user" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
       && text(10_000)(v.selector ?? v.text, v) && optional(text(200))(v.frame, v)),
+    patienceMs: (v, all) => v === undefined || (all.for === "user" && patience(v, all)),
   },
   screenshot: { ...tab, format: (v) => v === "png" || v === "jpeg" },
   fill: { ...tab, ...element, text: is("string") },
@@ -129,7 +151,7 @@ const ONLY_USER: Record<Needs, string> = {
 const LEAVES_ALONE = new Set(["read", "wait"])
 
 interface Running { agent: string; id: string; tab: unknown; end(code: string, message: string): void }
-interface Client { session: Session; ids: Set<string>; running: Set<Running> }
+interface Client { session: Session; ids: Set<string>; running: Set<Running>; /** It waits to be let in, and this gives that up. */ door?: (() => void) | undefined }
 
 export class Calls {
   private readonly clients = new Map<number, Client>()
@@ -143,6 +165,8 @@ export class Calls {
     private readonly run: (work: Work) => Promise<unknown>,
     /** Told once of every call that was let in and could be read. */
     private readonly over: (work: Work, outcome: Outcome) => void = () => {},
+    /** Asks the user to let an agent in. Throws a `Failure` when the user is not to be asked. */
+    private readonly knock: (agent: string) => Promise<AtDoor> = async () => { throw new Failure("not_now", "nobody can be let in") },
   ) {}
 
   /** Ends the calls that `which` picks, at once. */
@@ -163,6 +187,7 @@ export class Calls {
       this.clients.set(client, { session, ids: new Set(), running: new Set() })
       return this.send(client, { v: VERSION, type: "welcome", session: session.id })
     }
+    if (m.type === "knock") return this.atDoor(client, m)
     // The id is in the signed text, which nobody has vouched for yet, so these name the count instead.
     const about = Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}
     if (m.type !== "call" || !only(m, ["v", "type", "agent", "session", "seq", "body", "mac"])) return this.refuse(client, about, "bad_request", "neither a hello nor a call")
@@ -182,6 +207,30 @@ export class Calls {
     const c = this.clients.get(client)
     this.clients.delete(client)
     for (const r of c?.running ?? []) r.end("cancelled", "the client has left")
+    c?.door?.()
+  }
+
+  /**
+   * Somebody without a key wants in. Nobody has vouched for a word of it, so it can do nothing but ask the user, and
+   * nothing it says goes further than a name.
+   */
+  private async atDoor(client: number, m: Fields): Promise<void> {
+    const c = this.clients.get(client), bad = (why: string) => this.refuse(client, {}, "bad_request", why)
+    if (!only(m, ["v", "type", "session", "agent"]) || typeof m.agent !== "string" || !isAgentId(m.agent)) return bad("a knock has a session and a name of 1 to 64 lower-case letters, digits and hyphens, and nothing else")
+    if (!c || m.session !== c.session.id) return this.refuse(client, {}, "session_expired", "say hello again")
+    if (c.door) return bad("this connection waits to be let in already")
+    let gone = false, leave = () => {}
+    c.door = () => { gone = true; leave() }
+    try {
+      const at = await this.knock(m.agent)
+      leave = at.leave
+      if (gone) return
+      this.send(client, { v: VERSION, type: "waiting", reason: "user_lets_in", expiresInMs: Math.max(0, at.until - Date.now()) })
+      const file = await at.answer
+      if (!gone) this.send(client, { v: VERSION, type: "let_in", file })
+    } catch (e) {
+      if (!gone) this.refuse(client, {}, e instanceof Failure ? e.code : "failed", e instanceof Failure ? e.message : "the user could not be asked")
+    } finally { leave(); c.door = undefined }
   }
 
   private refuse(client: number, about: object, code: string, message: string, more: object = {}): void {
@@ -221,6 +270,12 @@ export class Calls {
     }
     const fail = (code: string, message: string, needs?: Needs) => {
       if (over) return
+      const { progress } = work
+      // The call can end while there are steps left, and then each of them is accounted for too.
+      if (progress?.failed) {
+        const told = new Set([...progress.failed.map((f) => f.step), ...progress.also!, progress.begun])
+        progress.skipped = Array.from({ length: progress.of - progress.done }, (_, i) => progress.done + 1 + i).filter((n) => !told.has(n))
+      }
       answer({ ok: false, error: { code, message: needs ? `${message}. ${ONLY_USER[needs]}` : message, sent, ...(needs && { needs }), ...(work.progress && { steps: { ...work.progress } }) } })
       this.over(work, { ok: false, code, sent, ms: Date.now() - came })
     }

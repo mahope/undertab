@@ -39,6 +39,15 @@ test("after a restart a tab is the agent's only if it still shows the same docum
   assert.deepEqual([1, 2, 3].map((t) => r.ownerOf(t)), ["a", undefined, "a"])
   assert.deepEqual([r.isWithUser(1), r.isWithUser(3), r.notes.get(3).withUser.message], [false, true, "Log in"])
   assert.equal(r.core.call(read(2), Date.now()).Deny.why, "ForeignTab")
+  // Continue is kept as well, until the agent goes on. That the user knows it changes nothing for the agent.
+  assert.equal(await r.handBack(3, r.notes.get(3).withUser.since), true)
+  b.restart(); r = await Rules.load()
+  const given = r.notes.get(3).givenBack
+  assert.deepEqual([given.message, given.site, r.isWithUser(3), await r.know(3, given.since + 1), await r.know(3, given.since)], ["Log in", "shop.example", false, false, true])
+  r = await Rules.load()
+  assert.deepEqual([r.notes.get(3).givenBack.known, await r.tookUp(3), await r.tookUp(3), r.notes.get(3).givenBack], [true, true, false, undefined])
+  await r.handOver(1, "Look", ""); await r.handBack(1, r.notes.get(1).withUser.since); await r.handOver(1, "Again", "")
+  assert.equal(r.notes.get(1).givenBack, undefined)
 })
 
 test("a tab that the user has had in front is not unseen, also when they came before it was noted as the agent's", async () => {

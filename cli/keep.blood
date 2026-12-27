@@ -1,0 +1,117 @@
+/// Putting an agent's key in its place. `undertab key` does it with a key the user gives, and the host
+/// with one the extension has just made. See `docs/protocol.md`, "Being let in".
+///
+/// Only the browser can ask the host for this: what a client writes always arrives wrapped, as something
+/// to pass on. A request names an agent and never a path. No error here holds a byte of a key.
+namespace host
+
+/// Larger than any request for this, so a long message is not read twice.
+const KEY_ORDER_MAX: u64 = 1024
+
+/// What the extension wants done with a key.
+@derive(Eq)
+pub enum KeyOrder {
+    Save { agent: str, secret: str }
+    /// The extension did not come to know the agent after all.
+    Undo
+    /// It did.
+    Done
+}
+
+/// Reads `{"key":{"id":N,"agent":"...","secret":"..."}}`, or `"undo":true` or `"done":true` with the id.
+pub fn read_key_order(body: [u8]) -> Option<(u64, KeyOrder)> {
+    if body.len() > KEY_ORDER_MAX { return .None }
+    let m = std.json.Value.parse_bytes(body) ?? return .None
+    let k = m.get_view("key")?
+    let id = k.get_view("id")?.as_u64()?
+    for pair in [("undo", KeyOrder.Undo), ("done", KeyOrder.Done)] {
+        if k.get_view(pair.0) is .Some(v) && v.as_bool() == .Some(true) { return .Some((id, pair.1.clone())) }
+    }
+    .Some((id, .Save { agent: field_text(k, "agent"), secret: field_text(k, "secret") }))
+}
+
+/// The last key the host saved, until the extension has said that it knows the agent.
+pub struct Kept {
+    id: u64
+    path: str
+    /// What the file holds if nobody has written it since.
+    wrote: Vec<u8>
+    /// Whether there was a file, and what it held.
+    was_there: bool
+    before: Vec<u8>
+}
+
+priv fn line_with(secret: [u8]) -> Vec<u8> { std.bytes.of_str("${std.enc.base64_str(secret, .UrlNoPad)}\n") }
+
+/// Writes `text` to `path`, in a file only this user can read. All of it, or nothing.
+priv fn write_private(path: str, text: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
+    try {
+        let _ = make_folders(path)?
+        // Made with these rights, not given them afterwards, and in place all at once.
+        let file = std.sys.AtomicFile.create(path, 0o600)?
+        // Windows gives it the folder's rights instead, so there it is closed while it is still empty.
+        if std.path.host_flavor() is .Windows {
+            if (try close_to_others(std.sys.AtomicFile.temp_path(file).to_str_lossy())) is .Err(NoKey { why }) {
+                std.sys.AtomicFile.abort(move file)
+                fail NoKey { why }
+            }
+        }
+        if (try file.write_all(text)) is .Err(e) {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        }
+        std.sys.AtomicFile.commit(move file)?
+    } catch {
+        std.sys.IoError { kind, path: at } => fail NoKey { why: trouble(std.sys.IoError { kind, path: if at.is_empty() { path.clone() } else { at } }) }
+        NoKey { why, .. } => fail NoKey { why }
+    }
+}
+
+pub fn store_key(path: str, secret: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
+    let text = line_with(secret)
+    defer text.zeroize()
+    write_private(path, text)?
+}
+
+/// What is at `path` now, or `.None` when nothing is. What is no key file is not ours to replace.
+priv fn read_before(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { NoKey } {
+    let file = try { std.sys.Fs.open(path, .ReadNonBlock)? } catch { std.sys.IoError { kind, .. } => {
+        if kind is .NotFound { return .None }
+        fail NoKey { why: trouble(std.sys.IoError { kind, path: path.clone() }) }
+    } }
+    defer std.sys.Fs.close_quiet(move file)
+    let about = std.sys.Fs.stat_fd(file) ?? fail NoKey { why: "$path cannot be read" }
+    if !(about.kind is .File) || about.len > KEY_FILE_MAX { fail NoKey { why: "$path is there already, and is not a key" } }
+    let text = std.bytes.Bytes.new()
+    defer text.zeroize()
+    while text.len() <= KEY_FILE_MAX && (std.sys.Fs.read_some(file, mut text) ?? 0) > 0 {}
+    .Some(text.view_of().to_vec())
+}
+
+/// Saves a key for the extension. The file's place follows from the name alone.
+pub fn keep(id: u64, agent: str, secret: str) -> Kept needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { NoKey } {
+    if !is_agent_name(agent) { fail NoKey { why: "that is not a name for an agent" } }
+    let bytes = parse_secret(std.bytes.of_str(secret)) ?? fail NoKey { why: "what the extension sent is not a key" }
+    defer bytes.zeroize()
+    let path = key_file(agent) ?? fail NoKey { why: "no folder for keys" }
+    let before = read_before(path)?
+    store_key(path, bytes)?
+    Kept { id, path, wrote: line_with(bytes), was_there: before is .Some(_), before: before ?? Vec.new<u8>() }
+}
+
+/// Puts back what was there, unless somebody has written another key there since.
+pub fn Kept.undo(mut k: Kept) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if (try read_before(k.path)) is .Ok(.Some(now)) && now == k.wrote {
+        if k.was_there { let _ = try write_private(k.path, k.before) } else { let _ = try std.sys.Fs.remove(k.path) }
+    }
+    k.forget()
+}
+
+pub fn Kept.forget(mut k: Kept) {
+    k.wrote.zeroize()
+    k.before.zeroize()
+}
+
+pub fn kept_message(id: u64, path: str) -> str { "{\"key\":{\"id\":$id,\"file\":${to_json(.Str(path.clone()))}}}" }
+
+pub fn not_kept_message(id: u64, why: str) -> str { "{\"key\":{\"id\":$id,\"problem\":${to_json(.Str(clean_line(why)))}}}" }

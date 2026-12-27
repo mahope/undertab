@@ -1,11 +1,10 @@
 /** The small window under the icon: what waits for the user, what every agent does now, and stop. */
 import { atWork } from "./doing.js"
-import type { Asked, Handover, Status } from "./status.js"
-import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, page, press, quoted, renew, span, theirs, visit } from "./ui.js"
+import { arm, guard, rise } from "./guard.js"
+import { aboutKnock, knockCard, type KnockCard } from "./knock-card.js"
+import type { Asked, Handover, Status, Unheard } from "./status.js"
+import { ask, begin, button, clock, date, dayOf, fault, fill, follow, h, host, mark, page, press, quoted, renew, setUp, span, theirs, visit } from "./ui.js"
 import { loadWords, words } from "./words.js"
-
-/** Before this a yes, Continue or letting agents go on is not taken: the user may have been typing, or pressing something else at that spot. */
-const ARM_MS = 1000
 
 const shortcuts = chrome.commands.getAll().catch(() => [])
 await loadWords()
@@ -14,33 +13,7 @@ begin(words.name)
 const by = (id: string) => document.getElementById(id)!, top = document.querySelector("header")!
 const close = () => { if (!location.hash) window.close() }
 
-/** Buttons that must not be hit by a press on its way to something else, with where they were last. */
-const guarded = new Map<HTMLButtonElement, { at: number; timer?: ReturnType<typeof setTimeout>; ready: (yes: boolean) => void }>()
-function guard(b: HTMLButtonElement, ready: (yes: boolean) => void = () => {}): HTMLButtonElement {
-  b.disabled = true
-  // A key that was held down before the window came may not say yes.
-  b.addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault() })
-  guarded.set(b, { at: NaN, ready })
-  return b
-}
-/** Those that are new, or have moved since the last time, wait once more. */
-function arm(): void {
-  for (const [b, it] of guarded) {
-    if (!b.isConnected) { clearTimeout(it.timer); guarded.delete(b); continue }
-    // What stands at the top stays there when the rest is scrolled.
-    const at = b.getBoundingClientRect().top + (top.contains(b) ? 0 : scrollY)
-    if (Math.abs(at - it.at) < 4) continue
-    it.at = at
-    // Whoever has gone to it with the keyboard cannot miss it.
-    if (b.matches(":focus-visible")) continue
-    clearTimeout(it.timer)
-    b.disabled = true; it.ready(false)
-    it.timer = setTimeout(() => { b.disabled = false; it.ready(true) }, ARM_MS)
-  }
-}
-/** A card comes up from under the edge, so that one sees where it is from. */
-const rise = <T extends HTMLElement>(el: T): T => { el.classList.add("rises"); return el }
-/** And goes down there again when the agent has its tab back. Not waited for longer than that: a window behind others draws nothing. */
+/** A card goes down again when the agent has its tab back. Not waited for longer than that: a window behind others draws nothing. */
 async function sink(el: HTMLElement): Promise<void> {
   if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return
   el.animate({ transform: ["none", "translateY(24px)"], opacity: [1, 0] }, { duration: 140, easing: "ease-in", fill: "forwards" })
@@ -48,6 +21,7 @@ async function sink(el: HTMLElement): Promise<void> {
 }
 
 /** What is on screen now. It stays until it is answered or gone, whatever else comes. */
+let door: KnockCard | undefined
 let open: { ask: number; el: HTMLElement; behind: HTMLElement; left: HTMLElement } | undefined
 const row = (name: string, ...value: (Node | string)[]) => h("div", {}, h("dt", {}, name), h("dd", {}, ...value))
 const hostOf = (address: string) => (URL.canParse(address) ? new URL(address).hostname : "")
@@ -86,9 +60,15 @@ function question(q: Asked): NonNullable<typeof open> {
   return { ask: q.ask, el, behind, left }
 }
 
-const cards = new Map<string, HTMLElement>()
+const cards = new Map<string, HTMLElement>(), silent = new Map<string, HTMLElement>()
 /** `here`: the user is looking at the tab. Then the next thing to press is Continue. */
 function handover(it: Handover, here: boolean): HTMLElement {
+  const el = handoverCard(it, here), says = it.listens ? "" : words.handover.away(it.agent), line = el.querySelector(".away")!
+  // The card itself stays, so that what the user is about to press does not move.
+  if (line.textContent !== says) line.textContent = says
+  return el
+}
+function handoverCard(it: Handover, here: boolean): HTMLElement {
   const w = words.handover, title = `user-${it.tab}`, key = `${it.tab}:${it.since}:${here}`, known = cards.get(key)
   if (known) return known
   const done = (type: "continue" | "keep") => press(async () => { const taken = await ask(type, { tab: it.tab, since: it.since }); if (taken && type === "continue") await sink(el); await show(); if (!taken) fault(w.gone) })
@@ -100,10 +80,25 @@ function handover(it: Handover, here: boolean): HTMLElement {
     h("h2", { id: title }, w.title(it.agent)),
     h("figure", {}, h("figcaption", {}, w.says(it.agent)), h("blockquote", {}, quoted(it.message, 500))),
     h("div", { className: "buttons pair" }, ...(here ? [on, keep] : [go, on, keep])),
-    h("p", { className: "quiet" }, here ? w.here : w.text)))
+    h("p", { className: "quiet" }, here ? w.here : w.text), h("p", { className: "quiet away", aria: { live: "polite" } })))
   // Only when it is new. When the user has gone to the tab it is the same one in another form.
   if (![...cards.keys()].some((k) => k.startsWith(`${it.tab}:${it.since}:`))) rise(el)
   cards.set(key, el)
+  return el
+}
+
+/** Continue was pressed, and nobody was there. */
+function unheard(it: Unheard): HTMLElement {
+  const w = words.unheard, title = `unheard-${it.tab}`, key = `${it.tab}:${it.since}`, known = silent.get(key)
+  if (known) return known
+  const el = rise(h("section", { className: "sheet", data: { unheard: String(it.tab) }, aria: { labelledby: title } },
+    h("p", { className: "ear" }, it.site ? host(it.site) : words.name), h("div", { className: "card" },
+    h("h2", { id: title }, w.title(it.agent)), h("p", {}, w.text(it.agent)),
+    h("div", { className: "buttons pair" },
+      // It comes where Continue was, and the second press of two may not take it away unread.
+      guard(button(w.ok, async () => { await ask("know", { tab: it.tab, since: it.since }); await show() }, "", `${title}-ok`)),
+      button(words.handover.visit, async () => { await ask("visit", { tab: it.tab }); close() }, "", `${title}-visit`)))))
+  silent.set(key, el)
   return el
 }
 
@@ -145,7 +140,7 @@ let latest = "", noted = ""
 const minutes = (until: number) => words.ask.left(Math.max(0, Math.floor((until - Date.now()) / 60_000)))
 async function show(): Promise<void> {
   const [s, [front]] = await Promise.all([ask("status"), chrome.tabs.query({ active: true, lastFocusedWindow: true })]), w = words.panel, now = Date.now()
-  const { questions, handovers } = s, working = atWork(s, now), n = questions.length + handovers.length
+  const { questions, handovers, knocks } = s, working = atWork(s, now), n = questions.length + handovers.length + s.unheard.length + knocks.length
   const state = s.stopped ? words.stop.stopped : n ? w.waits(n) : !s.agents.length ? words.name : working.length ? w.working(working.length) : w.quiet
   const key = (await shortcuts).find((c) => c.name === "stop")?.shortcut ?? ""
   if (latest !== (latest = JSON.stringify([s.stopped, state]))) {
@@ -166,22 +161,28 @@ async function show(): Promise<void> {
     open.behind.textContent = questions.length > 1 ? w.more(questions.length - 1) : ""
     open.left.textContent = minutes(first.until)
   }
-  const wanted = [open?.el, ...handovers.map((x) => handover(x, front?.id === x.tab))].filter((x) => x !== undefined), up = by("up")
+  const knocker = knocks.find((k) => k.knock === door?.knock) ?? knocks[0]
+  if (!knocker) door = undefined
+  // It asks about something else when an agent of that name has come or gone meanwhile, or the user has chosen for new ones.
+  else if (door?.about !== aboutKnock(knocker, s.newAgents)) { door = knockCard(knocker, s.newAgents, show); fresh ||= !open }
+  if (door && knocker) door.update(minutes(knocker.until), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
+  const wanted = [open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab)), ...s.unheard.map(unheard)].filter((x) => x !== undefined), up = by("up")
   for (const [k, el] of cards) if (!wanted.includes(el)) cards.delete(k)
+  for (const [k, el] of silent) if (!wanted.includes(el)) silent.delete(k)
   // What is there already is left where it is: moving it would take the focus from it.
   renew(up, ...wanted)
-  if (fresh) open!.el.querySelector<HTMLElement>(".no")!.focus()
+  if (fresh) (open ?? door)!.el.querySelector<HTMLElement>(".no")!.focus()
 
-  const quiet = !n && !working.length, about = JSON.stringify([s.stopped, s.connected, s.problem, s.newAgents, s.agents.length > 0, quiet])
+  const quiet = !n && !working.length, about = JSON.stringify([s.stopped, s.connected, s.problem, s.newAgents, s.agents.length > 0, knocks.length > 0, quiet])
   if (noted !== (noted = about)) by("notes").replaceChildren(...[
     s.stopped && h("p", { className: "calm" }, words.stop.stoppedText),
-    !s.connected && notice(w.offline, w.offlineText, copyable("undertab install", words.copy), !!s.problem && h("details", {}, h("summary", {}, w.offlineWhy), h("p", { className: "quiet" }, s.problem))),
+    !s.connected && notice(w.offline, w.offlineText, ...await setUp(), !!s.problem && h("details", {}, h("summary", {}, w.offlineWhy), h("p", { className: "quiet" }, s.problem))),
     s.newAgents === null && s.agents.length > 0 && notice(w.choose, w.chooseText, goTo("welcome", "", w.chooseButton, "main")),
-    !s.agents.length && notice(w.noAgents, w.noAgentsText, goTo("settings", "#agents", w.addAgent, "main")),
+    !s.agents.length && !knocks.length && notice(w.noAgents, w.noAgentsText, goTo("settings", "#agents", w.addAgent)),
     s.agents.length > 0 && s.connected && !s.stopped && quiet && h("p", { className: "calm" }, w.quietText),
   ].filter((x) => x !== false))
   renew(by("agents"), s.agents.length > 0 && h("ul", { className: "agents", ariaLabel: w.agents }, ...order(s, now).map((a) => agentRow(s, a, now))))
-  arm()
+  arm(top)
 }
 
 document.querySelector("footer")!.append(goTo("history", "", words.panel.history), goTo("settings", "", words.panel.settings))

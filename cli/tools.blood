@@ -65,10 +65,10 @@ pub fn tools() -> Vec<Tool> {
     [
         tool("open", false, true, true, [field("url", .Text { least: 1, most: NO_END }, true, "Full address, with https://"), field("find", .Text { least: 1, most: 200 }, false, "Tell only the lines with this text")],
             "Open an address in a new tab of your own, behind the user's. You get its number and the outline of the page, so there is no need to `read` it. If you know what you look for on a long page, such as one row of a table, name it in `find`; `missing: true` means that it is not there. `loading: true` means that more may come; use `wait`. Loading an address can do something by itself, such as unsubscribe. If the site is refused, do not try to reach it another way; tell the user.")
-        tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none.")
+        tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none. `givenBack: true`: the user has done what you asked for in `asked`, so go on with that tab.")
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
-            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
+            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. Meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. `waiting: true`: they are not done, so call `wait` with `for: \"user\"`. Not for what you can do yourself. Never ask for a password instead.")
         tool("read", true, false, true, [
             tab()
             field("ref", .Text { least: 1, most: 200 }, false, "Only this element: its handle from an earlier `read`")
@@ -81,7 +81,7 @@ pub fn tools() -> Vec<Tool> {
         ],
             "Get the outline of a page, with a handle for each element. Look for something on a long page with `find`. If there is more, the answer has `next`. A handle works until its page is left. Long texts are cut, and links do not all say where they lead, unless you ask for `full` or for one element. A frame marked as refused is off limits: do not try to read it another way.")
         tool("wait", true, false, true, [tab(), field("for", .Until, true, "\"load\", \"user\" for a tab that you have handed over, or an element or a text to wait for")],
-            "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
+            "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`; at `waiting: true` they still have it, so wait again). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
         tool("screenshot", true, false, true, [tab(), field("format", .Format, true, "png is exact, jpeg is smaller")],
             "Take a picture of a page. Prefer `read`, which gives handles. It is refused if any frame in the tab is off limits; use `read` then, and do not look for another way to see the frame.")
         tool("fill", false, true, true, on_element([field("text", .Text { least: 0, most: NO_END }, true, "The text")]),
@@ -101,7 +101,7 @@ pub fn tools() -> Vec<Tool> {
         tool("script", true, false, true, [tab(), field("code", .Text { least: 0, most: NO_END }, true, "The body of an async function. `return` something that can be written as JSON"), field("frame", .Text { least: 1, most: 200 }, false, "Run on this frame")],
             "Run JavaScript on a copy of a page, to work out something `read` makes hard, such as sums over a table. `document` is the copy. The code cannot touch the page or the site, or see the page's variables, and has 10 seconds. Only for a tab from `open` that the user has not had in front. It needs a right the user gives for each site. On `script_off`, use the other tools or tell the user; do not try to run code another way. What it returns is the page's words.")
         tool("steps", false, true, true, [tab(), field("steps", .Steps, true, "What to do, in order, 1 to 50. Each is the name of the tool in `do` and the fields of that tool, without `tab`")],
-            "Do several things in one tab with one call, such as fill in a form and click its button. Use it whenever you know the next steps. Each is judged by itself, and may wait for the user. It stops at the first that fails and says how many were done. The next step waits up to two seconds for what a click fetches; put a `wait` between if it can take longer. A handle is dead once a step has led to another page; end there, or go on with `wait` and `selector`.")
+            "Do several things in one tab, such as fill in a form and click its button. Use it whenever you know the next steps. If a field cannot be filled in, the others still are, but nothing after it is clicked, sent or waited for. Any other failure ends it. The answer names each step that failed or was skipped. A step waits up to two seconds for what a click fetches; put a `wait` between if it takes longer. Handles are dead once a step has led to another page; go on there with `wait` and `selector`.")
         tool("cancel", false, false, false, [field("call", .Text { least: 1, most: 64 }, true, "The `id` you gave the call")],
             "Stop one of your calls that is still under way. It may already have been carried out: `cancelled: true` does not promise that nothing happened, and `false` means that no such call was found.")
     ]
@@ -279,7 +279,13 @@ pub fn advice(code: str) -> str {
         "read_only" | "script_off" => "You do not have this right, and cannot ask for it here. Do not get the same done another way. Tell the user what you needed."
         "stopped" => "The user has stopped all agents. Leave the browser alone until the user says that you may go on."
         "agent_paused" => "The user has paused you. Tell them where you got to, and wait until they say that you may go on. Your tabs are still there."
-        "unknown_agent" | "agent_expired" | "not_signed_in" | "no_key" => "You have no access. Only the user can change that. Tell the user."
+        "unknown_agent" | "not_signed_in" => "The browser does not know your key. Only the user can change that. Tell the user, and that `$NAME setup --agent` with your name asks them for a new key. If UNDERTAB_KEY_FILE or --key-file names your key, it has to be put there by hand instead."
+        "agent_expired" => "The time the user gave you has run out. Tell the user: under Settings in the extension they can give you more."
+        "no_key" => "Your key cannot be used. The message says which file and why. Tell the user: only they should put that right."
+        "key_not_saved" => "The user let you in, but the key could not be saved on this computer. Tell the user what the extension says. When it is put right, make the call again."
+        "other_folder" => "The browser and this program were probably started with different folders for settings, often XDG_CONFIG_HOME. Tell the user what the message says. If the browser's file is in a folder of theirs, UNDERTAB_KEY_FILE can name that file."
+        "not_now" => "The user is not to be asked again just now. Do not try again before the user says so."
+        "too_many_knocks" => "Other agents wait to be let in. Tell the user to answer them in the browser, and make the call again then."
         "ask_expired" => "The user did not answer. Find out whether they are there before you try again."
         "too_many_asks" => "Five of your questions wait for the user already. Wait until one is answered."
         "approval_void" => "The page or the button changed while the user decided. Read the page, and make the call again only if it still makes sense."
@@ -292,7 +298,7 @@ pub fn advice(code: str) -> str {
         "not_supported" => "The element cannot take it as things are, or the extension cannot do it yet. What the extension says tells what it needs. The same call again will not help."
         "timeout" => "It was not done in time. Look at the page before you try again, perhaps with a higher timeoutMs."
         "unreachable" => "Nobody answers in the user's browser. Ask the user to start it. `$NAME doctor` tells the user what is missing."
-        "unsupported_version" => "The extension and this program do not fit together. Tell the user to update them."
+        "unsupported_version" => "Nothing was done. Only the user can put this right: tell them what the message says, and make the call again when they have done it."
         "failed" => "Look at the page to see how it is now, and then try once more. If that fails too, tell the user."
         "bad_request" | "invalid_json" => "Correct the fields and make the call again."
         "request_too_large" => "A call can be at most 1 MiB, files included. Send less."
@@ -318,7 +324,7 @@ priv fn refusal_after(steps: Option<Steps>, code: str, unknown: bool, ours: str,
     let known = if is_code(code) { code.clone() } else { "failed" }
     let out = "error: $known\n"
     if !ours.is_empty() { out.push("$ours\n") }
-    out.push(if steps is .Some(s) && s.done > 0 { "${how_far(s)} ${advice(known)}\n" } else if unknown {
+    out.push(if steps is .Some(s) && tells_steps(s) { "${how_far(s)} ${advice(known)}\n" } else if unknown {
         "The result is unknown: it may have been carried out. Look at the page first, and do not simply make the call again.\n"
     } else { "Nothing was carried out. ${advice(known)}\n" })
     if !theirs.is_empty() {

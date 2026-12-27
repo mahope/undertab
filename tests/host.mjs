@@ -38,7 +38,7 @@ export function reader(stream) {
   return { next: () => (ready.length ? Promise.resolve(ready.shift()) : new Promise((r) => waiting.push(r))) }
 }
 
-/** Without this a host would put its port where the user's own is. */
+/** Without this a host would put its port, and keys, where the user's own are. */
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "undertab-test-"))
 process.on("exit", () => fs.rmSync(scratch, { recursive: true, force: true }))
 let hosts = 0
@@ -49,8 +49,8 @@ const running = new Set()
 export const endAll = () => { for (const child of running) child.kill("SIGKILL") }
 export function track(child) { running.add(child); child.on("close", () => running.delete(child)); return child }
 
-export async function startHost(args = [ORIGIN], portFile = path.join(scratch, `port-${++hosts}`)) {
-  const child = track(spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, UNDERTAB_PORT_FILE: portFile } }))
+export async function startHost(args = [ORIGIN], portFile = path.join(scratch, `port-${++hosts}`), env = {}) {
+  const child = track(spawn(HOST, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: scratch, XDG_CONFIG_HOME: undefined, ...(process.platform === "win32" && { APPDATA: scratch }), UNDERTAB_PORT_FILE: portFile, ...env } }))
   let stderr = ""
   child.stderr.on("data", (d) => (stderr += d))
   child.stdin.on("error", () => {})

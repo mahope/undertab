@@ -26,6 +26,9 @@ const MUTANTS = [
   ["two calls can have one name", "mcp.blood", "!request.id.is_empty() && p.call.request.id == request.id", "false", "a name that a call"],
   ["each waiting call finds out by itself that nobody answers", "mcp.blood", "if p.changes != 0 && p.call.answer is", "if false && p.call.answer is", "when nobody answers"],
   ["waiting for the user to give a tab back has a limit", "call.blood", "if c.request.is_for_user() { NO_LIMIT_NS }", "if false { NO_LIMIT_NS }", "a tab that the user has"],
+  ["a client that gives up after a minute is not answered before", "mcp.blood", "if token.is_empty() && request.is_for_user()", "if false", "a client that does not ask"],
+  ["the model does not hear that it can wait again", "mcp.blood", "if is_still_away(v) {", "if false {", "a client that does not ask"],
+  ["a command that ends early looks as if the user were done", "show.blood", "if is_still_away(v) { STILL } else { DONE }", "DONE", "a user who takes long", "cli"],
   ["a tab that the user has holds up the others", "mcp.blood", "if p.changes != 0 && !handed", "if p.changes != 0", "a tab that the user has"],
   ["the model does not hear that only the user can go on", "tools.blood", "help(needs), message)", "\"\", message)", "a tab that the user has"],
   ["a cancelled call is tried again", "call.blood", "&& !c.cancelled {", "{", "a cancelled call is not tried"],
@@ -33,6 +36,23 @@ const MUTANTS = [
   ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, known) {", "if false {", "wrong arguments"],
   ["a picture can be anything", "mcp.blood", '(mime != "image/png" && mime != "image/jpeg") ||', "", "a picture"],
   ["the version of a request is not looked at", "mcp.blood", "if version != MODERN {", "if false {", "each version"],
+  // Being let in.
+  ["a key is saved under any name", "keep.blood", "if !is_agent_name(agent) {", "if false {", "the host saves for the extension alone", "knock"],
+  ["what is no key is written over", "keep.blood", "if !(about.kind is .File) || about.len > KEY_FILE_MAX {", "if false {", "what is no key file stays", "knock"],
+  ["a key that was not wanted stays", "serve.blood", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(true) } }", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(false) } }", "the host saves for the extension alone", "knock"],
+  ["a browser that goes away leaves its key", "serve.blood", "defer hub.let_go(true)", "defer hub.let_go(false)", "the host saves for the extension alone", "knock"],
+  ["a key somebody else has written is put back", "keep.blood", "&& now == k.wrote {", "&& true {", "the host saves for the extension alone", "knock"],
+  ["a browser that cannot be told leaves its key", "serve.blood", "write_out_no_sigpipe(out)", "write_out(out)", "the host saves for the extension alone", "knock"],
+  ["others can read a new key", "keep.blood", "create(path, 0o600)", "create(path, 0o644)", "one call and one yes", "knock"],
+  ["asks though somebody has named the key's file", "main.blood", "let knocks = o.key_file is .None", "let knocks = true", "a key file that somebody has named", "knock"],
+  ["two folders for keys are not told apart", "call.blood", "if missing { other_folder(file, c.agent, c.knock_for) }", "if false { other_folder(file, c.agent, c.knock_for) }", "the old key works until the yes", "knock"],
+  ["any place a host names for a key is repeated", "call.blood", "if is_key_place(theirs, agent)", "if true", "whoever answers at the port", "knock"],
+  ["a place can end its own quotes", "call.blood", '!file.contains("\\"") && ', "", "whoever answers at the port", "knock"],
+  ["a false host can keep the door shut for ever", "call.blood", "if c.waits is .Some(_) { return }", "", "whoever answers at the port", "knock"],
+  ["what failed and was skipped is not told", "show.blood", "if s.failed.is_empty() {\n        out.push(if s.unsure", "if true {\n        out.push(if s.unsure", "the model hears of every step"],
+  ["a program does not hear what failed and was skipped", "show.blood", "if !s.failed.is_empty() {\n        let failed", "if false {\n        let failed", "every step that failed", "cli"],
+  ["a step under way when the call ended is not told", "show.blood", 'if s.begun > 0 { out.push("Step ${s.begun}', 'if false { out.push("Step ${s.begun}', "every step that failed", "cli"],
+  ["a step's code can be any text", "show.blood", 'if is_code(f.code) { f.code.clone() } else { "failed" }', "f.code.clone()", "every step that failed", "cli"],
 ]
 
 const run = (command, args, options) => new Promise((done) => {

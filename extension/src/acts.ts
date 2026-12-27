@@ -82,6 +82,11 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
   let seen = await look()
   if (!seen) return undefined
   let decision = core.call(seen.deed, Date.now()), asked = false
+  // Nothing final is done after a step that failed, and nobody is asked about it.
+  if (work.careful && decision !== "Allow" && !("Deny" in decision)) {
+    if ("Ask" in decision) core.change({ Reject: { ask: decision.Ask.id } }, Date.now())
+    throw new Failure("skipped", "it may rest on a step that failed")
+  }
   const final = (why: Why, how: "final" | "asked") => { note.decision = how; note.reason = word(why) }
   if (decision !== "Allow" && "Ask" in decision) {
     const { id, why } = decision.Ask, question = questions.join(id, seen.place)

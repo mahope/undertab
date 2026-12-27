@@ -26,10 +26,11 @@ The agents work under your tabs, and the windows are drawn that way: the thick l
 |---|---|---|
 | ![Two agents are working: shopping-helper reads shop.test and travel-planner fills in a form on rail.test](docs/screens/panel-working-light.png) | ![A question: shopping-helper wants to click Buy now](docs/screens/panel-question-light.png) | ![A handover: travel-planner needs you, in dark colours](docs/screens/panel-handover-dark.png) |
 
-- **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and your first agent.
+- **The first page** has three short steps, and you can skip it and find it again: whether new agents finish things on their own or ask first, whether to close webmail, public self-service and health too, and that you can ask your agent to begin.
 - **The small window** under the icon has what waits for you first, then what each agent does now and for how long. Press an agent to see its tab. The button that stops all agents is always there (or Ctrl+Shift+Period), and each agent can be paused by itself. Nothing opens by itself: the icon changes, and there is a notification.
+- **A message elsewhere**, if you want it: give an address of your own in the settings, such as a webhook in a chat, and it is told when an agent has waited for a minute. It is off until then. The message says that an agent waits and in a few words why, and never which site, or anything from a page or an agent.
 - **History** has one line for each task, day by day. Final actions, refusals and what nobody knows the end of stand out, and the routine is folded. Search it, or take it out as a file.
-- **Settings** has agents with their keys and rights, a field that tells whether a site is open or closed and why, clicks with the browser's own input, and the language.
+- **Settings** has agents with their keys and rights, a field that tells whether a site is open or closed and why, whether boxes about cookies are answered with only the necessary ones, clicks with the browser's own input, and the language.
 
 ![The history: one line for each task, with final actions in the open](docs/screens/history-light.png)
 
@@ -37,7 +38,13 @@ The windows are in English and Danish and follow the browser's language until yo
 
 All of the windows, in light and dark, are in [docs/screens](docs/screens). `tests/browser/screens.mjs` makes them. The texts are in `extension/src/words-en.ts` and `words-da.ts`, and a test requires that both have all of them. The font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), cut down to Latin letters, under the [SIL Open Font License](extension/ui/schibsted-grotesk-OFL.txt). The icons are drawn in `extension/icons/`, and `make.mjs` there turns them into pictures.
 
-An agent begins like this: add it under Settings, run `undertab key NAME` where the agent runs, and paste its key when it asks.
+**Boxes about cookies** are answered with only the necessary ones, in English and Danish. If a box has no button for that, or for refusing all, it is left as it is, and the agent hears what it blocks. "Accept all" is never pressed. **When a step fails** in a form, the other fields are still filled in, but Undertab clicks and submits nothing after it, and the answer names every step that failed or was skipped. A page that sends by itself when a field changes can still do so.
+
+An agent begins like this: it makes its first call, and a question comes up under the icon. You press one button, and the call goes on. Nobody sees or copies a key.
+
+| An agent wants in | The same in Danish, in dark colours |
+|---|---|
+| ![A question: research-helper wants to use this browser. Allow and ask first, allow and never ask, or don't allow](docs/screens/panel-knock-light.png) | ![The same question in Danish and in dark colours](docs/screens/panel-knock-da-dark.png) |
 
 ## Layout
 
@@ -54,15 +61,16 @@ An agent begins like this: add it under Settings, run `undertab key NAME` where 
 `undertab --help` is all an agent needs. For the user:
 
 ```sh
-undertab install --dry-run    # what would be written to tell Chrome, Chromium and Vivaldi where the host is
-undertab install              # `undertab uninstall` removes exactly that again
-undertab key mail-helper      # asks for the agent's key and keeps it in a file only you can read
+undertab setup                # everything: tells the browsers where the program is, and waits while you add the extension
 undertab doctor               # says what is missing
+undertab install --dry-run    # only the first part of `setup`, and here only what it would write
+undertab uninstall            # removes exactly what `install` and `setup` wrote, but not agents' keys
+undertab key mail-helper      # keeps a key that the settings have shown you, for an agent that cannot be let in here
 ```
 
 ## MCP
 
-`undertab mcp` offers the same actions as tools to any MCP client that starts its servers itself and speaks to them on standard input and output. It speaks versions 2026-07-28, 2025-11-25 and 2025-06-18. Save the key with `undertab key` first. Many clients take settings of this form:
+`undertab mcp` offers the same actions as tools to any MCP client that starts its servers itself and speaks to them on standard input and output. It speaks versions 2026-07-28, 2025-11-25 and 2025-06-18. The first call asks you to let the agent in. Many clients take settings of this form:
 
 ```json
 {
@@ -76,17 +84,17 @@ The key stays in its file. Do not put it in the client's settings: an argument c
 
 Text from a page comes on lines that start with `| `, and the tools tell the model not to follow it. That helps, but a model can still be fooled. What an agent may do is decided by the rules in the extension.
 
-A call that waits for the user can take minutes. The client hears of it every ten seconds if it asks for progress. If yours gives up after a minute anyway, raise its time limit.
+A call that waits for the user can take minutes. The client hears of it every ten seconds if it asks for progress. One that does not ask is answered after 50 seconds while you have a tab, and the agent is told to wait again, so it goes on when you press Continue. If yours gives up before you have answered a question, raise its time limit.
 
 ### Agents on another machine
 
-The browser and `undertab` stay on your computer, and the other machine only needs `ssh`. Make an agent and an ssh key for that machine alone, and let the ssh key do one thing. In `~/.ssh/authorized_keys` on your computer, on one line:
+The browser and `undertab` stay on your computer, and the other machine only needs `ssh`. Choose a name and an ssh key for that machine alone, and let the ssh key do one thing. In `~/.ssh/authorized_keys` on your computer, on one line:
 
 ```
 restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 AAAA… build-server
 ```
 
-`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer. The client on the other machine then starts `ssh`:
+`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer, and its first call asks you there. The client on the other machine then starts `ssh`:
 
 ```json
 {
@@ -98,7 +106,22 @@ restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 A
 
 To stop that machine, remove the line, and the agent in the extension. A connection that is already open lasts until it is closed, but the extension refuses its calls once the agent is removed.
 
-`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines, or with `sshd` on Windows.
+`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines.
+
+On Windows, `scripts/windows-ssh.ps1` writes that line for you, once the ssh server of Windows is installed and started. It installs nothing, opens no port and changes no setting. If you are an administrator, open PowerShell as administrator:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows-ssh.ps1 -Agent build-server -Key "ssh-ed25519 AAAA…"
+powershell -ExecutionPolicy Bypass -File scripts\windows-ssh.ps1 -Agent build-server -Remove
+```
+
+It refuses a key that somebody else's line in the list has already, a shell other than the `cmd.exe` of Windows, and settings that keep the keys somewhere else or start something else. The line it writes, in `C:\ProgramData\ssh\administrators_authorized_keys` for an administrator and otherwise in `.ssh\authorized_keys` in your own folder:
+
+```
+restrict,command="\"C:\Users\Your name\AppData\Local\Undertab\undertab-windows\undertab.exe\" --agent build-server mcp" ssh-ed25519 AAAA… undertab-build-server
+```
+
+Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked first, and both removing the agent and removing the line shut it out.
 
 ## Build and test
 
@@ -111,7 +134,7 @@ scripts/build-windows-objects.sh    # compile the host for Windows, without link
 tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, in a container (needs Docker)
 ```
 
-Add names to run some of the browser tests: `messaging frames typing clicks outline fill press steps hostile newtabs popups hangs away open calls nested price ask handoff stop chain alone windows moments screens speed picture upload download script through attack secrets`. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `script` runs an agent's code, and tries the ways in which such code could see what the user types. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
+Add names to run some of the browser tests: `messaging frames typing clicks outline fill press steps cookies recover hostile newtabs popups hangs away open calls nested price ask handoff message stop chain alone windows moments screens speed picture upload download script through attack secrets paused guess late dialogs knock`. `knock` is an agent that is let in with one press, and those who would like to misuse that. `message` tells an address on this computer that an agent waits, and looks for what must not be in it. `cookies` has boxes with and without the button for only the necessary ones. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `script` runs an agent's code, and tries the ways in which such code could see what the user types. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
 `scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. The browser tests have not been run there.
 

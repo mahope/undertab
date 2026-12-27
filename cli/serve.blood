@@ -1,4 +1,5 @@
-/// Carries messages between clients on loopback and the extension. Decides nothing.
+/// Carries messages between clients on loopback and the extension, and saves a key when the extension asks
+/// for it. Decides nothing.
 ///
 /// A client must keep its writing side open until it has its answers: the end of its stream means it
 /// has left, and answers still on the way are dropped.
@@ -34,6 +35,7 @@ struct Client {
 struct Hub {
     clients: Vec<Client>
     next_id: u64 = 1
+    kept: Option<Kept> = .None
 }
 
 priv fn read_browser(sink: std.sync.Channel<Inbound>, wake: std.sys.Waker) needs { std.sys.Stdio } {
@@ -117,7 +119,8 @@ priv fn Client.forward(mut c: Client) needs { std.sys.Stdio } fails { std.sys.Io
 priv fn send_browser(body: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let out = std.bytes.Bytes.with_capacity(body.len() + 4)
     push_frame(mut out, body)
-    std.sys.Stdio.write_out(out)?
+    // An error and not a signal when the browser has gone: a key may have to be taken back first.
+    std.sys.Stdio.write_out_no_sigpipe(out)?
 }
 
 priv fn Hub.accept(mut h: Hub, listener: std.os.Fd, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
@@ -156,8 +159,36 @@ priv fn Hub.settle(mut h: Hub, mut poll: std.sys.Poller) needs { std.sys.Net, st
     }
 }
 
-priv fn Hub.answer(mut h: Hub, body: [u8]) {
-    let .Some(reply) = read_reply(body) else { return }
+/// Saves a key for the extension, or takes it back. The answer says where it is, and never what it is.
+priv fn Hub.keep_key(mut h: Hub, id: u64, order: KeyOrder) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    match order {
+        .Save { agent, secret } => {
+            h.let_go(true)
+            match try keep(id, agent, secret) {
+                .Ok(kept) => {
+                    // Remembered first: a browser that has gone cannot be told, and then it is taken back.
+                    let there = kept_message(id, kept.path)
+                    h.kept = .Some(kept)
+                    send_browser(std.bytes.of_str(there))?
+                }
+                .Err(NoKey { why, .. }) => send_browser(std.bytes.of_str(not_kept_message(id, why)))?
+            }
+        }
+        .Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(true) } }
+        .Done => { if h.kept is .Some(k) && k.id == id { h.let_go(false) } }
+    }
+}
+
+/// Forgets the last key, and first puts back what was there before if the extension never said it was done.
+priv fn Hub.let_go(mut h: Hub, undo: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match move std.mem.replace(mut h.kept, .None) { .Some(k) => { if undo { k.undo() } else { k.forget() } }, .None => {} }
+}
+
+priv fn Hub.answer(mut h: Hub, body: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let .Some(reply) = read_reply(body) else {
+        if read_key_order(body) is .Some(order) { h.keep_key(order.0, order.1)? }
+        return
+    }
     for c in mut h.clients {
         if c.id == reply.client { push_frame(mut c.tx, reply.body) }
     }
@@ -165,8 +196,10 @@ priv fn Hub.answer(mut h: Hub, body: [u8]) {
 
 /// Runs until the browser closes the port. `Some` says what went wrong.
 priv fn serve(listener: std.os.Fd, mut poll: std.sys.Poller, inbox: std.sync.Channel<Inbound>) -> Option<str>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let hub = Hub { clients: [] }
+    // The browser is gone before it said that it knows the agent.
+    defer hub.let_go(true)
     let events: Vec<std.sys.PollEvent> = Vec.with_capacity(64)
     loop {
         let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
@@ -184,7 +217,7 @@ priv fn serve(listener: std.os.Fd, mut poll: std.sys.Poller, inbox: std.sync.Cha
         }
         while inbox.try_recv() is .Ok(item) {
             match item {
-                .Frame(body) => hub.answer(body)
+                .Frame(body) => hub.answer(body)?
                 .End => return .None
                 .Broken(why) => return .Some(why)
             }
@@ -199,7 +232,7 @@ priv fn forget_port(path: str, port: u64) needs { std.sys.Fs } {
 }
 
 priv fn run() -> Option<str>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?.to_u64()
@@ -230,7 +263,7 @@ priv fn run() -> Option<str>
 
 /// Runs as the browser's host. The browser has already been told apart from everyone else.
 pub fn serve_browser() -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     try {
         match run()? {
             .None => 0

@@ -5,6 +5,7 @@
  */
 import { knownAgents, saveAgent } from "./keys.js"
 import { turns } from "./page-access.js"
+import type { Needs } from "./calls.js"
 import { blockedSites, NO_CHOICES, Policy, type Agent, type Change, type SiteChoices, type SiteList } from "./policy.js"
 
 /** What is remembered of an agent's tab. */
@@ -16,7 +17,9 @@ export interface Note {
   /** How many times the user has had it and given it back. */
   turns: number
   /** The user has it now. `message` is the agent's words. */
-  withUser?: { message: string; since: number; site: string }
+  withUser?: { message: string; since: number; site: string; needs?: Needs }
+  /** The user has given it back, and the agent has done nothing with it yet. `known`: the user has seen that. */
+  givenBack?: { message: string; since: number; site: string; known?: true }
   /**
    * The agent opened it by itself, and the user has never had it in front. Said only where it is known, so that a tab
    * that nothing is known of has been seen.
@@ -133,11 +136,12 @@ export class Rules {
     note.document = document
     await this.save()
   }
-  async handOver(tab: number, message: string, site: string): Promise<void> {
+  async handOver(tab: number, message: string, site: string, needs?: Needs): Promise<void> {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
+    delete note.givenBack
     delete note.unseen
-    note.withUser = { message, site, since: Date.now() }
+    note.withUser = { message, site, since: Date.now(), ...(needs && { needs }) }
     await this.save()
   }
   /** Continue. `since` says which handover the user was looking at. */
@@ -146,8 +150,25 @@ export class Rules {
     if (!note || note.withUser?.since !== since) return false
     // Before the agent may look: every handle from before is dead.
     turns.set(tab, ++note.turns)
+    note.givenBack = { message: note.withUser.message, site: note.withUser.site, since: Date.now() }
     delete note.withUser
     this.change({ HandedBack: { tab } })
+    await this.save()
+    return true
+  }
+  /** The agent goes on with a tab that it got back. False if it has done so before. */
+  async tookUp(tab: number): Promise<boolean> {
+    const note = this.notes.get(tab)
+    if (!note?.givenBack) return false
+    delete note.givenBack
+    await this.save()
+    return true
+  }
+  /** The user knows that the agent has not gone on. The agent can still find it. */
+  async know(tab: number, since: number): Promise<boolean> {
+    const given = this.notes.get(tab)?.givenBack
+    if (given?.since !== since) return false
+    given.known = true
     await this.save()
     return true
   }

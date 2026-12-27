@@ -7,7 +7,7 @@ import { asProgram } from "./program.mjs"
 const [kind] = process.argv.slice(2)
 const site = await serve({
   "/search": () => `<title>search</title><h1>Search</h1><label>Sort <select id=sort><option>Best match<option>Newest first<option>Oldest first</select></label> <button id=go onclick="o.textContent='10 results'">Search</button><p id=o></p>
-<div id=banner role=dialog aria-label="Your choices" style="position:fixed;inset:0;background:#fff"><p>We use cookies.</p><button id=fine onclick="banner.remove()">Only necessary</button></div>`,
+<div id=banner role=dialog aria-label="Your choices" style="position:fixed;inset:0;background:#fff"><p>Get our news by mail.</p><button id=fine onclick="banner.remove()">No thanks</button></div>`,
   "/form": () => `<title>form</title><h1>Book</h1><label>Date <input id=date type=date></label> <label>People <input id=people type=range min=1 max=9 value=1></label> <label><input id=terms type=checkbox onchange="send.disabled=!terms.checked">I have read the terms</label>
 <button id=send type=button disabled onclick="o.textContent='Sent '+date.value+' for '+people.value">Send request</button><p id=o></p>`,
   "/shop": () => `<title>shop</title><h1>Delivery</h1><div id=box><button id=home>To the door</button></div><p id=o></p><script>

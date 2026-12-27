@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, "..")
 const MUTANTS = [
   ["the signature is not checked", "keys.js", /if \(![^;\n]*crypto\.subtle\.verify[^;\n]*\)/, "if (await crypto.subtle.verify('HMAC', key, new Uint8Array(32), new Uint8Array(1)))", "nobody is let in"],
   ["a repeated seq is let in", "keys.js", " || seq <= this.last", "", "nobody is let in"],
-  ["a call from another session is let in", "calls.js", "m.session !== c.session.id", "false", "a call from an old session"],
+  ["a call from another session is let in", "calls.js", /m\.session !== c\.session\.id(?=\)\s*return this\.refuse\(client, about)/, "false", "a call from an old session"],
   ["a client that has not said hello borrows a session", "calls.js", "const c = this.clients.get(client);\n        if (!c ||", "const c = this.clients.get(client) ?? [...this.clients.values()][0];\n        if (!c ||", "a call from an old session"],
   ["unknown fields in a call are let in", "calls.js", "if (!Object.hasOwn(checks, name))", "if (false)", "fields nobody knows"],
   ["unknown fields outside the signature are let in", "calls.js", /m\.type !== "call" \|\| !only\(m, \[[^\]]*\]\)/, 'm.type !== "call"', "fields nobody knows"],
@@ -22,6 +22,7 @@ const MUTANTS = [
   ["a step waits for the user", "calls.js", ' && fields.for !== "user"', "", "fields nobody knows"],
   ["steps without end", "calls.js", "v.length <= MOST_STEPS && ", "", "fields nobody knows"],
   ["nobody says how far the steps got", "calls.js", /\.\.\.\(work\.progress && [^\n]*?\}\)/, "", "steps that end"],
+  ["steps left when a call is cut off are not told", "calls.js", ".filter((n) => !told.has(n))", ".slice(0, 0)", "a call that is cut off after a failure"],
   ["the version is not checked", "calls.js", "if (m.v !== VERSION)", "if (false)", "another version"],
   ["an id can be used twice", "calls.js", "if (c.ids.has(id))", "if (false)", "fields nobody knows"],
   ["anyone can cancel", "calls.js", "r.agent === agent && r.id", "r.id", "an agent can cancel"],
