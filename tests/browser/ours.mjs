@@ -71,6 +71,7 @@ export async function ours(lab) {
     return r.value
   }
   return {
+    attach,
     page,
     /** The page that opens under the icon or at start, if it is there. */
     find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
