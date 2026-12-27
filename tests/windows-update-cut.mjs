@@ -253,6 +253,7 @@ try {
   const to = place(OLD), free = await held(path.join(to, "update.lock"), "None"), two = await update(NEW, to)
   await free(); fs.rmSync(path.join(to, "update.lock"), { force: true })
   same("two at the same time", [two.code, /another update/.test(two.out), holds(to)], [2, true, state("old", "none")])
-} finally { gone(work) }
+// Windows can hold a folder for a while after the last program in it has ended. That says nothing of the update.
+} finally { try { gone(work) } catch (e) { console.log(`left behind: ${e.code}`) } }
 console.log(`${count - wrong} of ${count}`)
 process.exit(wrong ? 1 : 0)
