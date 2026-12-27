@@ -112,7 +112,7 @@ const M = [
   ["a press that nobody heard is not kept", "handoff", [], "rules.js", /note\.givenBack = \{[^\n]*\};/, "", "the card about a press that nobody heard"],
   ["the user is told of it though the agent goes on", "handoff", [], "rules.js", /delete note\.givenBack;(?=\s*await this\.save\(\);\s*return true)/, ""],
   ["a refused call takes the kept press away", "handoff", [], "worker.js", /if \(ok && !still/, "if (!still"],
-  ["the site in a message", "message", [], "message.js", /w\.one\(w\.reasons\[due\[0\]\[1\]\.reason\]\)/, "w.one(due[0][0])"],
+  ["other words than ours in a message", "message", [], "message.js", /w\.one\(w\.reasons\[what\]\)/, "w.one(to)"],
   ["the address given to a window", "message", [], "message.js", /const isOn = async \(\) => \(await address\(\)\) !== undefined;/, "const isOn = address;"],
   ["Continue pressed while nobody listens is lost", "handoff", [], "worker.js", /return r\.isWithUser\(tab\) \? awaitUser\(work\) : \{ back: true \};/, "return awaitUser(work);"],
   ["errors do not tell of a login", "handoff", [], "worker.js", /const target = await allow\(work, "Read"\)\.catch\(\(\) => undefined\);/, "const target = undefined;"],

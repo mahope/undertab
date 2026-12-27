@@ -421,7 +421,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   async handoff(work) {
     const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
-    const [needs] = await Promise.all([isOn().then((on) => (on ? needsOf(work) : undefined)), Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])])
+    const [needs] = await Promise.all([isOn().then((on) => (on ? needsOf(work) : undefined)).catch(() => undefined), Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])])
     await noted(work)
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.

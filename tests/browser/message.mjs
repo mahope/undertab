@@ -23,6 +23,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await page.until("!document.querySelector('#message-on').hidden")
   await page.press("Send a test", "#message-on")
   await page.until("document.querySelector('#message-told').textContent.startsWith('Sent')")
+  same("a window hears that it is on, and not where", await us.tell("message"), true)
   same("the test arrives, and the address is not shown again", [got.map(([method, path]) => [method, path]), await page.run("return document.documentElement.outerHTML.includes('very-secret')||document.querySelector('#message-address').value"), JSON.stringify([await us.tell("status"), await us.tell("history", { limit: 50 })]).includes("very-secret")], [[["POST", "/very-secret"]], "", false])
 
   got.length = 0

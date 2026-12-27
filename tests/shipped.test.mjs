@@ -25,7 +25,7 @@ function wrongIn(dir) {
     if (file !== ROOM && file.endsWith(".html") && !fs.readFileSync(path.join(dir, file), "utf8").includes(`<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">`)) wrong.push(`${file} may connect to others`)
     if (file.endsWith(".js")) {
       const code = fs.readFileSync(path.join(dir, file), "utf8")
-      if (file !== "message.js" && /\bfetch\((?!chrome\.runtime\.getURL\()|\b(?:XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon)\b/.test(code)) wrong.push(`${file} connects to others`)
+      if (file !== "message.js" && /\bfetch\s*(?:[;),.]|\?\.|\((?!chrome\.runtime\.getURL\())|\b(?:XMLHttpRequest|RTCPeerConnection|WebSocket|WebTransport|EventSource|sendBeacon)\b/.test(code)) wrong.push(`${file} connects to others`)
       for (const [, line, call] of code.matchAll(/^(?:import\b[^"'`(\n]*|export\b[^"'`=\n]*\bfrom\s*)["']([^"']+)["']|\bimport\(\s*["'`]([^"'`]+)/gm)) if (!(line ?? call).startsWith("./")) wrong.push(`${file} takes code from ${line ?? call}`)
       if (file !== "code-room.js" && /\beval\(|\bnew Function\(|\bimportScripts\(/.test(code)) wrong.push(`${file} makes code from text`)
       if (/Runtime\.(?:evaluate|callFunctionOn|compileScript)|createIsolatedWorld|addScriptToEvaluate|userScripts/.test(code)) wrong.push(`${file} can run an agent's code`)
@@ -58,6 +58,7 @@ test("the extension runs no code that did not come with it, and does not update 
     ["worker.js", (t) => `import { x } from "https://cdn.example/x.js"\n${t}`],
     ["panel.html", (t) => t.replace("connect-src 'self'", "connect-src https:")],
     ["worker.js", (t) => `${t}\nvoid fetch("https://shop.example/")\n`],
+    ["worker.js", (t) => `${t}\nconst get = fetch; void get("https://shop.example/")\n`],
     ["worker.js", (t) => `${t}\nnew WebSocket("wss://shop.example/")\n`],
     ["worker.js", (t) => `${t}\nvoid import("https://cdn.example/x.js")\n`],
     ["worker.js", (t) => `${t}\nnew Function("return 1")()\n`],

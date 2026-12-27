@@ -421,7 +421,7 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
 | `asksWhere` | `true` when the browser has turned out to ask where to save each file: its box was seen, or two files in a row got no name in time. Then nothing is downloaded. `"once"` after the first that got no name and no box was seen: the call ends with `timeout`, and the next download is tried |
 | `message` | `address`: the address of the user's own that is told when an agent waits. Not there until the user gives one |
-| `told` | What the address has been told of, the last 200, so that a restart tells nothing twice |
+| `told` | `things`: what the address has been told of, the last 200, and `at`: when, for the last hour. So a restart tells nothing twice, and no more than ten an hour |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
 

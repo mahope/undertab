@@ -29,10 +29,11 @@ export async function setAddress(typed: string | null): Promise<boolean> {
   return !!good
 }
 
-/** Empty when it was taken, and otherwise the number of the answer, or `none`. */
-export async function send(text: string): Promise<string> {
-  const to = await address()
+/** Why one agent waits, or how many things do, or a trial. The words are ours, so nothing else can get into a message. Empty when it was taken, and otherwise the number of the answer, or `none`. */
+export async function send(what: Reason | number | "trial"): Promise<string> {
+  const to = await address(), w = words.message
   if (!to) return "none"
+  const text = what === "trial" ? w.trial : typeof what === "number" ? w.many(what) : w.one(w.reasons[what])
   try {
     // `content` is what Discord reads, and `text` Slack and others.
     const answer = await fetch(to, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: text, text }), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000) })
@@ -63,6 +64,8 @@ export class Messenger {
   /** No message before this. */
   private free = 0
   private busy = false
+  /** Counts the addresses, so that one does not wait for what the one before refused. */
+  private turn = 0
 
   constructor(private readonly patience = PATIENCE_MS) {}
 
@@ -72,6 +75,7 @@ export class Messenger {
   }
   /** Another address, which has refused nothing yet. */
   again(): void {
+    this.turn++
     this.failed = 0
     this.free = this.full()
     this.plan()
@@ -87,23 +91,30 @@ export class Messenger {
     if (left.length && !this.busy) this.timer = setTimeout(() => void this.tell().catch(() => {}), Math.max(0, this.free - Date.now(), Math.min(...left) - Date.now()))
   }
   private async tell(): Promise<void> {
+    const turn = this.turn
     let on = true
     this.busy = true
     try {
-      // Kept, so that nothing is told twice when the extension starts again.
-      this.told ??= new Set((await chrome.storage.local.get("told") as { told?: string[] }).told ?? [])
+      // Kept, so that nothing is told twice, and no more than ten an hour, when the extension starts again.
+      if (!this.told) {
+        const { told } = await chrome.storage.local.get("told") as { told?: { things: string[]; at: number[] } }
+        this.told = new Set(told?.things); this.sent = told?.at ?? []
+        this.free = Math.max(this.free, this.full())
+        if (this.free > Date.now()) return
+      }
       const at = Date.now(), due = [...this.now].filter(([id, w]) => !this.told!.has(id) && w.since + this.patience <= at)
       if (!due.length) return
       this.free = at + this.patience
       // The next change shows whether it has been turned on.
       if (!(await isOn())) { on = false; return }
-      const w = words.message, problem = await send(due.length > 1 ? w.many(due.length) : w.one(w.reasons[due[0]![1].reason]))
+      const problem = await send(due.length > 1 ? due.length : due[0]![1].reason)
+      if (problem && turn !== this.turn) return
       if (problem) { this.free = Date.now() + this.patience * Math.min(2 ** this.failed++, 30); return }
       this.failed = 0
       this.sent.push(at)
       this.free = Math.max(this.free, this.full())
       this.told = new Set([...this.told, ...due.map(([id]) => id)].slice(-200))
-      await chrome.storage.local.set({ told: [...this.told] })
+      await chrome.storage.local.set({ told: { things: [...this.told], at: this.sent } })
     } catch { this.free = Math.max(this.free, Date.now() + this.patience) } finally { this.busy = false; if (on) this.plan() }
   }
 }

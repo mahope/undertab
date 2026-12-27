@@ -6,7 +6,7 @@ import { addressIn, isOn, Messenger, send, setAddress } from "../extension/dist/
 import { loadWords } from "../extension/dist/words.js"
 
 const area = () => { const all = {}; return { all, get: async (key) => (key in all ? { [key]: structuredClone(all[key]) } : {}), set: async (more) => void Object.assign(all, structuredClone(more)), remove: async (key) => void delete all[key] } }
-const got = [], receiver = http.createServer((q, r) => { let body = ""; q.on("data", (d) => { body += d }).on("end", () => { got.push({ method: q.method, path: q.url, headers: q.headers, body: JSON.parse(body) }); r.writeHead(q.url === "/no" ? 404 : q.url === "/on" ? 302 : 204, q.url === "/on" ? { location: "/secret" } : {}).end() }) })
+const got = [], receiver = http.createServer((q, r) => { let body = ""; q.on("data", (d) => { body += d }).on("end", async () => { got.push({ when: performance.now(), method: q.method, path: q.url, headers: q.headers, body: JSON.parse(body) }); if (q.url === "/slow") await wait(200); r.writeHead(q.url === "/no" || q.url === "/slow" ? 404 : q.url === "/on" ? 302 : 204, q.url === "/on" ? { location: "/secret" } : {}).end() }) })
 await new Promise((ok) => receiver.listen(0, "127.0.0.1", ok))
 test.after(() => receiver.close())
 const at = `http://127.0.0.1:${receiver.address().port}`, wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
@@ -28,7 +28,7 @@ test("only an address with encryption, or one on this computer, is kept", async 
   assert.equal(await setAddress(` ${at}/a `), true)
   assert.equal(await isOn(), true)
   await setAddress(null)
-  assert.deepEqual([await isOn(), chrome.storage.local.all, await send("x")], [false, {}, "none"])
+  assert.deepEqual([await isOn(), chrome.storage.local.all, await send("trial")], [false, {}, "none"])
 })
 
 test("nothing goes without an address, nor when the user answers in time", async () => {
@@ -71,18 +71,38 @@ test("a message that was not taken is tried again, and only then counts as told"
   while (!got.length) await wait(1)
   assert.deepEqual([got.length, chrome.storage.local.all.told], [1, undefined])
   await setAddress(`${at}/a`); await wait(150)
-  assert.deepEqual([got.at(-1).path, chrome.storage.local.all.told], ["/a", ["user:7:5"]])
+  assert.deepEqual([got.at(-1).path, chrome.storage.local.all.told.things], ["/a", ["user:7:5"]])
   const n = got.length; await wait(150)
   assert.equal(got.length, n)
 })
 
-test("another address does not wait for what the one before refused", { timeout: 20_000 }, async () => {
+test("the pauses grow, and another address does not wait for what the one before refused", { timeout: 20_000 }, async () => {
   await fresh("/no")
-  const m = new Messenger(100); m.show(status({ handovers: [lent] }))
-  while (got.length < 3) await wait(1) // Now the next would come after 400 ms.
-  await wait(20); await setAddress(`${at}/a`); m.again(); await wait(150)
+  const m = new Messenger(100), gap = (i) => got[i].when - got[i - 1].when; m.show(status({ handovers: [lent] }))
+  while (got.length < 3) await wait(1) // Now the next would come after 400 ms, and the one after that after 800.
+  assert.ok(gap(2) > 170, `the second pause was ${gap(2)}`)
+  await wait(20); m.again()
+  while (got.length < 5) await wait(1)
+  assert.ok(gap(3) < 300 && gap(4) < 500, `the pauses were ${gap(3)} and ${gap(4)}`)
+  await setAddress(`${at}/a`); m.again(); await wait(150)
   assert.equal(got.at(-1).path, "/a")
   m.show(status())
+})
+
+test("an address given while the one before is still trying gets its message at once", async () => {
+  await fresh("/slow")
+  const m = new Messenger(400); m.show(status({ handovers: [lent] }))
+  while (!got.length) await wait(1)
+  await setAddress(`${at}/a`); m.again(); await wait(300)
+  assert.deepEqual(got.map((g) => g.path), ["/slow", "/a"])
+})
+
+test("there is a minute between two messages", async () => {
+  await fresh("/a")
+  const m = new Messenger(300), other = { ...lent, tab: 8, since: 6 }
+  m.show(status({ handovers: [lent] })); await wait(120); m.show(status({ handovers: [lent, other] })); await wait(700)
+  assert.equal(got.length, 2)
+  assert.ok(got[1].when - got[0].when > 230, `${got[1].when - got[0].when} ms`)
 })
 
 test("a store that cannot be read is not asked again and again", async () => {
@@ -99,14 +119,28 @@ test("an agent that makes one thing after another causes ten an hour at most", a
   const m = new Messenger(5)
   for (let since = 1; since <= 25; since++) { m.show(status({ handovers: [{ ...lent, since }] })); await wait(25) }
   assert.equal(got.length, 10)
-  m.show(status())
+  // Also with another address, and when the extension has started again.
+  m.again(); await wait(50); m.show(status())
+  const anew = new Messenger(5); anew.show(status({ handovers: [{ ...lent, since: 99 }] })); await wait(50); anew.show(status())
+  assert.equal(got.length, 10)
 })
 
 test("an address that does not take it is told of without the address", async () => {
   await fresh("/no")
-  assert.equal(await send("x"), "404")
+  assert.equal(await send("trial"), "404")
   await fresh("/on") // A message is not sent on to somewhere else.
-  assert.deepEqual([await send("x"), got.length], ["none", 1])
+  assert.deepEqual([await send("trial"), got.length], ["none", 1])
   await setAddress("http://127.0.0.1:9/secret")
-  assert.equal(await send("x"), "none")
+  const said = [], names = ["log", "info", "warn", "error", "debug"], was = names.map((n) => console[n])
+  for (const n of names) console[n] = (...a) => said.push(a)
+  try { assert.equal(await send("trial"), "none") } finally { names.forEach((n, i) => { console[n] = was[i] }) }
+  assert.deepEqual(said, [])
+})
+
+test("a message takes nothing of the user's with it, and does not wait for ever", async () => {
+  await fresh("/a")
+  const real = globalThis.fetch; let how
+  globalThis.fetch = async (_, options) => { how = options; return new Response("") }
+  try { await send("login") } finally { globalThis.fetch = real }
+  assert.deepEqual([how.credentials, how.redirect, how.referrerPolicy, how.signal instanceof AbortSignal, Object.keys(how.headers)], ["omit", "error", "no-referrer", true, ["content-type"]])
 })

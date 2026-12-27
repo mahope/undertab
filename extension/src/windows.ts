@@ -4,7 +4,6 @@
  */
 import { Failure } from "./calls.js"
 import { isOn, send } from "./message.js"
-import { words } from "./words.js"
 import { asksWhere, setAsksWhere } from "./files.js"
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
 import type { Keeper, Knocks } from "./knock.js"
@@ -128,7 +127,7 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     necessaryCookies: async () => (await readSettings()).necessaryCookies,
     async setNecessaryCookies({ on }) { await saveSettings({ ...(await readSettings()), necessaryCookies: on === true }); return true },
     message: isOn,
-    tryMessage: () => send(words.message.trial),
+    tryMessage: () => send("trial"),
     language: async () => (await readSettings()).language,
     async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
