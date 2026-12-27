@@ -33,6 +33,8 @@ const M = [
   ["a box in what is not seen is answered", "cookies", [], "page-dom.js", /if \(!Page\.fadesIn\(at\)\)\s*return false;/, ""],
   ["a box about cookies that fades in is not seen", "cookies", [], "page-cookies.js", /if \(!Page\.shows\(el\)\)/, "if (!Element.prototype.checkVisibility.call(el, { opacityProperty: true }))"],
   ["every element is asked for its animations", "outline", [], "page-dom.js", /if \(!moving\)/, "if (true)"],
+  ["a page hides what moves on it", "outline", [], "page-dom.js", /\(root instanceof Document \? Document : ShadowRoot\)\.prototype\.getAnimations\.call\(root\)/, "root.getAnimations()"],
+  ["a text that nobody could look for is said to be missing", "outline", [], "worker.js", /unsure = !!now\.news\.unfinished/, "unsure = false"],
   ["reading has no end", "outline", [], "page-read.js", /READ_MS = 5000/, "READ_MS = Infinity"],
   ["a page that was not read to its end looks as if it was", "outline", [], "page-access.js", /if \(unfinished\)\s*out\.unfinished = true;/, ""],
   ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style, position\)\)/, "if (false)"],
@@ -234,7 +236,7 @@ const M = [
   ["rows kept when a rule is added", "steps", [], "page-read.js", /sheet\.disabled \? "-" : sheet\.cssRules\.length/, "0"],
   ["a sign that the page took out of a number", "fill", [], "page-fill.js", /return at === signs\.length && /, "return "],
   ["a press without a click is not told", "steps", [], "worker.js", /\.\.\.\(click\.unclicked && \{ unclicked: true \}\), /, ""],
-  ["rows kept while something fades in", "steps", [], "page-read.js", /document\.getAnimations\(\)\.length \? "" : now/, "now"],
+  ["rows kept while something fades in", "steps", [], "page-read.js", /Page\.movingIn\(document\)\.length \? "" : now/, "now"],
   ["rows kept when a class changes", "steps", [], "page-read.js", /type === "attributes" \|\| /, ""],
   ["rows kept when a style takes the place of another", "steps", [], "page-read.js", / \|\| \[\.\.\.addedNodes, \.\.\.removedNodes\]\.some\(styles\)/, ""],
   ["rows kept when a checkbox changes", "steps", [], "page-read.js", /if \(now !== keptIn\)/, "if (false)"],
@@ -342,10 +344,13 @@ const FAILS = {
   "rows kept while something fades in": "what has faded in since the last answer",
   "unseen text shown": "no secret anywhere",
   "every element is asked for its animations": "5000 lines that fade in are all told",
+  "a page hides what moves on it": FADING,
+  "a text that nobody could look for is said to be missing": "a text on a page that takes too long is not said to be missing",
   "reading has no end": "a page that takes too long is told as far as it was read, and the answer says so",
   "a page that was not read to its end looks as if it was": "a page that takes too long is told as far as it was read, and the answer says so",
 }
 const PARTS = 20
+for (const name of Object.keys(FAILS)) if (!M.some(([n]) => n === name)) throw new Error(`nothing is called ${name}`)
 if (process.argv[2] === "applied") {
   // Without a browser: does every one still fit the code?
   // A `$1` in a text is put in as it stands, and then the whole file is broken and not the one rule.
@@ -360,7 +365,6 @@ if (process.argv[2] === "applied") {
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
 if (!chosen.length) throw new Error("which part? 0 to 19, or words from a name")
-for (const name of Object.keys(FAILS)) if (!M.some(([n]) => n === name)) throw new Error(`nothing is called ${name}`)
 const run = (dir, test, args) => spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(/^(vivaldi|chrome)$/.test(args[0]) ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
 /** A test that is red without anything broken proves nothing. Each is tried once. */
 const whole = new Map(), isGreen = (test, args) => { const key = [test, ...args].join(" "); if (!whole.has(key)) whole.set(key, run(root, test, args).status === 0); return whole.get(key) }

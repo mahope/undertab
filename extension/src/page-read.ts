@@ -118,7 +118,7 @@ namespace Page {
     const now = surroundings(), active = activeElement()
     if (now !== keptIn) kept = new WeakMap()
     // While something moves or fades its look is another the next time, and nobody is told when it ends.
-    keptIn = document.getAnimations().length ? "" : now
+    keptIn = movingIn(document).length ? "" : now
     if (active !== focused) { dropAround(active); dropAround(focused); focused = active }
     if (!listening) { kept = new WeakMap(); listener.observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); listening = true }
   }
@@ -314,7 +314,8 @@ namespace Page {
     const look = over && (!full || before || ask.silent) ? { look: remember(short) } : {}
     if (ask.silent) return { title, text: "", ...look, ...stopped }
     if (before) {
-      const { now, gone } = over ? difference(before, short) : { now: [], gone: [] }
+      // What was not looked at is not gone.
+      const { now, gone } = over ? difference(before, short) : { now: late ? difference(before, short).now : [], gone: [] }
       let room = limit
       const some = now.filter((l) => (room -= l.length + 1) >= 0), cut = gone.slice(0, GONE).map((l) => (l.length > GONE_LENGTH ? `${l.slice(0, GONE_LENGTH)}…` : l))
       const news = { now: some.join("\n"), gone: cut, more: now.length - some.length + gone.length - cut.length }, whole = short.join("\n")
@@ -324,7 +325,7 @@ namespace Page {
     return {
       title, text: lines.slice(skip).join("\n"), ...look, ...stopped,
       ...(full && { next: `${state.nonce}.${lines.length}.${unref(lines.length)}` }),
-      ...(earlier !== undefined && earlier !== unref(skip) && { changed: true }),
+      ...(earlier !== undefined && !(late && lines.length < skip) && earlier !== unref(skip) && { changed: true }),
     }
   }
 }
