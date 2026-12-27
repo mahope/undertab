@@ -28,6 +28,7 @@ const M = [
   ["the first of two fades wins", "outline", [], "page-dom.js", /seen && time\.progress === null/, "seen"],
   ["a fade out that comes later hides what is there now", "outline", [], "page-dom.js", / \|\| \(seen && time\.progress === null\)/, ""],
   ["the name of a dialog that is not seen is told", "outline", [], "page-read.js", /quiet < 2 && \(tag === "dialog"/, "(tag === \"dialog\""],
+  ["the name of a closed dialog is told", "outline", [], "page-read.js", /seen && quiet < 2 && \(tag === "dialog"/, "quiet < 2 && (tag === \"dialog\""],
   ["what is around a slot does not count", "cookies", [], "page-dom.js", /(function shows[^]*?)at = Page\.over\(at\)/, "$1at = Page.up(at)"],
   ["a box in what is not seen is answered", "cookies", [], "page-dom.js", /if \(!Page\.fadesIn\(at\)\)\s*return false;/, ""],
   ["a box about cookies that fades in is not seen", "cookies", [], "page-cookies.js", /if \(!Page\.shows\(el\)\)/, "if (!Element.prototype.checkVisibility.call(el, { opacityProperty: true }))"],

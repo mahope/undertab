@@ -253,7 +253,7 @@ namespace Page {
       if (/^h[1-6]$/.test(tag) || role === "heading") { edge(); if (!inRow) prefix = `${"#".repeat(tag.length === 2 && tag !== "hr" ? Number(tag[1]) : Math.min(6, Number(attr(node, "aria-level")) || 2))} ` }
       if ((tag === "li" || role === "listitem") && !inRow) { flush(); prefix = `${"  ".repeat(Math.min(4, Math.max(0, depth - 1)))}- ` }
       if (tag === "td" || tag === "th" || role === "cell" || role === "gridcell" || role === "columnheader") { if (inRow && text.trim()) add(" | ") }
-      if (quiet < 2 && (tag === "dialog" || role === "dialog" || role === "alertdialog")) { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
+      if (seen && quiet < 2 && (tag === "dialog" || role === "dialog" || role === "alertdialog")) { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
       if (list) depth++
       const alone = row && !inRow && !quiet && !fold && seen && !text && !prefix && rootOf(node) === document
       if (alone) {
