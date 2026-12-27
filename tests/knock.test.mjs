@@ -217,6 +217,7 @@ test("over MCP all calls wait for one question, the client hears why, and one th
   const b = await startBrowser({}, tabs, door), s = startServer(b, { env: { UNDERTAB_AGENT: "nova" } })
   const first = s.call("list", {}, { _meta: { progressToken: "p" } }), second = s.call("list"), third = s.call("list")
   await until(() => b.host && b.knocks.list().length && s.notes.some((n) => /let you in/.test(n.params?.message)))
+  await until(() => b.knocks.open.get("nova")?.waiting === 3)
   assert.equal(b.knocks.list().length, 1)
   s.tell("notifications/cancelled", { requestId: third.id })
   // The yes goes another way than this, and could be there first. Any answer to a later line says that this one is read.
@@ -238,6 +239,7 @@ test("a call that was cancelled before the server saw the yes is not carried out
   const b = await startBrowser({}, tabs, door), s = startServer(b, { env: { UNDERTAB_AGENT: "nova" } }), out = s.child.stdout
   const kept = s.call("list"), gone = s.call("list")
   const { knock } = await asked(b)
+  await until(() => b.knocks.open.get("nova")?.waiting === 2)
   // A long answer that nobody reads holds the server up, while what it is sent still comes in.
   out.pause()
   const long = s.ask("ping", {}, "x".repeat(2_000_000))
