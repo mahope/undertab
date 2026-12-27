@@ -3,7 +3,7 @@ import { Failure, type Needs } from "./calls.js"
 import { attached, drawn, UNDRAWN, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
-import { shift } from "./shift.js"
+import { redraw } from "./redraw.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
@@ -281,12 +281,11 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
     // once a whole frame exists.
-    // It may have to wait for its turn to be moved, and then it has two seconds more.
     const seen = drawn(send, { format: "jpeg", quality: 1 }, 10_000).then(() => true)
     const soon = (ms: number) => Promise.race([seen, pause(ms).then(() => false)])
     if (!await soon(1500)) {
       target.signal.throwIfAborted()
-      await shift(tab, target.signal)
+      await redraw(tab, target.signal)
       target.signal.throwIfAborted()
       if (!await soon(2000)) throw new Failure("failed", UNDRAWN)
     }

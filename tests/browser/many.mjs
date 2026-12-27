@@ -1,5 +1,5 @@
 // Pictures and real clicks while the user has many tabs open. Vivaldi then does not draw some pages with frames from
-// other sites until the tab has been moved and come back. Every page must be drawn, and nothing of the user's may
+// other sites until another tab has come and gone. Every page must be drawn, and nothing of the user's may
 // have changed. `slow` counts those that took longer than the first try. node many.mjs <vivaldi|chrome>
 import { load, report, sleep, suite, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
@@ -49,7 +49,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   // A real click takes the keyboard in Vivaldi, as the user has been told, so nobody types from here on.
   const told = await user()
   cases["real clicks with many tabs"] = await rounds(12, ...press)
-  // Or nothing here was tried. If a new Vivaldi draws them all at once, the move can go.
+  // Or nothing here was tried. If a new Vivaldi draws them all at once, redraw.ts can go.
   if (kind === "vivaldi") cases["some were not drawn at first"] = { pass: all > 2, all }
   cases["every tab is where it was, and in front as before"] = { pass: same }
   return { kind, version: lab.version, load: load(), user: told, cases }

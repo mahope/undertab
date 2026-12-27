@@ -1,5 +1,5 @@
-// A tab of an agent that is moved to be drawn never ends in a stack of the user's in Vivaldi, and the stack keeps its
-// tabs. No extension is told of the stacks, so they are read, and made, in the browser's own window. node stacks.mjs vivaldi
+// The empty tab that makes Vivaldi draw another leaves the stacks of the user's as they were, wherever the agent's tab
+// is. No extension is told of the stacks, so they are read, and made, in the browser's own window. node stacks.mjs vivaldi
 import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -40,14 +40,15 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   }
   const trial = async (name, place) => {
     const tab = await mine(place), before = await row(tab)
-    const away = await us.inHidden(`const {shift}=await import("/shift.js"),was=(await chrome.tabs.get(${tab})).index;let far=false;chrome.tabs.onMoved.addListener((id,m)=>{if(id===${tab}&&m.toIndex!==was)far=true});await shift(${tab});return far`)
+    const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});return came`)
     await sleep(700)
     const after = await row(tab)
-    cases[name] = { pass: away && same(before, after) && after.every(([who, g]) => (who === "stacked") === (g !== null)), away, before, after }
+    cases[name] = { pass: came && same(before, after), came, before, after }
     await a.ask({ do: "close", tab })
   }
   await trial("right before a stack", () => index(stack[0]))
   await trial("right after a stack", async () => await index(stack.at(-1)) + 1)
+  await trial("in the stack itself", () => index(stack[1]))
   await trial("last of all")
   for (const id of [...stack].reverse()) await put(id, 1) // Beside the user's own tab, first in the row.
   await sleep(500)
