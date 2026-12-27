@@ -221,8 +221,8 @@ if ($Back) {
 if ($wrong) { Stop-Early $wrong }
 $same = -not $Back -and (Test-Same)
 $damage = Test-Damage $To
-# Whether it is damaged is not known, and then no version may be lost for it.
-if (-not $same -and $damage -like "* ${unread}: *") { Stop-Early "$damage Run this again. If it goes on, delete that file, and run this once more" }
+# Whether it is damaged is not known, and then no version may be lost for it. -Back loses none.
+if (-not $Back -and -not $same -and $damage -like "* ${unread}: *") { Stop-Early "$damage Run this again. If it goes on, delete that file, and run this once more" }
 $repair = -not $Back -and ($same -or $broken -or ($damage -and -not (Test-Whole $previous)))
 Write-Output "In:  $(Get-Version $To), in $To"
 Write-Output "New: $(Get-Version $from)"

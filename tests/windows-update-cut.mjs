@@ -222,6 +222,10 @@ try {
   same("a changed INSTALL.md is no damage", [noted.code, version(path.join(texts, "previous")), version(texts)], [0, version(NEW), version(THIRD)])
   const only = place(NEW); spoil("extension", "icons", "a b.txt")(only); const kept = await update(THIRD, only)
   same("damaged, with none before", [kept.code, /was not whole/.test(kept.out), version(path.join(only, "previous")), version(only)], [0, true, version(NEW), version(THIRD)])
+  // A scanner that holds a file for a moment.
+  const moment = place(NEW, OLD), free_ = await held(path.join(moment, "extension", "icons", "a b.txt"), "None"), going = update(THIRD, moment)
+  await new Promise((r) => setTimeout(r, 2000)); await free_()
+  same("a file that is held for a moment", [(await going).code, holds(moment)], [0, state("third", "new")])
   // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
   const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
   const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })
