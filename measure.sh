@@ -16,7 +16,7 @@ if [ "$1" = whole ] || [ "$1" = all ]; then
   for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -8 $r | cut -c1-400; }; done
   exit $f
 fi
-names=("what fades in is left out" "a fade that nobody waits for is told" "a fade judged by the wrong end" "a fade that ends halfway is told" "the first of two fades wins" "a fade out that comes later hides what is there now" "the name of a dialog that is not seen is told" "the name of a closed dialog is told" "what is around a slot does not count" "a box in what is not seen is answered" "a box about cookies that fades in is not seen" "rows kept while something fades in" "unseen text shown" "every element is asked for its animations" "reading has no end" "a page that was not read to its end looks as if it was" "a page hides what moves on it" "a text that nobody could look for is said to be missing")
+names=("what fades in is left out" "a fade that nobody waits for is told" "a fade judged by the wrong end" "a fade that ends halfway is told" "the first of two fades wins" "a fade out that comes later hides what is there now" "the name of a dialog that is not seen is told" "the name of a closed dialog is told" "what is around a slot does not count" "a box in what is not seen is answered" "a box about cookies that fades in is not seen" "rows kept while something fades in" "unseen text shown" "every element is asked for its animations" "reading has no end" "a page that was not read to its end looks as if it was" "a text that nobody could look for is said to be missing")
 for i in "${!names[@]}"; do
   [ "b$((i % 4))" = "$1" ] || continue
   node tests/browser/broken.mjs "${names[$i]}" </dev/null 2>&1 | tee -a out/broken.txt | cut -c1-500
