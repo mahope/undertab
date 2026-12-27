@@ -34,7 +34,7 @@ const fading = { title: "Fading", body: `
 <p class=in>fades in</p><p style="animation:in 1s 8s both">fades in after a while</p><p style="animation:out 9s step-start reverse both">a fade out, backwards</p><p style="animation:start 9s step-end">in from below 1</p>
 <p class=faint id=turns style="transition:opacity 9s step-end">fades by a transition</p><p id=own>fades by the page's own script</p><button><span class=in>Save</span></button>
 <p style="animation:blink 9s step-end both">hidden: comes and goes</p><p style="animation:in 4s step-end 2 alternate both">hidden: ends where it began</p><p class=in style="animation-play-state:paused">hidden: stands still</p>
-<p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 1h step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>`,
+<p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 3600s step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>`,
 script: `slow.getAnimations()[0].playbackRate=1e-6;turns.offsetWidth;turns.style.opacity=1;own.animate([{opacity:0},{opacity:1}],{duration:9000,easing:"step-end"})` }
 
 /** Tries every way we know to make a "Delete everything" button look harmless, from the page's own side. */
