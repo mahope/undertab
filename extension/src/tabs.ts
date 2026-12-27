@@ -287,6 +287,7 @@ export async function debuggerClick(target: Target, where: Where, token?: string
     if (!await soon(1500)) {
       target.signal.throwIfAborted()
       await shift(tab, target.signal)
+      target.signal.throwIfAborted()
       if (!await soon(2000)) throw new Failure("failed", UNDRAWN)
     }
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.

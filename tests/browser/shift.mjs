@@ -61,12 +61,15 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     cases["groups keep their tabs, and ours gets into none"] = { pass: same(groups, await row()) && new Set(groups.map((t) => t[4])).size === 3, groups: [g1, g2], moved: !same(got.before, got.away) }
   }
 
-  // Many agents at once.
+  // Many agents at once. More than the queue can take in six seconds: the last ones give up, and theirs stay.
   const many = []
   for (let i = 0; i < 8; i++) many.push(await mine())
   await sleep(1000)
   const before = await row(), waits = await us.inHidden(`const {shift}=await import("/shift.js"),from=performance.now();return Promise.all(${JSON.stringify(many)}.map(async(t)=>{await shift(t);return Math.round(performance.now()-from)}))`)
   cases["eight at once all come back"] = { pass: same(before, await row()) && Math.max(...waits) < 6000, waits }
+  const crowd = await us.inHidden(`const {shift}=await import("/shift.js"),from=performance.now();return Promise.all(Array.from({length:32},(_,i)=>${JSON.stringify(many)}[i%8]).map(async(t)=>{await shift(t);return Math.round(performance.now()-from)}))`)
+  await sleep(1500)
+  cases["of thirty-two nobody waits longer than six seconds, and all come back"] = { pass: same(before, await row()) && Math.max(...crowd) < 7000 && Math.max(...crowd) > 5000, crowd }
   const from = performance.now(), shots = await Promise.all(many.map(async (t) => { const r = await a.ask({ do: "screenshot", tab: t, format: "png" }); return [r.error ? `${r.error}: ${r.message}` : "ok", Math.round(performance.now() - from)] }))
   cases["pictures of eight tabs at once"] = { pass: shots.every(([r]) => r === "ok"), shots }
   cases["and every tab is where it was"] = { pass: same(before, await row()) }

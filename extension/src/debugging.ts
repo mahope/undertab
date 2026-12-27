@@ -48,8 +48,8 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
 
 /** A picture of a tab in the background, which has drawn nothing yet and draws for this without coming to the front. */
 export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }, ms?: number): Promise<string> {
-  await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }, ms)
   // Where the window itself is not drawn, Chrome gives no first picture without this. It ends with the debugger.
-  await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 })
+  await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 }, ms)
   return (await send<{ data: string }>("Page.captureScreenshot", format, ms)).data
 }
