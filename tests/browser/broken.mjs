@@ -379,7 +379,9 @@ for (const [name, test, args, file, from, to, vain] of chosen) {
       // An answer from the extension that stops the test counts, if no case is named. Trouble with the machine does not, nor
       // does a call that ran out of time, unless that is what was to come.
       wrong = [r.stderr.match(/Error: .*/)?.[0] ?? (r.stderr.trim().split("\n").at(-1) || "no result")]
+      const last = r.stderr.match(/^after: .*/m)?.[0]
       verdict = (!must && /^Error: [a-z_]+: (?!timeout)/.test(wrong[0])) || (vain && wrong[0] === `Error: timed out waiting for ${vain}`) ? "caught" : "NO RESULT"
+      if (last) wrong.push(last)
     }
   }
   if (verdict !== "caught") process.exitCode = 1
