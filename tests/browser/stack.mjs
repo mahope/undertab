@@ -13,25 +13,35 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   say("made", made)
   say("what an extension sees of a tab", await us.inHidden(`const t=await chrome.tabs.get(${made[0]});return [Object.keys(t),t.vivExtData,t.groupId]`))
   const ui = await us.attach(all.find((t) => /^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli\/.*window\.html/.test(t.url)).targetId)
-  const facts = () => ui.run(`return (await chrome.tabs.query({})).sort((a,b)=>a.windowId-b.windowId||a.index-b.index).map(t=>[t.id,t.index,t.active,(()=>{try{const v=JSON.parse(t.vivExtData||"{}");return [v.group,v.workspaceId]}catch{return t.vivExtData}})()])`)
+  const facts = () => ui.run(`return (await chrome.tabs.query({})).sort((a,b)=>a.windowId-b.windowId||a.index-b.index).map(t=>[t.id,t.index,t.active,(()=>{try{const v=JSON.parse(t.vivExtData||"{}");return [v.group,v.workspaceId,t.groupId]}catch{return t.vivExtData}})()])`)
   say("facts at first", await facts())
-  const stack = (ids, group) => ui.run(`const out=[];for(const id of ${JSON.stringify(ids)}){const t=await chrome.tabs.get(id);let v={};try{v=JSON.parse(t.vivExtData||"{}")}catch{};v.group=${JSON.stringify(group)};const n=await chrome.tabs.update(id,{vivExtData:JSON.stringify(v)});out.push(n.vivExtData)}return out`)
-  say("stacked", await stack(made.slice(2, 5), "6f0a1c52-1111-4111-8111-000000000001"))
-  await sleep(1500)
-  say("an extension sees of a stacked tab", await us.inHidden(`const t=await chrome.tabs.get(${made[3]});return [t.vivExtData,t.groupId]`))
   const strip = () => ui.run(`return [...document.querySelectorAll('#tabs-container .tab-position, #tabs-tabbar-container .tab-position, .tab-strip .tab-position')].map(e=>[e.className.replace(/\\s+/g,' ').slice(0,80),e.querySelector('[data-id],[id]')?.id,e.querySelectorAll('.tab').length,(e.style.cssText.match(/PositionX:[^;]*|PositionY:[^;]*/g)||[]).join()])`)
-  say("strip", await strip())
+
+  // As a user does it: hold Ctrl and press three tabs, then Ctrl+G. If that makes no stack, the menu's command is looked for.
+  const at = (id) => ui.run(`const e=document.getElementById("tab-${id}");const r=e.getBoundingClientRect();return {x:r.x+r.width/3,y:r.y+r.height/2}`)
+  const press = async (id, modifiers) => { const p = await at(id); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await ui.send("Input.dispatchMouseEvent", { type, ...p, modifiers, ...(type !== "mouseMoved" && { button: "left", clickCount: 1 }) }); await sleep(60) } }
+  const look = () => ui.run(`return [...document.querySelectorAll('.tab-position')].map(e=>[e.className,[...e.querySelectorAll('[id^=tab-]')].map(x=>x.id+" "+x.className).join("|").slice(0,300)])`)
+  for (const id of made.slice(2, 5)) { await press(id, 2); await sleep(300) }
+  say("selected", await look())
+  const key = async (type) => ui.send("Input.dispatchKeyEvent", { type, modifiers: 2, key: "g", code: "KeyG", windowsVirtualKeyCode: 71, nativeVirtualKeyCode: 71 })
+  await key("rawKeyDown"); await key("keyUp")
+  await sleep(1500)
+  say("after Ctrl+G", await look())
+  say("facts of all, whole", await ui.run(`return (await chrome.tabs.query({})).map(t=>[t.id,t.index,t.groupId,t.vivExtData])`))
+  const stacked = await ui.run(`return document.querySelectorAll('.tab-position').length`) < (await facts()).length
+  say("IS THERE A STACK", stacked)
+  say("an extension sees of a stacked tab", await us.inHidden(`const t=await chrome.tabs.get(${made[3]});return [t.vivExtData,t.groupId]`))
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
   await sleep(600)
   const index = (id) => us.inHidden(`return (await chrome.tabs.get(${id})).index`), put = (id, i) => us.inHidden(`await chrome.tabs.move(${id},{index:${i}})`)
   for (const [name, before] of [["just before the stack", made[2]], ["in the middle of the stack", made[3]], ["just after the stack", made[5]]]) {
     await put(tab, (await index(before)) - ((await index(tab)) < (await index(before)) ? 1 : 0))
     await sleep(800)
-    const was = [await facts(), await strip()], ok = []
+    const was = [await facts(), await look()], ok = []
     for (let i = 0; i < 8; i++) {
       const away = await us.inHidden(`const {shift}=await import("/shift.js");const d=shift(${tab});await new Promise(r=>setTimeout(r,150));const w=(await chrome.tabs.get(${tab})).index;await d;return w`)
       await sleep(400)
-      const now = [await facts(), await strip()]
+      const now = [await facts(), await look()]
       ok.push([away, JSON.stringify(was[0]) === JSON.stringify(now[0]), JSON.stringify(was[1]) === JSON.stringify(now[1])])
       if (i === 0) say(`${name}, strip after`, now[1])
     }
