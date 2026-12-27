@@ -20,10 +20,10 @@ if [ "$1" = node ]; then
   exit $f
 fi
 if [ "$1" = broken ]; then
-  for n in "a tab that is not drawn stays where it is" "a tab is not moved back" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
+  for n in "a tab that is not drawn stays where it is" "a tab is moved in among the user's" "a tab is not moved back" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
   exit $f
 fi
-turns=1 want=; [ "$1" = again ] && turns=6 want="many shift picture away knock"
+turns=1 want=; [ "$1" = again ] && turns=6 want="many shift stacks picture away knock"
 for t in $(seq $turns); do
   tests/browser/run-all.sh $want </dev/null || f=1
   mkdir -p out/$t; cp build/results/* out/$t/
