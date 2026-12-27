@@ -15,7 +15,7 @@ test("the sandbox is labelled as disposable", () => {
     // BASH_ENV could name a file that sets PATH anew.
     const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, BASH_ENV: "", DOCKER_LOG: log }
     // The real one must never be reached, for instance where nothing in the temporary folder can be run.
-    assert.equal(execFileSync("bash", ["-c", "type -P docker"], { env, encoding: "utf8" }).trim(), join(dir, "docker"))
+    assert.equal(execFileSync("bash", ["-c", "command -v docker"], { env, encoding: "utf8" }).trim(), join(dir, "docker"))
     execFileSync("bash", [fileURLToPath(new URL("browser/sandbox/run.sh", import.meta.url)), "true"], {
       env,
       stdio: ["ignore", "ignore", "inherit"],
