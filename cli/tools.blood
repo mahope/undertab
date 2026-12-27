@@ -68,7 +68,7 @@ pub fn tools() -> Vec<Tool> {
         tool("list", true, false, true, [], "List your own tabs. You never see the user's. An empty list means that you have none, not that the browser has none.")
         tool("close", false, true, true, [tab()], "Close one of your tabs, also one with a refused page. What was typed there and not saved is lost.")
         tool("handoff", false, false, false, [tab(), field("message", .Text { least: 1, most: 500 }, true, "What the user should do there")],
-            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. Not for what you can do yourself. Never ask for a password instead.")
+            "Give a tab to the user for what only a person can do: a login, a code, a check for robots, a click the page takes from nobody else. The call waits, however long it takes, and meanwhile the tab is closed to you. `back: true`: it is yours again. Older handles are dead, and the answer shows the page with new ones. Hand it over again if the problem is still there. `back: false`: the user keeps it. `waiting: true`: they are not done, so call `wait` with `for: \"user\"`. Not for what you can do yourself. Never ask for a password instead.")
         tool("read", true, false, true, [
             tab()
             field("ref", .Text { least: 1, most: 200 }, false, "Only this element: its handle from an earlier `read`")
@@ -81,7 +81,7 @@ pub fn tools() -> Vec<Tool> {
         ],
             "Get the outline of a page, with a handle for each element. Look for something on a long page with `find`. If there is more, the answer has `next`. A handle works until its page is left. Long texts are cut, and links do not all say where they lead, unless you ask for `full` or for one element. A frame marked as refused is off limits: do not try to read it another way.")
         tool("wait", true, false, true, [tab(), field("for", .Until, true, "\"load\", \"user\" for a tab that you have handed over, or an element or a text to wait for")],
-            "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
+            "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`; at `waiting: true` they still have it, so wait again). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
         tool("screenshot", true, false, true, [tab(), field("format", .Format, true, "png is exact, jpeg is smaller")],
             "Take a picture of a page. Prefer `read`, which gives handles. It is refused if any frame in the tab is off limits; use `read` then, and do not look for another way to see the frame.")
         tool("fill", false, true, true, on_element([field("text", .Text { least: 0, most: NO_END }, true, "The text")]),

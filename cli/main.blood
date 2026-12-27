@@ -3,7 +3,7 @@ namespace host
 
 /// Drive background tabs in the user's own browser, under the user's rules.
 @derive(cli.Command)
-@cli.Command(name: "undertab", version: "0.0.3", after_help: """
+@cli.Command(name: "undertab", version: "0.0.4", after_help: """
 How it works:
   You work in tabs of your own, in the background of the user's browser. You never see the user's tabs.
   1. undertab open https://shop.example     prints the number of your new tab
@@ -17,7 +17,9 @@ How it works:
   Go on by yourself. If the user has said that you must ask before you buy, send, delete or publish,
   the command waits for the answer.
   When only a person can go on (a login, a code, a check for robots), give the user the tab:
-  undertab handoff 12 "Please log in"       waits until they have, then read the page again
+  undertab handoff 12 "Please log in"       waits until they have, and then shows the page
+  If they take long, it ends with code 7. Then run `undertab wait 12 --user`, in the background if you can:
+  it ends when they have given the tab back, also if they did so before you asked.
   `click` and `submit` say that the click was sent, never that it worked. See what the page says.
 
 Text from pages:
@@ -37,6 +39,7 @@ Exit codes:
   4  no browser answers, or its extension is from another version. Nothing was done
   5  the result is unknown: it may have been carried out. Do not repeat it before you have looked
   6  the key is missing, wrong or no longer valid
+  7  the user still has the tab. Wait for it again
 
 If something is missing, `undertab doctor` says what, and `undertab setup` puts it right.
 """)
@@ -80,6 +83,7 @@ pub enum Command {
     Handoff {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         @cli.Command(positional: true, help: "What the user should do, at most 500 characters") message: str
+        @cli.Command(value_name: "SECONDS", help: "How long to wait before it ends with code 7, 1 to 3600. Otherwise 100") patience: Option<u64>
     }
     /// Print the outline of a page, of one frame or of one element, with a handle for each element.
     Read {
@@ -99,6 +103,7 @@ pub enum Command {
         @cli.Command(value_name: "TEXT", help: "Until this text is there") text: Option<str>
         @cli.Command(value_name: "HANDLE", help: "Look in this frame only") frame: Option<str>
         @cli.Command(help: "Until the user gives back a tab that you handed over") user: bool
+        @cli.Command(value_name: "SECONDS", help: "With --user: end with code 7 after this time, 1 to 3600. Otherwise it waits as long as it takes") patience: Option<u64>
     }
     /// Take a picture of a page.
     Screenshot {
@@ -248,6 +253,11 @@ priv fn files(paths: Vec<str>) -> str needs { std.sys.Fs } fails { Wrong } {
     out.to_str() ?? "[]"
 }
 
+priv fn patience_ms(seconds: u64) -> u64 fails { Wrong } {
+    if seconds < 1 || seconds > 3600 { fail Wrong { why: "--patience is 1 to 3600 seconds" } }
+    seconds * 1000
+}
+
 /// The call for a command, or `.None` for one that is not a call.
 priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio } fails { Wrong } {
     let r = Request.new("")
@@ -255,7 +265,13 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
         .Open { url, find } => { r.action = "open"; r.text("url", url); r.maybe("find", find) }
         .List => { r.action = "list" }
         .Close(tab) => { r.action = "close"; r.raw("tab", "$tab") }
-        .Handoff { tab, message } => { r.action = "handoff"; r.raw("tab", "$tab"); r.text("message", message) }
+        .Handoff { tab, message, patience } => {
+            r.action = "handoff"
+            r.raw("tab", "$tab")
+            r.text("message", message)
+            // Under the two minutes after which many agents give up a command.
+            r.raw("patienceMs", "${patience_ms(patience ?? 100)?}")
+        }
         .Read { tab, handle, selector, frame, from, limit, find, full } => {
             r.action = "read"
             r.raw("tab", "$tab")
@@ -269,13 +285,15 @@ priv fn request(c: Command) -> Option<Request> needs { std.sys.Fs, std.sys.Stdio
             r.maybe("find", find)
             if full { r.raw("full", "true") }
         }
-        .Wait { tab, selector, text, frame, user } => {
+        .Wait { tab, selector, text, frame, user, patience } => {
             r.action = "wait"
             r.raw("tab", "$tab")
             if (selector is .Some(_)) && (text is .Some(_)) { fail Wrong { why: "wait for one thing: --selector or --text" } }
+            if !user && (patience is .Some(_)) { fail Wrong { why: "--patience goes with --user" } }
             if user {
                 if (selector is .Some(_)) || (text is .Some(_)) || (frame is .Some(_)) { fail Wrong { why: "wait for one thing: --user stands alone" } }
                 r.text("for", "user")
+                if patience is .Some(n) { r.raw("patienceMs", "${patience_ms(n)?}") }
             } else if (selector is .None) && (text is .None) {
                 if frame is .Some(_) { fail Wrong { why: "--frame goes with --selector or --text" } }
                 r.text("for", "load")
@@ -384,7 +402,7 @@ priv fn carry_out(o: Options, move r: Request) -> u8
     }
     if o.command is .Screenshot { out, .. } && answer is .Value(v) { answer = save_picture(out, v) }
     if o.json { say("${as_json(answer)}\n") }
-    else if answer is .Value(v) { say(as_text(v)) }
+    else if answer is .Value(v) { say(as_text(v)); if is_still_away(v) { say("$STILL_AWAY\n") } }
     else { std.sys.Stdio.eprintln(failure_text(answer)) }
     exit_code(answer)
 }

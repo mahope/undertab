@@ -274,9 +274,9 @@ async function withPage(work: Work): Promise<unknown> {
   const look = (tab: number, how?: Parameters<typeof around>[2]) => within(LOOK_MS, around(work, tab, how).catch(() => undefined))
   // Of a page too long to be told at once, or after a restart, nobody knows what was on it.
   if (ACTS.has(work.action) && !looks.has(work.fields.tab as number)) known(work.fields.tab as number, (await look(work.fields.tab as number, { silent: true }))?.looked)
-  const value = await carryOut(work) as { tab?: number; back?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
-  // Nothing to tell: the user keeps the tab, or nothing came of the click.
-  if (value.back === false || value.changes?.length === 0) return value
+  const value = await carryOut(work) as { tab?: number; back?: boolean; waiting?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
+  // Nothing to tell: the user has or keeps the tab, or nothing came of the click.
+  if (value.waiting || value.back === false || value.changes?.length === 0) return value
   if (work.action === "upload") await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
   const find = work.action === "open" ? work.fields.find as string | undefined : undefined
   let now = await look(tab, { find }), missing = false
@@ -300,14 +300,21 @@ async function withPage(work: Work): Promise<unknown> {
 /** Calls that wait for the user to give a tab back. */
 const waiting = new Map<number, Set<(back: boolean) => void>>()
 const gaveBack = (tab: number, back: boolean) => { for (const tell of waiting.get(tab) ?? []) tell(back) }
-async function awaitUser(work: Work): Promise<{ back: boolean }> {
-  const tab = work.fields.tab as number, all = waiting.get(tab) ?? new Set(), { promise, resolve } = Promise.withResolvers<boolean>()
+/**
+ * `waiting`: the user still has the tab after `patienceMs`. Many clients give up a call that takes long, and an agent
+ * that is cut off would not know that it can ask again. What the user presses meanwhile is kept.
+ */
+async function awaitUser(work: Work): Promise<{ back: boolean } | { waiting: true }> {
+  const tab = work.fields.tab as number, all = waiting.get(tab) ?? new Set(), { promise, resolve } = Promise.withResolvers<boolean | undefined>(), patience = work.fields.patienceMs as number | undefined
+  const enough = patience === undefined ? undefined : setTimeout(resolve, patience)
   waiting.set(tab, all.add(resolve))
   try {
     const back = await work.wait("user_has_tab", promise)
+    if (back === undefined) return { waiting: true }
     if (!back && !(await rules).wasKept(work.agent, tab)) throw new Failure("page_gone", "the tab was closed")
     return { back }
   } finally {
+    clearTimeout(enough)
     all.delete(resolve)
     if (!all.size) waiting.delete(tab)
   }

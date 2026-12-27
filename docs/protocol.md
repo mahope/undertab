@@ -1,4 +1,4 @@
-# Protocol, version 3
+# Protocol, version 4
 
 How a client (CLI, MCP server), the host, the extension, its page scripts and the user's windows talk to each other. Each can be built from this document alone. [SPEC.md](../SPEC.md) says why the design is like this.
 
@@ -29,7 +29,7 @@ Client to host on loopback, and host to browser on standard input and output, us
 
 The host wraps what a client sends as `{"client": N, "request": …}` and sends the `response` in `{"client": N, "response": …}` to client `N`. When the browser starts it, the host first sends `{"ready": {"port": P}}`. When a connection ends it sends `{"gone": N}`, after everything that client had asked for. A false `gone` can only cancel something.
 
-What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 3, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
+What the host itself refuses gets an ordinary result, so a client has one form of error to read: `{"v": 4, "type": "result", "ok": false, "error": {"code": "request_too_large", "message": "…", "sent": false}}`. It has no `id`, since the host does not look for one.
 
 A client keeps its writing side open until it has its answers. If the connection ends first, the call has failed and its result is unknown. A client never reports success then, and does not repeat a final action by itself.
 
@@ -37,7 +37,7 @@ A client keeps its writing side open until it has its answers. If the connection
 
 ## Versions
 
-Every message between client and extension has `"v": 3`. The extension answers another version with `unsupported_version` and `"supported": [3]`, whatever else the message holds.
+Every message between client and extension has `"v": 4`. The extension answers another version with `unsupported_version` and `"supported": [4]`, whatever else the message holds.
 
 - A receiver ignores fields it does not know in *answers* and refuses them in *calls* (`bad_request`). A rule sent to an extension too old to know it must not be dropped in silence.
 - New answer fields and new error codes do not change the version. A client treats an unknown error code as a refusal. A new action, a new call field or a changed meaning does.
@@ -59,8 +59,8 @@ client                               extension
 ```
 
 ```json
-{ "v": 3, "type": "hello" }
-{ "v": 3, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
+{ "v": 4, "type": "hello" }
+{ "v": 4, "type": "welcome", "session": "c2Vzc2lvbi1leGFtcGxl" }
 ```
 
 The session is a random challenge for this connection. It ends with the connection or when the extension's worker restarts. The next call then gets `session_expired`, and the client says hello again. A new hello on the same connection also ends the session before it and cancels its calls.
@@ -68,7 +68,7 @@ The session is a random challenge for this connection. It ends with the connecti
 **A client checks the session before it signs:** 1 to 64 letters, digits, `-` and `_`. The session comes through the host. With line breaks in it, a false host could make one signature read as being for another `seq` and `body`.
 
 ```json
-{ "v": 3, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
+{ "v": 4, "type": "call", "agent": "mail-helper", "session": "c2Vzc2lvbi1leGFtcGxl", "seq": 1,
   "body": "{\"id\":\"7\",\"do\":\"click\",\"tab\":12,\"ref\":\"k3m9xa-14\"}", "mac": "…" }
 ```
 
@@ -130,9 +130,9 @@ client                               extension                    host
 ```
 
 ```json
-{ "v": 3, "type": "knock", "session": "c2Vzc2lvbi1leGFtcGxl", "agent": "mail-helper" }
-{ "v": 3, "type": "waiting", "reason": "user_lets_in", "expiresInMs": 300000 }
-{ "v": 3, "type": "let_in", "file": "/home/you/.config/undertab/mail-helper.key" }
+{ "v": 4, "type": "knock", "session": "c2Vzc2lvbi1leGFtcGxl", "agent": "mail-helper" }
+{ "v": 4, "type": "waiting", "reason": "user_lets_in", "expiresInMs": 300000 }
+{ "v": 4, "type": "let_in", "file": "/home/you/.config/undertab/mail-helper.key" }
 ```
 
 **The knock is not signed, so it can do one thing:** put a question with a name in it. A field more, or a name that breaks the rule for names, is `bad_request`, and nobody is asked. Nothing else about the sender is shown. A connection has one knock at a time. An extension from before this answers `bad_request`, and the client says that it is too old.
@@ -193,9 +193,9 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `open` | `url`. `find`, optional: of the page tell only the lines with this text, as for `read` | `tab`, `url`, `title`, `loading`, `missing`, `cookies` | read |
 | `list` | | `tabs`: `[{tab, url, title}]`, the agent's own. One that the user has says `withUser: true`, with `url` and `title` empty | read |
 | `close` | | | read |
-| `handoff` | `message`, required, 1 to 500 characters: what the user should do | `back` | read |
+| `handoff` | `message`, required, 1 to 500 characters: what the user should do. `patienceMs`, optional | `back` or `waiting` | read |
 | `read` | `frame`, or an element, optional. `from`: the `next` of an earlier answer. `limit`: characters, 500 to 1,000,000, 20,000 if left out. `find`: only lines with this text, 1 to 200 characters. `full`: `true` leaves nothing out. All optional | `url`, `title`, `outline`, `frames`: `[{frame, url, refused}]`, `next` if there is more, `changed` if the page has changed since the part before | read |
-| `wait` | `for`: `"load"`, `"user"`, or `{selector, frame}`, or `{text, frame}` | `met`, and `loading` for `"load"`. `back` for `"user"` | read |
+| `wait` | `for`: `"load"`, `"user"`, or `{selector, frame}`, or `{text, frame}`. `patienceMs`, optional, only with `"user"` | `met`, and `loading` for `"load"`. `back` or `waiting` for `"user"` | read |
 | `screenshot` | `format`, required: `"png"` or `"jpeg"` | `mime`, `data` (base64), `width`, `height` | read |
 | `fill` | element, `text` | | write |
 | `select` | element, `options`: values to choose, more than one only in a list that takes several | `selected` | write |
@@ -275,13 +275,13 @@ A click with the next step right after it is waited for until the page has what 
 ## Results
 
 ```json
-{ "v": 3, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
-{ "v": 3, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
+{ "v": 4, "type": "result", "id": "7", "ok": true, "value": { "sent": true, "changed": false } }
+{ "v": 4, "type": "result", "id": "7", "ok": false, "error": { "code": "blocked_site", "message": "…", "sent": false } }
 ```
 
 `needs`, when it is there, names what only the user can do about it: `login`, `code`, `robot`, or `click` for a page that takes a click from nobody else. The `message` then suggests `handoff`. `steps`, for that action, is described above. `needs` comes with `not_found` for a `selector`, with `timeout` from `wait`, and with refused real clicks, and is a guess from what the page shows.
 
-`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [3]` in `error`.
+`message` is for people and may change. `sent` says whether anything had been done that a page or the user can notice. After `true` nobody knows how far it got, and the client says so, whatever the `code` is. Scrolling to an element does not count. `unsupported_version` also has `"supported": [4]` in `error`.
 
 A call that is refused before its signature has been checked is named by its `seq`, not its `id`: nobody has vouched for the `body` yet. An error about a hello has neither.
 
@@ -335,7 +335,7 @@ Each call has a connection of its own. Those that change the same tab are sent o
 1. The core answers `Ask` with a number. The extension keeps the call open and tells the client:
 
    ```json
-   { "v": 3, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
+   { "v": 4, "type": "waiting", "id": "7", "reason": "final_word", "expiresInMs": 300000 }
    ```
 
    Nothing opens and nothing comes in front of what the user is doing. The extension's icon changes and gets a number, and there is a notification. The user opens the window.
@@ -355,11 +355,12 @@ An agent that is on its own gets `AllowFinal` with the same reason in place of `
 A login, a code or a check for robots is not the agent's to solve. It calls `handoff` with a message, and the call waits:
 
 ```json
-{ "v": 3, "type": "waiting", "id": "9", "reason": "user_has_tab" }
+{ "v": 4, "type": "waiting", "id": "9", "reason": "user_has_tab" }
 ```
 
 - There is no `expiresInMs`: the wait has no limit, and does not count in `timeoutMs`. A client may still give up. The tab stays with the user, and the agent can wait again with `wait` and `for: "user"`.
 - The user gets the mark on the icon and a notification with the agent's name, the site and the message, marked as the agent's words. They go to the tab when they like. **Continue** and **Keep the tab** are in the extension's window and in the notification, never in the page. In the window neither can be pressed for the first second.
+- **A client that cannot wait that long** sends `patienceMs` with `handoff` or with `wait` for `"user"`, 1,000 to 3,600,000. If the user still has the tab then, the result is `{"waiting": true}`, and the tab stays with them. The agent waits again with `wait`, and hears of Continue at once if it was pressed in between. The command line sends 100 seconds with `handoff`, since many agents give up a command after two minutes, and ends with code 7. The MCP server sends 50 seconds for a client that does not ask for progress, since many of those give up after a minute.
 - While the user has the tab, the agent can only wait for it. `read`, `close` and everything else answer `with_user`, calls under way there end with it, and `list` does not say where the user is. Tabs that the page opens meanwhile are the user's own.
 - After **Continue** the result is `{"back": true}`. Every handle from before is dead, also if the page is the same. Fields that held a password or a code while the user had the tab stay masked. What the page itself shows or writes in its address afterwards is read as on any page.
 - After **Keep the tab** it is `{"back": false}`, and the tab is a foreign one to the agent. If the user closes it, the call ends with `page_gone`.

@@ -88,6 +88,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("handles from between the two are dead too", (await ask({ do: "click", tab, ref: code })).error, "not_found")
   same("the agent finishes its task", [said(await ask({ do: "click", tab, selector: "#renew" })), (await ask({ do: "read", tab })).outline.includes("Plan: renewed"), site.hits.has("renewed")], ["ok", true, true])
 
+  // The user takes longer than the client waits. It is told so and asks again, and Continue in between is not lost.
+  const early = await ask({ do: "handoff", tab, message: "Take your time", patienceMs: 1000 }), h8 = await handover(tab), still = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
+  same("a client is told that the user still has the tab", [early.waiting, early.back, early.outline, still.waiting, (await ask({ do: "read", tab })).error], [true, undefined, undefined, true, "with_user"])
+  await us.tell("continue", { tab, since: h8.since })
+  const then = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
+  same("and hears of Continue that was pressed in between, with the page", [then.back, (then.outline ?? "").includes("Plan: renewed")], [true, true])
+
   // On a page that is still the same one.
   const renew = (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Renew"/)[1], look = ask({ do: "handoff", tab, message: "Look at this" }), h5 = await handover(tab)
   await us.tell("continue", { tab, since: h5.since }); await look

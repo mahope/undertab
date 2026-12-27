@@ -107,6 +107,7 @@ const M = [
   ["the user's page told in the list", "handoff", [], "worker.js", /if \(with_user\)/, "if (false)"],
   ["an old press on Continue counts", "handoff", [], "rules.js", /note\.withUser\?\.since !== since\)\n\s*return false;\n\s*\/\/ Before/, "!note.withUser)\n return false;\n // Before", "document.querySelector('[data-key$=continue]:not(:disabled)')&&document.querySelector('[data-key$=keep]:not(:disabled)')"],
   ["codes shown after Continue", "handoff", [], "page-dom.js", /Page\.secret = [^\n]*/, "Page.secret = () => false;"],
+  ["a wait never ends by itself", "handoff", [], "worker.js", /patience === undefined \? undefined : setTimeout\(resolve, patience\)/, "undefined"],
   ["Continue pressed while nobody listens is lost", "handoff", [], "worker.js", /return r\.isWithUser\(tab\) \? awaitUser\(work\) : \{ back: true \};/, "return awaitUser(work);"],
   ["errors do not tell of a login", "handoff", [], "worker.js", /const target = await allow\(work, "Read"\)\.catch\(\(\) => undefined\);/, "const target = undefined;"],
   ["the history has the text", "windows", [], "worker.js", /label, ask, sent, ms, result,/, 'label: String(work.fields.text ?? label), ask, sent, ms, result,'],
