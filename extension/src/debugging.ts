@@ -55,16 +55,25 @@ export async function drawn(send: Send, format: { format: "png" } | { format: "j
 }
 
 /**
- * With more than about ten tabs open Vivaldi may never draw one that has frames from other sites. It does when the tab
- * is moved, so it changes places with the one beside it and goes back at once. Only for a tab of an agent, that has
- * just not been drawn, and never one the user looks at. The other must be in the same group, or it could leave its own.
+ * With more than about ten tabs open Vivaldi may not draw one, above all if it has frames from other sites. It does
+ * when the tab has been in another place for a moment: back at once is not enough. So it changes places with the one
+ * beside it and goes back. Only for a tab of an agent that has just not been drawn, and neither may be the one the user
+ * looks at. The other must be in the same group, or the tab could leave its own. One at a time: two that change places
+ * at once could leave a tab of the user's between them.
  */
-export async function shift(tab: number): Promise<void> {
-  try {
-    const it = await chrome.tabs.get(tab), row = await chrome.tabs.query({ windowId: it.windowId })
-    const beside = [it.index + 1, it.index - 1].find((at) => row.some((t) => t.index === at && t.groupId === it.groupId && t.pinned === it.pinned))
-    if (it.active || beside === undefined) return
-    await chrome.tabs.move(tab, { index: beside })
-    await chrome.tabs.move(tab, { index: it.index })
-  } catch { /* It is gone, or the user is moving tabs. */ }
+export const shift = (tab: number): Promise<void> => shifting = shifting.then(() => step(tab)).catch(() => {}) // It is gone, or the user is moving tabs.
+let shifting = Promise.resolve()
+
+async function step(tab: number): Promise<void> {
+  const row = await chrome.tabs.query({ windowId: (await chrome.tabs.get(tab)).windowId }), it = row.find((t) => t.id === tab)
+  const beside = it && [it.index + 1, it.index - 1].map((at) => row.find((t) => t.index === at)).find((t) => t && !t.active && t.groupId === it.groupId && t.pinned === it.pinned)
+  if (!it || it.active || !beside) return
+  await chrome.tabs.move(tab, { index: beside.index })
+  await new Promise((ok) => setTimeout(ok, 300))
+  // Back beside the same tab, wherever that is by now. The browser refuses while the user drags a tab.
+  for (let tries = 1; tries <= 10; tries++) try {
+    const now = await chrome.tabs.get(beside.id!).catch(() => undefined)
+    if ((await chrome.tabs.get(tab)).windowId === it.windowId) await chrome.tabs.move(tab, { index: now?.windowId === it.windowId ? now.index : it.index })
+    return
+  } catch { await new Promise((ok) => setTimeout(ok, 100)) }
 }
