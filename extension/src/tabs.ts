@@ -283,11 +283,11 @@ export async function debuggerClick(target: Target, where: Where, token?: string
     // once a whole frame exists.
     const seen = drawn(send, { format: "jpeg", quality: 1 }, 10_000).then(() => true)
     const soon = (ms: number) => Promise.race([seen, pause(ms).then(() => false)])
-    if (!await soon(1500)) {
+    for (let tries = 1; !await soon(1500); tries++) {
+      if (tries === 3) throw new Failure("failed", UNDRAWN)
       target.signal.throwIfAborted()
       await redraw(tab, target.signal)
       target.signal.throwIfAborted()
-      if (!await soon(2000)) throw new Failure("failed", UNDRAWN)
     }
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.

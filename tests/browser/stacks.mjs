@@ -38,17 +38,17 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     if (place) { await put(tab, await place()); await sleep(400) }
     return tab
   }
-  const trial = async (name, place) => {
+  const trial = async (name, place, inside = false) => {
     const tab = await mine(place), before = await row(tab)
     const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});return came`)
     await sleep(700)
     const after = await row(tab)
-    cases[name] = { pass: came && same(before, after), came, before, after }
+    cases[name] = { pass: came && same(before, after) && before.some(([who, g]) => who === "ours" && (g !== null) === inside), came, before, after }
     await a.ask({ do: "close", tab })
   }
   await trial("right before a stack", () => index(stack[0]))
   await trial("right after a stack", async () => await index(stack.at(-1)) + 1)
-  await trial("in the stack itself", () => index(stack[1]))
+  await trial("in the stack itself", () => index(stack[1]), true)
   await trial("last of all")
   for (const id of [...stack].reverse()) await put(id, 1) // Beside the user's own tab, first in the row.
   await sleep(500)
