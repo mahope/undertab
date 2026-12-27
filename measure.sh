@@ -20,7 +20,7 @@ if [ "$1" = node ]; then
   exit $f
 fi
 if [ "$1" = broken ]; then
-  for n in "nothing is done for a tab that is not drawn" "the empty tab is left" "the empty tab comes in front" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
+  for n in "nothing is done for a tab that is not drawn" "the empty tab is left" "the empty tab comes in front" "an empty tab for a minimized window" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
   exit $f
 fi
 turns=1 want=; [ "$1" = again ] && turns=6 want="many redraw stacks picture away knock"
