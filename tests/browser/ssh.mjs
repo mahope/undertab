@@ -136,6 +136,15 @@ try {
     same(`${place}: then the key opens nothing`, isShut(await run(SSH, ssh(), PING)), true)
     same(`${place}: there is nothing to remove twice`, (await keys("-Remove")).code, 2)
 
+    // Windows stopped halfway, and only the copy is there. It is not touched, whatever is asked for.
+    fs.rmSync(list)
+    const halfway = []
+    for (const copy of [`${list}.last-undertab`, `${list}.before-undertab`]) {
+      fs.writeFileSync(copy, `${ownKey}\n`)
+      for (const args of [["-Remove"], ["-Key", publicKey]]) { const r = await keys(...args); halfway.push([r.code, r.out.includes("Change its name back"), fs.readFileSync(copy, "utf8") === `${ownKey}\n`, fs.existsSync(list)]) }
+      fs.rmSync(copy)
+    }
+    same(`${place}: a copy that is all there is of the list is not deleted`, halfway, Array(4).fill([2, true, true, false]))
     // Two agents, and the line of the first is taken out by hand.
     await keys("-Key", publicKey); await other2(...second)
     fs.writeFileSync(list, fs.readFileSync(list, "latin1").split("\n").filter((l) => !l.includes(`--agent ${AGENT} `)).join("\n"), "latin1")
