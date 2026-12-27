@@ -77,6 +77,11 @@ export const da: Words = {
     text: "Agenten kan ikke se fanen, mens du har den. Fortsæt giver den tilbage. Behold fanen gør den til din.",
     here: "Du er i fanen nu. Tryk Fortsæt, når du er færdig.",
     gone: "Fanen er allerede givet tilbage, beholdt eller lukket.",
+    away: (agent) => `${agent} venter ikke lige nu. Tryk Fortsæt alligevel, og skriv så til den, at den kan gå videre.`,
+  },
+  unheard: {
+    title: (agent) => `${agent} er ikke gået videre endnu`, ok: "OK",
+    text: (agent) => `Du gav fanen tilbage, men ${agent} ventede ikke. Skriv til den, at den kan gå videre. Den finder selv fanen.`,
   },
   finals: {
     OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Du hører kun fra den, når den ikke kan komme videre uden dig." },

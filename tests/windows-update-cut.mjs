@@ -232,6 +232,11 @@ try {
   const denied = rights("/deny", `${os.userInfo().username}:(RD)`), turned = await update(NEW, shut, { args: ["-Back"] })
   const moved = path.join(shut, "previous", "extension", "icons", "a b.txt"), opened = spawnSync("icacls.exe", [moved, "/reset"]).status
   same("back with a file that nobody may read", [denied, turned.code, /Could not be checked/.test(turned.out), /not whole/i.test(turned.out), opened, holds(shut)], [0, 0, true, false, 0, state("old", "new")])
+  // Without its list, a version is known by its name. When that cannot be read either, nothing is changed.
+  const nameless = place(NEW, OLD); take("FILES.txt")(nameless)
+  const name_ = path.join(nameless, "VERSION.txt"), icacls = (...args) => spawnSync("icacls.exe", [name_, ...args]).status
+  const hid = icacls("/deny", `${os.userInfo().username}:(RD)`), guessed = await update(NEW, nameless), shown = icacls("/reset")
+  same("a version whose name nobody may read", [hid, guessed.code !== 0, shown, version(nameless), version(path.join(nameless, "previous"))], [0, true, 0, version(NEW), version(OLD)])
   // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
   const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
   const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })

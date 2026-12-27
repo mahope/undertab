@@ -95,6 +95,20 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const then = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
   same("and hears of Continue that was pressed in between, with the page", [then.back, (then.outline ?? "").includes("Plan: renewed")], [true, true])
 
+  // The client has long left when Continue is pressed. The user hears that nobody waits, and a new conversation finds the tab.
+  const d = await lab.agent(a.id), gone = d.ask({ do: "handoff", tab, message: "The last code" }).catch(() => {}), h9 = await handover(tab), away = "document.querySelector('.away')?.textContent"
+  await panel.until(`document.querySelector('[data-since="${h9.since}"]')`)
+  const waits = [h9.listens, await panel.run(`return ${away}`)]
+  d.leave(); await Promise.race([gone, sleep(300)])
+  await until(() => panel.run(`return ${away}?.includes('not waiting')`), "the panel's word that nobody waits", 40_000)
+  await panel.until(ready); await panel.press("Continue")
+  await panel.until("document.querySelector('[data-unheard]')", "the card about a press that nobody heard")
+  same("the user can see whether the agent waits, before Continue and after it", [...waits, await panel.run("return document.querySelector('[data-unheard]').innerText.includes('has not gone on')"), await us.inHidden("return Object.keys(await chrome.notifications.getAll()).map(i=>i.split(':')[0])")], [true, "", true, ["unheard"]])
+  const listed = async (who) => (await who.ask({ do: "list" })).tabs.filter((t) => t.givenBack).map((t) => [t.tab, t.asked])
+  same("the press is kept for the agent, and for no other", [await listed(b), await listed(a), await listed(a)], [[], [[tab, "The last code"]], [[tab, "The last code"]]])
+  await ask({ do: "read", tab })
+  same("when it goes on, nothing is said any more", [(await us.tell("status")).unheard, await listed(a)], [[], []])
+
   // On a page that is still the same one.
   const renew = (await ask({ do: "read", tab })).outline.match(/\[(\S+)\] button "Renew"/)[1], look = ask({ do: "handoff", tab, message: "Look at this" }), h5 = await handover(tab)
   await us.tell("continue", { tab, since: h5.since }); await look

@@ -28,7 +28,9 @@ export interface Asked {
   /** When nobody can answer it any more. */
   until: number
 }
-export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string }
+export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string; /** Whether the agent waits for it, or has just done so. */ listens: boolean }
+/** A tab that the user has given back while the agent did not wait, and that it has done nothing with yet. */
+export interface Unheard { tab: number; agent: string; site: string; since: number }
 export interface Status {
   /** When the worker started. A call without an end from before that was cut off; one from after it is still under way. */
   started: number
@@ -42,6 +44,7 @@ export interface Status {
   agents: (Agent & { paused: boolean; tabs: number; doing: Doing | null })[]
   questions: Asked[]
   handovers: Handover[]
+  unheard: Unheard[]
   /** Agents without a key that want in. */
   knocks: Knock[]
   lastIn: LastIn | null
@@ -61,6 +64,8 @@ export interface Messages {
   answer: [{ ask: number; yes: boolean }, boolean]
   continue: [{ tab: number; since: number }, boolean]
   keep: [{ tab: number; since: number }, boolean]
+  /** The user has seen that an agent has not gone on. */
+  know: [{ tab: number; since: number }, boolean]
   /** Brings a tab to the front, because the user asked for it. */
   visit: [{ tab: number }, boolean]
   /** Yes to an agent that wants in. `known`: what the question said. `finals` null for one that is known, which keeps what it may do. */

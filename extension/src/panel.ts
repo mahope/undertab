@@ -2,7 +2,7 @@
 import { atWork } from "./doing.js"
 import { arm, guard, rise } from "./guard.js"
 import { aboutKnock, knockCard, type KnockCard } from "./knock-card.js"
-import type { Asked, Handover, Status } from "./status.js"
+import type { Asked, Handover, Status, Unheard } from "./status.js"
 import { ask, begin, button, clock, date, dayOf, fault, fill, follow, h, host, mark, page, press, quoted, renew, setUp, span, theirs, visit } from "./ui.js"
 import { loadWords, words } from "./words.js"
 
@@ -60,9 +60,15 @@ function question(q: Asked): NonNullable<typeof open> {
   return { ask: q.ask, el, behind, left }
 }
 
-const cards = new Map<string, HTMLElement>()
+const cards = new Map<string, HTMLElement>(), silent = new Map<string, HTMLElement>()
 /** `here`: the user is looking at the tab. Then the next thing to press is Continue. */
 function handover(it: Handover, here: boolean): HTMLElement {
+  const el = handoverCard(it, here), says = it.listens ? "" : words.handover.away(it.agent), line = el.querySelector(".away")!
+  // The card itself stays, so that what the user is about to press does not move.
+  if (line.textContent !== says) line.textContent = says
+  return el
+}
+function handoverCard(it: Handover, here: boolean): HTMLElement {
   const w = words.handover, title = `user-${it.tab}`, key = `${it.tab}:${it.since}:${here}`, known = cards.get(key)
   if (known) return known
   const done = (type: "continue" | "keep") => press(async () => { const taken = await ask(type, { tab: it.tab, since: it.since }); if (taken && type === "continue") await sink(el); await show(); if (!taken) fault(w.gone) })
@@ -74,10 +80,24 @@ function handover(it: Handover, here: boolean): HTMLElement {
     h("h2", { id: title }, w.title(it.agent)),
     h("figure", {}, h("figcaption", {}, w.says(it.agent)), h("blockquote", {}, quoted(it.message, 500))),
     h("div", { className: "buttons pair" }, ...(here ? [on, keep] : [go, on, keep])),
-    h("p", { className: "quiet" }, here ? w.here : w.text)))
+    h("p", { className: "quiet" }, here ? w.here : w.text), h("p", { className: "quiet away", aria: { live: "polite" } })))
   // Only when it is new. When the user has gone to the tab it is the same one in another form.
   if (![...cards.keys()].some((k) => k.startsWith(`${it.tab}:${it.since}:`))) rise(el)
   cards.set(key, el)
+  return el
+}
+
+/** Continue was pressed, and nobody was there. */
+function unheard(it: Unheard): HTMLElement {
+  const w = words.unheard, title = `unheard-${it.tab}`, key = `${it.tab}:${it.since}`, known = silent.get(key)
+  if (known) return known
+  const el = rise(h("section", { className: "sheet", data: { unheard: String(it.tab) }, aria: { labelledby: title } },
+    h("p", { className: "ear" }, it.site ? host(it.site) : words.name), h("div", { className: "card" },
+    h("h2", { id: title }, w.title(it.agent)), h("p", {}, w.text(it.agent)),
+    h("div", { className: "buttons pair" },
+      button(w.ok, async () => { await ask("know", { tab: it.tab, since: it.since }); await show() }, "", `${title}-ok`),
+      button(words.handover.visit, async () => { await ask("visit", { tab: it.tab }); close() }, "", `${title}-visit`)))))
+  silent.set(key, el)
   return el
 }
 
@@ -119,7 +139,7 @@ let latest = "", noted = ""
 const minutes = (until: number) => words.ask.left(Math.max(0, Math.floor((until - Date.now()) / 60_000)))
 async function show(): Promise<void> {
   const [s, [front]] = await Promise.all([ask("status"), chrome.tabs.query({ active: true, lastFocusedWindow: true })]), w = words.panel, now = Date.now()
-  const { questions, handovers, knocks } = s, working = atWork(s, now), n = questions.length + handovers.length + knocks.length
+  const { questions, handovers, knocks } = s, working = atWork(s, now), n = questions.length + handovers.length + s.unheard.length + knocks.length
   const state = s.stopped ? words.stop.stopped : n ? w.waits(n) : !s.agents.length ? words.name : working.length ? w.working(working.length) : w.quiet
   const key = (await shortcuts).find((c) => c.name === "stop")?.shortcut ?? ""
   if (latest !== (latest = JSON.stringify([s.stopped, state]))) {
@@ -145,8 +165,9 @@ async function show(): Promise<void> {
   // It asks about something else when an agent of that name has come or gone meanwhile, or the user has chosen for new ones.
   else if (door?.about !== aboutKnock(knocker, s.newAgents)) { door = knockCard(knocker, s.newAgents, show); fresh ||= !open }
   if (door && knocker) door.update(minutes(knocker.until), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
-  const wanted = [open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab))].filter((x) => x !== undefined), up = by("up")
+  const wanted = [open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab)), ...s.unheard.map(unheard)].filter((x) => x !== undefined), up = by("up")
   for (const [k, el] of cards) if (!wanted.includes(el)) cards.delete(k)
+  for (const [k, el] of silent) if (!wanted.includes(el)) silent.delete(k)
   // What is there already is left where it is: moving it would take the focus from it.
   renew(up, ...wanted)
   if (fresh) (open ?? door)!.el.querySelector<HTMLElement>(".no")!.focus()

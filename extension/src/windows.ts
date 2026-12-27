@@ -59,7 +59,7 @@ export async function giveKey(rules: Rules, keeper: Keeper, id: string, finals: 
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "visit" | "history"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")

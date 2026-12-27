@@ -170,10 +170,11 @@ function Clear-Rest {
 
 function Write-Next { Write-Output 'Next: press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again. Until then calls end with "unsupported_version".' }
 # Whether the version in use is the one in this folder, by their lists, or by their names if the one in use has lost its list.
+# It ends here if the name cannot be read: a guess could cost the version before.
 function Test-Same {
     $lists = $To, $here | ForEach-Object { Join-Path $_ 'FILES.txt' }
     if (-not [IO.File]::Exists($lists[1])) { return $false }
-    if (-not [IO.File]::Exists($lists[0])) { return [IO.File]::Exists((Join-Path $To 'VERSION.txt')) -and (Get-Version $To) -eq (Get-Version $here) }
+    if (-not [IO.File]::Exists($lists[0])) { return [IO.File]::Exists((Join-Path $To 'VERSION.txt')) -and [IO.File]::ReadAllText((Join-Path $To 'VERSION.txt')).Trim() -eq (Get-Version $here) }
     try { (Get-Sum $lists[0]) -eq (Get-Sum $lists[1]) } catch { $false }
 }
 
@@ -235,7 +236,7 @@ if ($Check) { Write-Output 'Only looked. Nothing was changed.'; exit 0 }
 $old = Join-Path $previous 'undertab.exe'
 if (-not $Back -and -not $repair -and [IO.File]::Exists($old)) {
     try { [IO.File]::Open($old, 'Open', 'ReadWrite', 'None').Dispose() }
-    catch { Stop-Early "the program in $previous still runs. Press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again." }
+    catch { Stop-Early "the program in $previous still runs. Press the arrow for reload at Undertab on the browser's page with extensions, and start agents that use Undertab as an MCP server again." }
 }
 
 if ($same -and -not (Test-Files $To)) { Stop-Early 'this version is in already' }
@@ -271,7 +272,7 @@ try {
     exit 1
 }
 Clear-Rest
-if ($repair) { Write-Output "Now in: $(Get-Version $To). What was damaged has been replaced$(if (Test-There $previous) { ", and $previous was left alone" })" }
+if ($repair) { Write-Output "Now in: $(Get-Version $To). $(if ($unknown) { 'What could not be checked' } else { 'What was damaged' }) has been replaced$(if (Test-There $previous) { ", and $previous was left alone" })" }
 elseif ($damage -and -not $unknown) { Write-Output "Now in: $(Get-Version $To). The one before was not whole, so -Back cannot change to it. Use the package it came from" }
 else { Write-Output "Now in: $(Get-Version $To). The one before is in $previous" }
 Write-Next
