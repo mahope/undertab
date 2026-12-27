@@ -55,7 +55,7 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
         if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
         return undefined
       })
-      if (!taken) { signal.throwIfAborted(); await redraw(tab, signal); continue }
+      if (!taken) { signal.throwIfAborted(); await redraw(tab, signal, silent > 1); continue }
       const after = await cover(target)
       if (moved || JSON.stringify(before) !== JSON.stringify(after)) {
         if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")

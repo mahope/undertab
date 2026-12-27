@@ -281,12 +281,12 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
     // once a whole frame exists.
-    const seen = drawn(send, { format: "jpeg", quality: 1 }, 10_000).then(() => true)
+    const seen = drawn(send, { format: "jpeg", quality: 1 }, 20_000).then(() => true)
     const soon = (ms: number) => Promise.race([seen, pause(ms).then(() => false)])
     for (let tries = 1; !await soon(1500); tries++) {
       if (tries === 3) throw new Failure("failed", UNDRAWN)
       target.signal.throwIfAborted()
-      await redraw(tab, target.signal)
+      await redraw(tab, target.signal, tries > 1)
       target.signal.throwIfAborted()
     }
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
