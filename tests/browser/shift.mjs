@@ -30,7 +30,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y)
 
   let got = await go(tab)
-  cases["the last tab changes places and comes back"] = { pass: !same(got.before, got.away) && same(got.before, got.after), ...got }
+  cases["the last tab goes away and comes back"] = { pass: !same(got.before, got.away) && same(got.before, got.after), ...got }
   await put(tab, await indexOf(mark))
   got = await go(tab)
   cases["a tab with others on both sides comes back"] = { pass: !same(got.before, got.away) && same(got.before, got.after), ...got }
@@ -38,14 +38,14 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   const at = await indexOf(tab), next = await us.inHidden(`return (await chrome.tabs.query({windowId:(await chrome.tabs.get(${tab})).windowId,index:${at + 1}}))[0].id`)
   got = await go(tab, `await chrome.tabs.move(${next},{index:3})`)
   const place = (list, id) => list.filter((x) => x !== next).indexOf(id)
-  cases["it finds its place when the user moves the other one"] = { pass: same(got.after.filter((x) => x !== next), got.before.filter((x) => x !== next)) && got.after.indexOf(next) === 3, was: place(got.before, tab), is: place(got.after, tab) }
+  cases["it finds its place when the user moves the one after it"] = { pass: same(got.after.filter((x) => x !== next), got.before.filter((x) => x !== next)) && got.after.indexOf(next) === 3, was: place(got.before, tab), is: place(got.after, tab) }
   const beside = await us.inHidden(`return (await chrome.tabs.query({windowId:(await chrome.tabs.get(${tab})).windowId,index:${await indexOf(tab) + 1}}))[0].id`)
   if (beside !== mark) {
     got = await go(tab, `await chrome.tabs.remove(${beside})`)
     cases["and when the user closes it"] = { pass: same(got.after, got.before.filter((x) => x !== beside)), ...got }
   }
 
-  // Pinned tabs are first in the row, so ours comes to be beside the last of them.
+  // Ours comes to be right after the last of the pinned tabs.
   const first = await us.inHidden(`const t=(await chrome.tabs.query({windowId:(await chrome.tabs.get(${tab})).windowId})).find((t)=>!t.active&&!t.pinned&&t.id!==${tab}&&t.id!==${mark});await chrome.tabs.update(t.id,{pinned:true});return t.id`)
   await sleep(500)
   const pinned = await us.inHidden(`return (await chrome.tabs.query({pinned:true})).length`)
@@ -55,7 +55,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   await go(tab)
   cases["pinned tabs stay pinned and where they are"] = { pass: same(atPin, await row()) && atPin.some((t) => t[1] === first && t[3]), pinned }
 
-  if (kind === "chrome") { // The groups of Vivaldi are its own, and no extension is told of them.
+  if (kind === "chrome") { // Vivaldi has stacks: stacks.mjs
     const [g1, g2] = await us.inHidden(`const t=(await chrome.tabs.query({windowId:(await chrome.tabs.get(${tab})).windowId})).filter((t)=>!t.pinned&&!t.active&&t.id!==${tab});const a=await chrome.tabs.group({tabIds:t.slice(-4,-2).map((x)=>x.id)}),b=await chrome.tabs.group({tabIds:t.slice(-2).map((x)=>x.id)});return [a,b]`)
     const between = await us.inHidden(`return (await chrome.tabs.query({groupId:${g2}}))[0].index`)
     await put(tab, between - ((await indexOf(tab)) < between ? 1 : 0))
