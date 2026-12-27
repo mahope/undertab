@@ -36,6 +36,12 @@ test("a tool that does not do it, and a refusal that does not name it, are told"
   }
 })
 
+test("a known click that fails in another way is told", () => {
+  const { results, others } = run()
+  results["window.open"].error = "timeout"
+  assert.deepEqual(unexpected(names, results, others), ["window.open: timeout"])
+})
+
 test("what was never tried does not count as working", () => {
   const { results, others } = run()
   assert.equal(unexpected(names, {}, {}).length, names.length - 9 + 2 * tools.length)
