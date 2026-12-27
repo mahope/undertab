@@ -11,9 +11,10 @@ function browser(rows = { 1: ["a", "b"] }) {
   const hang = () => new Promise(() => {})
   globalThis.chrome = {
     runtime: { getURL: (name) => `chrome-extension://us/${name}` },
+    windows: { get: async (id) => ({ id, state: state.minimized ? "minimized" : "normal" }) },
     tabs: {
       get: async (id) => { if (state.hang) return hang(); const t = state.tabs.find((t) => t.id === id); if (!t) throw new Error(`No tab with id: ${id}`); return t },
-      query: async ({ windowId }) => state.hang ? hang() : state.tabs.filter((t) => windowId === undefined || t.windowId === windowId),
+      query: async ({ windowId }) => state.hang ? hang() : state.tabs.filter((t) => (windowId === undefined || t.windowId === windowId) && !(t.at && state.unseen?.(Date.now() - t.at))),
       create: async (what) => {
         if (state.no) throw new Error("no")
         const tab = { id: ++ids, windowId: what.windowId, pendingUrl: what.url }
@@ -27,7 +28,7 @@ function browser(rows = { 1: ["a", "b"] }) {
       remove: async (id) => {
         if (state.stuck) return hang()
         if (state.refuse > 0) { state.refuse--; throw new Error("Tabs cannot be edited right now (user may be dragging a tab).") }
-        const t = state.tabs.find((t) => t.id === id)
+        const t = state.tabs.find((t) => t.id === id && !(t.at && state.unseen?.(Date.now() - t.at)))
         if (!t) throw new Error(`No tab with id: ${id}`)
         state.removed.push(t.pendingUrl ?? t.url); state.lives.push(Date.now() - t.at); state.tabs = state.tabs.filter((x) => x !== t)
       },
@@ -63,13 +64,43 @@ test("one does for all that wait in a window, and who comes while it is there ge
 })
 
 test("for a caller whom once did not help it stays for a moment, also if it is shared", async () => {
-  const b = browser(), { redraw } = await fresh()
-  await Promise.all([redraw(1), redraw(2, undefined, true)])
+  const b = browser(), { redraw, drew } = await fresh()
+  await Promise.all([redraw(1), redraw(2, undefined, 2)])
   assert.ok(b.lives.length === 1 && b.lives[0] >= 395 && b.lives[0] < 600, String(b.lives))
+  await drew(2)
   const quick = redraw(1)
   await sleep(50)
-  await Promise.all([quick, redraw(2, undefined, true)])
+  await Promise.all([quick, redraw(2, undefined, 2)])
   assert.ok(b.lives.length === 3 && b.lives[1] < 200 && b.lives[2] >= 395, String(b.lives))
+})
+
+test("where nothing is drawn only one stays for a moment, and in a minimized window none comes", async () => {
+  const b = browser({ 1: ["a"], 2: ["b"] }), { redraw, drew } = await fresh(), long = () => b.lives.filter((ms) => ms >= 395).length
+  for (let i = 0; i < 4; i++) await redraw(1, undefined, 2)
+  assert.deepEqual([b.lives.length, long()], [4, 1])
+  await redraw(2, undefined, 2)
+  assert.equal(long(), 2, "another window has its own")
+  await drew(1); await redraw(1, undefined, 2); await redraw(2, undefined, 2)
+  assert.deepEqual([b.lives.length, long()], [7, 3])
+  b.minimized = true
+  await redraw(1); await redraw(1, undefined, 2)
+  assert.equal(b.made.length, 7)
+})
+
+test("one that cannot be found while the browser changes it goes a moment later", async () => {
+  const b = browser(), { redraw } = await fresh()
+  b.unseen = (age) => age > 90 && age < 160
+  await redraw(1)
+  assert.deepEqual(urls(b), ["a", "b"])
+})
+
+test("a call that ends while it waits for the next one opens none", async () => {
+  const b = browser(), { redraw } = await fresh(), call = new AbortController(), first = redraw(1)
+  await sleep(50)
+  const second = redraw(2, call.signal)
+  await sleep(10); call.abort()
+  await Promise.all([first, second]); await sleep(300)
+  assert.deepEqual([b.made.length, urls(b)], [1, ["a", "b"]])
 })
 
 test("it goes also when the browser refuses for a while, or does not say that it came", async () => {

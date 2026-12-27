@@ -34,10 +34,11 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
   cases["it comes last and behind, and goes"] = { pass: seen.there?.at === seen.of && !seen.there.active && seen.left === 0, ...seen }
   cases["no other tab is moved, loaded, closed or brought to the front"] = { pass: !seen.events.length && same(before, await row()), events: seen.events }
 
+  let first
   if (kind === "vivaldi") {
     // What the user gets back with Ctrl+Shift+T is their own tab. The browser's own window can read the list.
     const ui = await us.attach((await us.targets()).find((t) => /^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli\/.*window\.html/.test(t.url)).targetId)
-    const first = async () => { await sleep(300); return ui.run("const [s]=await chrome.sessions.getRecentlyClosed({maxResults:1});return JSON.stringify([s?.tab?.sessionId,s?.tab?.url])") }
+    first = async () => { await sleep(300); return ui.run("const [s]=await chrome.sessions.getRecentlyClosed({maxResults:1});return JSON.stringify([s?.tab?.sessionId,s?.tab?.url])") }
     await us.inHidden(`const known=new Set((await chrome.tabs.query({})).map((t)=>t.id));await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one?closed"))},active:false});await new Promise((ok)=>setTimeout(ok,1500));for(const t of await chrome.tabs.query({}))if(!known.has(t.id))await chrome.tabs.remove(t.id)`)
     const theirs = await first()
     let left = 0, last = theirs
@@ -48,7 +49,7 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
       last = top
     }
     // Or this could find nothing: one that stays is in the list.
-    await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]},undefined,true)`)
+    await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]},undefined,2)`)
     cases["the browser's list of closed tabs is the user's own"] = { pass: theirs.includes("one?closed") && left <= 1 && (await first()).includes("helper.html"), of: 20, left, theirs }
   }
   for (let i = 0; i < 23; i++) many.push(await mine())
@@ -64,8 +65,11 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
     // The longest that agents can come to wait: none of these can be drawn at all. Vivaldi draws nothing in a minimized
     // window. That takes the user's focus, so nobody types from here on.
     const windows = (state) => us.inHidden(`for(const w of await chrome.windows.getAll())await chrome.windows.update(w.id,{state:"${state}"})`)
+    const top = await first()
     await windows("minimized"); await sleep(1000)
     const waited = await shoot()
+    const now = await first()
+    cases["none comes in the list of closed tabs for a window that is minimized"] = { pass: now === top, top, now }
     await windows("normal"); await sleep(1000)
     cases["twenty-four that cannot be drawn get their answer within seven seconds"] = { pass: longest(waited) < 7000 && waited.every(([r]) => r === "ok" || r.startsWith("failed: the browser does not draw")), longest: longest(waited), waited }
   }

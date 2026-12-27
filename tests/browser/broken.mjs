@@ -159,6 +159,7 @@ const M = [
   ["a window that is not drawn gets no picture", "away", [], "debugging.js", /await send\("Page\.startScreencast"[^\n]*/, ""],
   ["nothing is done for a tab that is not drawn", "many", ["vivaldi"], "redraw.js", /const \{ id \} = await within\(ANSWER_MS, chrome\.tabs\.create\([^;]*;/, "const id = -1;"],
   ["the empty tab is left", "redraw", [], "redraw.js", /await within\(ANSWER_MS, chrome\.tabs\.remove\(id\)\)[^]*?finally \{\s*await closeHelpers\(windowId\);\s*\}/, "} finally { }"],
+  ["an empty tab for a minimized window", "redraw", ["vivaldi"], "redraw.js", /state === "minimized"/, 'state === "none"'],
   ["the empty tab comes in front", "redraw", [], "redraw.js", /active: false/, "active: true"],
   ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
   ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],
