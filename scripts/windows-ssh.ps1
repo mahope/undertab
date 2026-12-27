@@ -45,13 +45,15 @@ if (-not $Remove) {
 
 $mark = " undertab-$Agent"
 $latin = [Text.Encoding]::GetEncoding(28591)
+# Three bytes that an editor may put first.
+$bom = $latin.GetString([byte[]](0xEF, 0xBB, 0xBF))
 # A list as it is, byte for byte, without the lines that this script has written for the agent.
 function Read-List([string]$path) {
     $had = if ([IO.File]::Exists($path)) { $latin.GetString([IO.File]::ReadAllBytes($path)) } else { '' }
     # In UTF-16, sshd does not read it, so no key in it opens anything.
     if ($had -match '^(\xFF\xFE|\xFE\xFF)') { if ($Remove) { $had = '' } else { throw 'it is not in a form that sshd reads' } }
     $lines = @([regex]::Matches($had, '[^\n]*\n|[^\n]+\z') | ForEach-Object { $_.Value })
-    $ours = @($lines | Where-Object { $_.StartsWith('restrict,command=') -and $_.TrimEnd().EndsWith($mark) })
+    $ours = @($lines | Where-Object { ($_.StartsWith('restrict,command=') -or $_.StartsWith($bom + 'restrict,command=')) -and $_.TrimEnd().EndsWith($mark) })
     $others = @($lines | Where-Object { $ours -cnotcontains $_ })
     @{ Path = $path; Ours = $ours; Kept = -join $others; Active = @($others | Where-Object { $_ -notmatch '^\s*(#|\z)' }) }
 }
@@ -60,7 +62,7 @@ function Write-List([string]$path, [string]$text) {
     $beside = "$path.undertab"
     # The list from before the first change is kept for good. One with a line that this script wrote is not, as it would let that agent in.
     $before = "$path.before-undertab"
-    $ours = [IO.File]::Exists($path) -and $latin.GetString([IO.File]::ReadAllBytes($path)) -match '(?m)^restrict,command=.* undertab-[a-z0-9-]+\r?$'
+    $ours = [IO.File]::Exists($path) -and $latin.GetString([IO.File]::ReadAllBytes($path)) -match "(?m)^($bom)?restrict,command=.* undertab-[a-z0-9-]+\s*?$"
     if ($ours -or [IO.File]::Exists($before)) { $before = "$path.last-undertab" }
     try {
         if ([IO.File]::Exists($path)) { [IO.File]::WriteAllBytes($beside, $latin.GetBytes($text)); [IO.File]::Replace($beside, $path, $before); if ($Remove) { try { [IO.File]::Delete($before) } catch { Write-Output "A copy that would let the agent in again could not be deleted: $before" } }; return }
@@ -102,6 +104,8 @@ try {
         $done += $path
     } else {
         foreach ($l in $lists) { if ($l.Ours) { $path = $l.Path; $had = $true; Write-List $path $l.Kept; $done += $path } }
+        # One may be left from a removal that was cut short, or of a line that was removed by hand.
+        foreach ($l in $lists) { if ([IO.File]::Exists("$($l.Path).last-undertab")) { [IO.File]::Delete("$($l.Path).last-undertab") } }
         if (-not $done -and -not $still) { Stop-Early "there is no key for $Agent in $(($lists | ForEach-Object { $_.Path }) -join ' or ')" }
     }
 } catch {

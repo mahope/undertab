@@ -126,6 +126,8 @@ try {
     }
 
     // Taken back in the list of keys.
+    // An editor has put its mark first and a space last. It is still the agent's line.
+    fs.writeFileSync(list, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(fs.readFileSync(list, "latin1").replace(/\n$/, " \r\n"), "latin1")]))
     // Another agent comes and goes beside it. No copy is kept with the line of the first.
     const second = ["-Agent", "second", "-Key", ownKey], other2 = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-ssh.ps1", ...args])
     same(`${place}: two agents do not touch each other's line`, [(await other2(...second)).code, (await other2("-Agent", "second", "-Remove")).code, (await run(SSH, ssh(["-T"]), PING)).out.trim()], [0, 0, PONG])
@@ -133,6 +135,12 @@ try {
     same(`${place}: and no copy has it`, [fs.existsSync(`${list}.before-undertab`), fs.existsSync(`${list}.last-undertab`)], [false, false])
     same(`${place}: then the key opens nothing`, isShut(await run(SSH, ssh(), PING)), true)
     same(`${place}: there is nothing to remove twice`, (await keys("-Remove")).code, 2)
+
+    // Two agents, and the line of the first is taken out by hand.
+    await keys("-Key", publicKey); await other2(...second)
+    fs.writeFileSync(list, fs.readFileSync(list, "latin1").split("\n").filter((l) => !l.includes(`--agent ${AGENT} `)).join("\n"), "latin1")
+    const byHand = [fs.existsSync(`${list}.last-undertab`), (await keys("-Remove")).code, fs.existsSync(`${list}.last-undertab`), fs.existsSync(`${list}.before-undertab`)]
+    same(`${place}: a line taken out by hand is not left in a copy either`, [byHand, (await other2("-Agent", "second", "-Remove")).code], [[true, 2, false, false], 0])
 
     // A list that the user has already, with a key of their own as the last line, without a line end.
     for (const name of [list, `${list}.before-undertab`, `${list}.last-undertab`]) fs.rmSync(name, { force: true })
