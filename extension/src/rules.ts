@@ -5,6 +5,7 @@
  */
 import { knownAgents, saveAgent } from "./keys.js"
 import { turns } from "./page-access.js"
+import type { Needs } from "./calls.js"
 import { blockedSites, NO_CHOICES, Policy, type Agent, type Change, type SiteChoices, type SiteList } from "./policy.js"
 
 /** What is remembered of an agent's tab. */
@@ -16,7 +17,7 @@ export interface Note {
   /** How many times the user has had it and given it back. */
   turns: number
   /** The user has it now. `message` is the agent's words. */
-  withUser?: { message: string; since: number; site: string }
+  withUser?: { message: string; since: number; site: string; needs?: Needs }
   /** The user has given it back, and the agent has done nothing with it yet. `known`: the user has seen that. */
   givenBack?: { message: string; since: number; site: string; known?: true }
   /**
@@ -135,12 +136,12 @@ export class Rules {
     note.document = document
     await this.save()
   }
-  async handOver(tab: number, message: string, site: string): Promise<void> {
+  async handOver(tab: number, message: string, site: string, needs?: Needs): Promise<void> {
     const note = this.notes.get(tab)
     if (!note || !this.change({ HandedOver: { tab } })) throw new Error("the tab cannot be handed over")
     delete note.givenBack
     delete note.unseen
-    note.withUser = { message, site, since: Date.now() }
+    note.withUser = { message, site, since: Date.now(), ...(needs && { needs }) }
     await this.save()
   }
   /** Continue. `since` says which handover the user was looking at. */
@@ -149,7 +150,7 @@ export class Rules {
     if (!note || note.withUser?.since !== since) return false
     // Before the agent may look: every handle from before is dead.
     turns.set(tab, ++note.turns)
-    note.givenBack = { ...note.withUser, since: Date.now() }
+    note.givenBack = { message: note.withUser.message, site: note.withUser.site, since: Date.now() }
     delete note.withUser
     this.change({ HandedBack: { tab } })
     await this.save()

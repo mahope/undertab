@@ -1,4 +1,5 @@
 /** What the user's windows are told, and what they may ask for. Both sides are built from this file. */
+import type { Needs } from "./calls.js"
 import type { Doing } from "./doing.js"
 import type { Knock, LastIn } from "./knock.js"
 import type { Agent, Finals } from "./policy.js"
@@ -28,7 +29,7 @@ export interface Asked {
   /** When nobody can answer it any more. */
   until: number
 }
-export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string; /** Whether the agent waits for it, or has just done so. */ listens: boolean }
+export interface Handover { tab: number; agent: string; site: string; since: number; /** The agent's words. */ message: string; /** Whether the agent waits for it, or has just done so. */ listens: boolean; /** What the page seems to need the user for, if it was looked for. */ needs?: Needs }
 /** A tab that the user has given back while the agent did not wait, and that it has done nothing with yet. */
 export interface Unheard { tab: number; agent: string; site: string; since: number }
 export interface Status {
@@ -91,6 +92,11 @@ export interface Messages {
   tryDownloads: [object, boolean]
   necessaryCookies: [object, boolean]
   setNecessaryCookies: [{ on: boolean }, boolean]
+  /** Whether there is an address for messages. The address itself is never told. */
+  message: [object, boolean]
+  setMessage: [{ address: string | null }, boolean]
+  /** Empty when it was taken, and otherwise the number of the answer, or `none`. */
+  tryMessage: [object, string]
   language: [object, Language]
   setLanguage: [{ language: Language }, boolean]
   history: [{ limit: number; before?: number }, Entry[]]

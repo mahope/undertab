@@ -420,6 +420,8 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `necessaryCookies`: whether boxes about cookies are answered, `true` unless the user has turned it off. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
 | `asksWhere` | `true` when the browser has turned out to ask where to save each file: its box was seen, or two files in a row got no name in time. Then nothing is downloaded. `"once"` after the first that got no name and no box was seen: the call ends with `timeout`, and the next download is tried |
+| `message` | `address`: the address of the user's own that is told when an agent waits. Not there until the user gives one |
+| `told` | `things`: what the address has been told of, the last 200, and `at`: when, for the last hour. So a restart tells nothing twice, and no more than ten an hour |
 
 Agents, their rights and their keys are in IndexedDB, and so is the history.
 
@@ -445,6 +447,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
 | `asksWhere`, `tryDownloads` | Whether downloads are refused because the browser asks where to save each file, and the user's word that it no longer does |
 | `necessaryCookies`, `setNecessaryCookies` | `on`. Whether boxes about cookies are answered with only the necessary ones |
+| `message`, `setMessage`, `tryMessage` | `address`, or `null` to turn it off. Whether an address of the user's own is told when an agent has waited for a minute. The windows never get the address back. The answer of `setMessage` says whether the address can be used: `https`, or `http` to this computer. `tryMessage` sends one now and answers empty when it was taken, and otherwise the number of the answer, or `none` |
 | `language`, `setLanguage` | The language of the windows. When it changes, every open window begins anew |
 | `history` | `limit`, `before`. Answer: records, the newest first. The history page does not use it: it reads the records from IndexedDB itself, so that ten thousand of them need not pass through the worker |
 
