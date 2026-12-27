@@ -63,28 +63,11 @@ test("one does for all that wait in a window, and who comes while it is there ge
   assert.equal(b.made.length, 4, "and it can be done again")
 })
 
-test("for a caller whom once did not help it stays for a moment, also if it is shared", async () => {
-  const b = browser(), { redraw, drew } = await fresh()
-  await Promise.all([redraw(1), redraw(2, undefined, 2)])
-  assert.ok(b.lives.length === 1 && b.lives[0] >= 395 && b.lives[0] < 600, String(b.lives))
-  await drew(2)
-  const quick = redraw(1)
-  await sleep(50)
-  await Promise.all([quick, redraw(2, undefined, 2)])
-  assert.ok(b.lives.length === 3 && b.lives[1] < 200 && b.lives[2] >= 395, String(b.lives))
-})
-
-test("where nothing is drawn only one stays for a moment, and in a minimized window none comes", async () => {
-  const b = browser({ 1: ["a"], 2: ["b"] }), { redraw, drew } = await fresh(), long = () => b.lives.filter((ms) => ms >= 395).length
-  for (let i = 0; i < 4; i++) await redraw(1, undefined, 2)
-  assert.deepEqual([b.lives.length, long()], [4, 1])
-  await redraw(2, undefined, 2)
-  assert.equal(long(), 2, "another window has its own")
-  await drew(1); await redraw(1, undefined, 2); await redraw(2, undefined, 2)
-  assert.deepEqual([b.lives.length, long()], [7, 3])
+test("in a minimized window none comes", async () => {
+  const b = browser(), { redraw } = await fresh()
   b.minimized = true
-  await redraw(1); await redraw(1, undefined, 2)
-  assert.equal(b.made.length, 7)
+  await redraw(1)
+  assert.deepEqual(b.made, [])
 })
 
 test("one that cannot be found while the browser changes it goes a moment later", async () => {

@@ -3,7 +3,7 @@ import { Failure, type Needs } from "./calls.js"
 import { attached, drawn, UNDRAWN, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
-import { drew, redraw } from "./redraw.js"
+import { redraw } from "./redraw.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
@@ -286,10 +286,9 @@ export async function debuggerClick(target: Target, where: Where, token?: string
     for (let tries = 1; !await soon(1500); tries++) {
       if (tries === 3) throw new Failure("failed", UNDRAWN)
       target.signal.throwIfAborted()
-      await redraw(tab, target.signal, tries)
+      await redraw(tab, target.signal)
       target.signal.throwIfAborted()
     }
-    await drew(tab)
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.
     let at = await pointOf(target, frame, where)
