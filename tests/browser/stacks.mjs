@@ -40,7 +40,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   }
   const trial = async (name, place, inside = false) => {
     const tab = await mine(place), before = await row(tab)
-    const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});return came`)
+    const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});await redraw(${tab},undefined,2);return came`)
     await sleep(700)
     const after = await row(tab)
     cases[name] = { pass: came && same(before, after) && before.some(([who, g]) => who === "ours" && (g !== null) === inside), came, before, after }
@@ -56,6 +56,10 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   for (const id of stack) await put(id, -1)
   await sleep(500)
   await trial("last, right after the stack")
+  for (const [i, id] of stack.entries()) {
+    await us.inHidden(`await chrome.tabs.update(${id},{active:true})`); await sleep(500)
+    await trial(`the user is in the stack, at ${i}`)
+  }
   // Or the reading above could find nothing. A step in between two of them, and Vivaldi takes it in.
   const tab = await mine(() => index(stack[1]))
   cases["a tab that comes in between two of them is taken in"] = { pass: (await row(tab)).some(([who, g]) => who === "ours" && g !== null) }
