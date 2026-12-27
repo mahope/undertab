@@ -234,6 +234,28 @@ test("over MCP all calls wait for one question, the client hears why, and one th
   assert.deepEqual(leaks(), [])
 })
 
+test("a call that was cancelled before the server saw the yes is not carried out", linux, async () => {
+  const b = await startBrowser({}, tabs, door), s = startServer(b, { env: { UNDERTAB_AGENT: "nova" } }), out = s.child.stdout
+  const kept = s.call("list"), gone = s.call("list")
+  const { knock } = await asked(b)
+  // A long answer that nobody reads holds the server up, while what it is sent still comes in.
+  out.pause()
+  const long = s.ask("ping", {}, "x".repeat(2_000_000))
+  await until(() => out.readableLength)
+  s.tell("notifications/cancelled", { requestId: gone.id })
+  // More than a pipe has room for: when all of it is taken, the line before it has been read.
+  await new Promise((r) => s.child.stdin.write(`${" ".repeat(4_000_000)}\n`, r))
+  await b.knocks.letIn(knock, false, "AskFirst")
+  await new Promise((r) => setTimeout(r, 300)) // For the yes to get there. Without this the test is easier to pass, never harder.
+  out.resume()
+  await long
+  assert.equal((await kept).result.isError, false)
+  // Had the other one been sent, it would have come before the answer to this.
+  assert.equal((await s.call("list")).result.isError, false)
+  assert.equal(b.seen.length, 2)
+  await s.stop(); await b.stop()
+})
+
 test("whoever answers at the port instead of our extension gets nothing and cannot hold the call", { ...linux, timeout: 45_000 }, async () => {
   const helper = await key(), hello = (m, reply) => m.type === "hello" && reply({ v: 4, type: "welcome", session: "s" })
   const run = async (answer) => { const h = await startFalseHost(helper.secret, (m, reply) => hello(m, reply) || answer(m, reply)), r = await undertab(["--json", "list"], { dir: h.dir, env: { UNDERTAB_PORT_FILE: h.portFile, UNDERTAB_AGENT: "nova" } }); h.stop(); return { ...r, got: h.got } }
