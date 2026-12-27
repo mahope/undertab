@@ -28,11 +28,27 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   x("mousemove", p.x, p.y, "click", 1); await sleep(800)
   x("keydown", "ctrl"); x("mousemove", q.x, q.y, "click", 1); await sleep(300); x("mousemove", s.x, s.y, "click", 1); await sleep(300); x("keyup", "ctrl"); await sleep(300)
   shot("selected"); say("selected", await look())
-  x("key", "ctrl+g")
+  const many = () => ui.run("return document.querySelectorAll('.tab-position').length")
+  const alone = await many(), made3 = async () => (await many()) < alone || (await facts()).some((f) => f[3]?.[0] || f[3]?.[2] >= 0)
+  x("key", "F2"); await sleep(1200); x("type", "--delay", 40, "stack"); await sleep(1200); shot("commands")
+  say("commands", await ui.run("return [...document.querySelectorAll('.quick-command')].map(e=>e.innerText.replace(/\\s+/g,' ')).slice(0,20)"))
+  const command = await ui.run("const e=[...document.querySelectorAll('.quick-command')].find(e=>/(create|make|new).*stack|stack.*select|group.*select/i.test(e.innerText));if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(screenX+r.x+80),y:Math.round(screenY+r.y+r.height/2),text:e.innerText}")
+  say("command", command)
+  if (command) { x("mousemove", command.x, command.y, "click", 1); await sleep(1500); shot("by-command") } else { x("key", "Escape"); await sleep(500) }
+  if (!await made3()) {
+    // A tab let go over the middle of another makes a stack.
+    for (const [from, to] of [[made[3], made[2]], [made[4], made[2]]]) {
+      const f = await at(from), g = await ui.run(`const r=document.getElementById("tab-${to}").getBoundingClientRect();return {x:Math.round(screenX+r.x+r.width/2),y:Math.round(screenY+r.y+r.height/2)}`)
+      x("mousemove", f.x, f.y, "mousedown", 1); await sleep(300)
+      for (let i = 1; i <= 12; i++) { x("mousemove", Math.round(f.x + (g.x - f.x) * i / 12), g.y); await sleep(50) }
+      await sleep(1200); shot("dragging"); x("mouseup", 1); await sleep(1200)
+    }
+    x("mousemove", p.x, p.y, "click", 3); await sleep(1000); shot("menu"); x("key", "Escape")
+  }
   await sleep(1500)
-  say("after Ctrl+G", await look()); shot("stacked")
+  say("after stacking", await look()); shot("stacked")
   say("facts of all, whole", await ui.run(`return (await chrome.tabs.query({})).map(t=>[t.id,t.index,t.groupId,t.vivExtData])`))
-  const stacked = await ui.run(`return document.querySelectorAll('.tab-position').length`) < (await facts()).length
+  const stacked = await made3()
   say("IS THERE A STACK", stacked)
   say("an extension sees of a stacked tab", await us.inHidden(`const t=await chrome.tabs.get(${made[3]});return [t.vivExtData,t.groupId]`))
   if (!stacked) return {}
