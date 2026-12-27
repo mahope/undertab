@@ -48,6 +48,8 @@ export interface Work {
   /** What the page seems to need the user for, in case the time runs out. */
   needs?: Needs | undefined
   progress?: Progress
+  /** It waited for the user, who still has the tab. */
+  still?: boolean
   /** It is a step, and another comes right after it. */
   more?: boolean
   /** It is a step, and another was carried out right before it. */

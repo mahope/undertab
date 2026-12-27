@@ -274,7 +274,7 @@ async function withPage(work: Work): Promise<unknown> {
   const look = (tab: number, how?: Parameters<typeof around>[2]) => within(LOOK_MS, around(work, tab, how).catch(() => undefined))
   // Of a page too long to be told at once, or after a restart, nobody knows what was on it.
   if (ACTS.has(work.action) && !looks.has(work.fields.tab as number)) known(work.fields.tab as number, (await look(work.fields.tab as number, { silent: true }))?.looked)
-  const value = await tookUp(work) as { tab?: number; back?: boolean; waiting?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
+  const value = await carryOut(work) as { tab?: number; back?: boolean; waiting?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
   // Nothing to tell: the user has or keeps the tab, or nothing came of the click.
   if (value.waiting || value.back === false || value.changes?.length === 0) return value
   if (work.action === "upload") await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
@@ -316,7 +316,7 @@ async function awaitUser(work: Work): Promise<{ back: boolean } | { waiting: tru
   changed()
   try {
     const back = await work.wait("user_has_tab", promise)
-    if (back === undefined) return { waiting: true }
+    if (back === undefined) { work.still = true; return { waiting: true } }
     if (!back && !(await rules).wasKept(work.agent, tab)) throw new Failure("page_gone", "the tab was closed")
     return { back }
   } finally {
@@ -325,7 +325,7 @@ async function awaitUser(work: Work): Promise<{ back: boolean } | { waiting: tru
     if (!all.size) {
       waiting.delete(tab)
       waited.set(tab, Date.now())
-      setTimeout(changed, AGAIN_MS + 100)
+      setTimeout(() => { if (!listens(tab)) waited.delete(tab); changed() }, AGAIN_MS + 100)
     }
   }
 }
@@ -580,19 +580,6 @@ async function steps(work: Work): Promise<unknown> {
   return { done: progress.done, ...(cookies && { cookies }), ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(unclicked.length && { unclicked }), ...(opened.length && { opened }) }
 }
 
-/** Whatever the agent does with a tab that it got back, it has gone on. Not if nobody was there to hear the answer. */
-async function tookUp(work: Work): Promise<unknown> {
-  let still = false
-  try {
-    const value = await carryOut(work)
-    still = !!(value as { waiting?: true }).waiting
-    return value
-  } finally {
-    const r = await rules, tab = work.fields.tab as number | undefined
-    if (tab !== undefined && !still && !work.signal.aborted && r.holds(work.agent, tab) && (await r.tookUp(tab))) changed()
-  }
-}
-
 async function carryOut(work: Work): Promise<unknown> {
   if (work.action === "steps") return steps(work)
   const handler = handlers[work.action]
@@ -612,12 +599,21 @@ async function carryOut(work: Work): Promise<unknown> {
   }
 }
 
+/** Whatever the agent has done with a tab that it got back, it has gone on. Called when the answer has gone out, and a refusal is none. */
+async function wentOn({ agent, fields, still }: Work, { ok }: Outcome): Promise<void> {
+  const r = await rules, tab = fields.tab as number | undefined
+  if (ok && !still && tab !== undefined && r.holds(agent, tab) && (await r.tookUp(tab))) changed()
+}
+
 const connection = new Connection((message) => { if (!keeper.heard(message)) void calls.receive(message) }, () => { keeper.ended(); calls.end() }, () => changed())
 const keeper = new Keeper((message) => connection.send(message))
 const knocks = new Knocks(() => ready!.core.state, (agent, finals, still) => giveKey(ready!, keeper, agent, finals ?? "AskFirst", still), changed)
 const calls = new Calls((client, response) => connection.send({ client, response }), keyOf, withPage,
-  // Of steps, each has been noted by itself.
-  (work, outcome) => void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e)),
+  (work, outcome) => {
+    void wentOn(work, outcome).catch((e) => console.error("that the agent has gone on cannot be written:", e))
+    // Of steps, each has been noted by itself.
+    void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e))
+  },
   async (agent) => { await rules; return knocks.join(agent) })
 
 // ---- The user
@@ -748,7 +744,6 @@ chrome.tabs.onRemoved.addListener(async (tab) => {
   const missed = !!r.notes.get(tab)?.givenBack
   await r.gone(tab)
   gaveBack(tab, false)
-  waited.delete(tab)
   questions?.end((d) => d.tab === tab, "page_gone", "the tab was closed")
   if (had || missed) changed()
 })

@@ -95,7 +95,8 @@ function unheard(it: Unheard): HTMLElement {
     h("p", { className: "ear" }, it.site ? host(it.site) : words.name), h("div", { className: "card" },
     h("h2", { id: title }, w.title(it.agent)), h("p", {}, w.text(it.agent)),
     h("div", { className: "buttons pair" },
-      button(w.ok, async () => { await ask("know", { tab: it.tab, since: it.since }); await show() }, "", `${title}-ok`),
+      // It comes where Continue was, and the second press of two may not take it away unread.
+      guard(button(w.ok, async () => { await ask("know", { tab: it.tab, since: it.since }); await show() }, "", `${title}-ok`)),
       button(words.handover.visit, async () => { await ask("visit", { tab: it.tab }); close() }, "", `${title}-visit`)))))
   silent.set(key, el)
   return el

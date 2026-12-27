@@ -89,7 +89,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the agent finishes its task", [said(await ask({ do: "click", tab, selector: "#renew" })), (await ask({ do: "read", tab })).outline.includes("Plan: renewed"), site.hits.has("renewed")], ["ok", true, true])
 
   // The user takes longer than the client waits. It is told so and asks again, and Continue in between is not lost.
-  const early = await ask({ do: "handoff", tab, message: "Take your time", patienceMs: 1000 }), h8 = await handover(tab), still = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
+  const early = await Promise.race([ask({ do: "handoff", tab, message: "Take your time", patienceMs: 1000 }), sleep(10_000).then(() => { throw new Error("timed out waiting for a wait to end by itself") })]), h8 = await handover(tab), still = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
   same("a client is told that the user still has the tab", [early.waiting, early.back, early.outline, still.waiting, (await ask({ do: "read", tab })).error], [true, undefined, undefined, true, "with_user"])
   await us.tell("continue", { tab, since: h8.since })
   const then = await ask({ do: "wait", tab, for: "user", patienceMs: 1000 })
@@ -106,6 +106,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the user can see whether the agent waits, before Continue and after it", [...waits, await panel.run("return document.querySelector('[data-unheard]').innerText.includes('has not gone on')"), await us.inHidden("return Object.keys(await chrome.notifications.getAll()).map(i=>i.split(':')[0])")], [true, "", true, ["unheard"]])
   const listed = async (who) => (await who.ask({ do: "list" })).tabs.filter((t) => t.givenBack).map((t) => [t.tab, t.asked])
   same("the press is kept for the agent, and for no other", [await listed(b), await listed(a), await listed(a)], [[], [[tab, "The last code"]], [[tab, "The last code"]]])
+  // A refusal is not going on.
+  await us.tell("pauseAgent", { id: a.id }); const held = (await ask({ do: "wait", tab, for: "user" })).error; await us.tell("resumeAgent", { id: a.id })
+  same("a call that was refused leaves it as it was", [held, (await us.tell("status")).unheard.length, await listed(a)], ["agent_paused", 1, [[tab, "The last code"]]])
   await ask({ do: "read", tab })
   same("when it goes on, nothing is said any more", [(await us.tell("status")).unheard, await listed(a)], [[], []])
 
