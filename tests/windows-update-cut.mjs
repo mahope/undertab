@@ -66,6 +66,7 @@ const holds = (folder) => {
 }
 const state = (inside, previous) => ({ in: inside, previous, more: ["program"] })
 
+const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim()
 let folders = 0
 const place = (inside, previous) => {
   const to = path.join(work, `in use [${++folders}] ø`)
@@ -159,6 +160,7 @@ try {
   await Promise.all([
     refuses("back to a version without a program", (to) => fs.rmSync(path.join(to, "previous", "undertab.exe")), ["-Back"], 2, /has no undertab\.exe/),
     refuses("back to a version without an extension", (to) => fs.rmSync(path.join(to, "previous", "extension", "manifest.json")), ["-Back"], 2, /has no extension\\manifest\.json/),
+    refuses("back to a version with a damaged file", (to) => { fs.rmSync(path.join(to, "previous"), { recursive: true }); fs.cpSync(NEW, path.join(to, "previous"), { recursive: true }); fs.writeFileSync(path.join(to, "previous", "extension", "icons", "a b.txt"), "damaged") }, ["-Back"], 2, /is not as it was made/),
     refuses("back to a program that does not start", (to) => fs.writeFileSync(path.join(to, "previous", "undertab.exe"), "no program"), ["-Back"], 1, /all is as it was: the new program does not start/),
     refuses("back while a file in the extension is held", (to) => held(path.join(to, "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
     refuses("back while a file in the version before is held", (to) => held(path.join(to, "previous", "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
@@ -184,17 +186,30 @@ try {
     same(`repair: ${name}`, [r.code, says.test(r.out), holds(to)], [code, true, want])
     gone(to)
   }
-  const spoil = (...f) => (to) => fs.writeFileSync(path.join(to, ...f), "damaged"), take = (...f) => (to) => fs.rmSync(path.join(to, ...f)), replaced = /damaged has been replaced/
+  const spoil = (...f) => (to) => fs.writeFileSync(path.join(to, ...f), "damaged"), take = (...f) => (to) => fs.rmSync(path.join(to, ...f)), replaced = /damaged has been replaced, and .*previous was left alone/
   await Promise.all([
     repairs("a damaged file", NEW, OLD, spoil("extension", "icons", "a b.txt"), NEW, 0, replaced, state("new", "old")),
     repairs("a damaged program", NEW, OLD, spoil("undertab.exe"), NEW, 0, replaced, state("new", "old")),
     repairs("a file too many", NEW, OLD, spoil("extension", "more.js"), NEW, 0, replaced, state("new", "old")),
     repairs("no manifest", NEW, OLD, take("extension", "manifest.json"), NEW, 0, replaced, state("new", "old")),
-    repairs("no program and no version before", BROKEN, null, null, NEW, 0, replaced, state("new", "none")),
+    repairs("no program and no version before", BROKEN, null, null, NEW, 0, /damaged has been replaced\r?\n/, state("new", "none")),
     repairs("no program, with another version", BROKEN, OLD, null, THIRD, 0, replaced, state("third", "old")),
+    repairs("a damaged file, with another version", NEW, OLD, spoil("extension", "icons", "a b.txt"), THIRD, 0, replaced, state("third", "old")),
+    repairs("a missing file, with another version", NEW, OLD, take("extension", "icons", "a b.txt"), THIRD, 0, replaced, state("third", "old")),
+    repairs("a damaged list", NEW, OLD, spoil("FILES.txt"), NEW, 0, replaced, state("new", "old")),
+    repairs("no list", NEW, OLD, take("FILES.txt"), NEW, 0, replaced, state("new", "old")),
+    repairs("a file that nobody may open", NEW, OLD, (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), NEW, 1, /cannot be read: [^]*all is as it was/, state("new", "old")),
     repairs("a file that is held", BROKEN, OLD, (to) => held(path.join(to, "extension", "manifest.json"), "Read"), NEW, 1, /all is as it was/, state("broken", "old")),
     repairs("neither program nor manifest", BROKEN, OLD, take("extension", "manifest.json"), NEW, 2, /has neither/, state("a mixture", "old")),
   ])
+  // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
+  const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
+  const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })
+  same("a file too many is no damage for another version", [over.code, known_, returned.code, version(more_), version(path.join(more_, "previous"))], [0, version(NEW), 0, version(NEW), version(THIRD)])
+  // A change back was made but not cleared up, and then the program was taken away.
+  const lost = place(NEW, OLD); await update(CUTTING, lost, { args: ["-Back"], after: kinds[2].moments }); take("undertab.exe")(lost)
+  const forward = await update(NEW, lost, { args: ["-Back"] })
+  same("no program after a change back", [forward.code, version(lost), fs.existsSync(path.join(lost, "undertab.exe"))], [0, version(NEW), true])
   // The same version once more would push the one before out of `previous`.
   const same_ = place(OLD); await update(NEW, same_)
   const more = await update(NEW, same_)

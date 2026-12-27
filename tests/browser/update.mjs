@@ -134,6 +134,10 @@ try {
   const stuck = await update(ready); hold.stdin.end("\n"); await new Promise((ok) => hold.once("close", ok))
   same("an update that cannot be finished is undone", [stuck.code, /FAILED, and all is as it was: (?!the new program)/.test(stuck.out), inside(root)], [1, true, files])
 
+  // One more version, whole by its own list.
+  const third = path.join(profile, "third"), about = `${NEW} third\n`; fs.cpSync(ready, third, { recursive: true }); fs.writeFileSync(path.join(third, "VERSION.txt"), about)
+  const names = path.join(third, "FILES.txt"); fs.writeFileSync(names, fs.readFileSync(names, "utf8").replace(/^\w{64}(?=  \.\/VERSION\.txt$)/m, createHash("sha256").update(about).digest("hex")))
+
   // The update, with the browser open.
   const put = await update(ready)
   same("the update goes in while the browser is open", [put.code, version(root), version(previous)], [0, NEW, OLD])
@@ -142,13 +146,14 @@ try {
   const mixed = await apart()
   same("the old extension with the new program: told at once, with what to do", [mixed.ok, mixed.code, mixed.soon, mixed.exit, /Press the arrow for reload/.test(mixed.says), hits.includes("/apart")], [false, "unsupported_version", true, 4, true, false])
   same("`doctor` says it too", /MISSING {2}extension: .*Press the arrow for reload/.test((await undertab("doctor")).out), true)
-  same("a second update has to wait for the reload", (await update(ready)).code, 2)
+  const early = await update(third)
+  same("a second update has to wait for the reload", [early.code, /still runs/.test(early.out), version(root), version(previous)], [2, true, NEW, OLD])
   await pressReload(); await connected()
   same("after the reload the new version works with the same key", [await running(), ...(await works())], ["0.0.2", true, true, true, true])
   same("the agent may do what it could", await rights(), had)
   const stale = await oldServer.list()
   same("an MCP server that still runs says that it is not from the same version", [stale.ok, /unsupported_version/.test(stale.text)], [false, true])
-  const waits = await update(ready)
+  const waits = await update(third)
   same("and the next update waits for it", [waits.code, /still runs.*MCP server/.test(waits.out)], [2, true])
   await oldServer.stop()
   const newServer = await server()

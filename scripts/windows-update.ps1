@@ -8,8 +8,8 @@
 # undertab.host in the registry leads to. What was there is moved to FOLDER\previous. -Back lets the two change
 # places, so -Back once more goes forward again.
 #
-# If the version in use has lost its program or its extension, or this same version is in but damaged, only what is in
-# use is replaced. What is in FOLDER\previous stays, since a damaged version is no way back.
+# If the version in use is damaged, only what is in use is replaced. What is in FOLDER\previous stays, since a damaged
+# version is no way back.
 #
 # It changes nothing outside FOLDER: not the registry, not the keys, not the browser or its settings. The browser may
 # be open. It runs the old extension until you press the arrow for reload at Undertab on its page with extensions.
@@ -39,29 +39,35 @@ function Test-Whole([string]$folder) {
     ''
 }
 # Every file of a version has to be named in FILES.txt and be as it was made, and extension\ may hold nothing else: the
-# browser would load it.
-function Test-Files([string]$folder) {
+# browser would load it. In a folder that has been in use, the browser or Windows may have put a file of its own there,
+# and with -MayHaveMore that is no damage.
+function Test-Files([string]$folder, [switch]$MayHaveMore) {
     $wrong = Test-Whole $folder
     if ($wrong) { return $wrong }
     $list = Join-Path $folder 'FILES.txt'
     if (-not [IO.File]::Exists($list)) { return "$list is missing" }
     $known = @{}
-    foreach ($line in [IO.File]::ReadAllLines($list)) {
-        if ($line -notmatch '^([0-9a-f]{64})  \./(.+)$') { return "$list is damaged" }
-        $sum = $Matches[1]; $name = $Matches[2].Replace('/', '\')
-        $known[$name] = $true
-        if ($names -notcontains $name.Split('\')[0]) { continue }
-        $file = Join-Path $folder $name
-        if (-not [IO.File]::Exists($file)) { return "$file is missing" }
-        if ((Get-Sum $file) -ne $sum) { return "$file is not as it was made" }
-    }
+    try {
+        foreach ($line in [IO.File]::ReadAllLines($list)) {
+            if ($line -notmatch '^([0-9a-f]{64})  \./(.+)$') { return "$list is damaged" }
+            $sum = $Matches[1]; $name = $Matches[2].Replace('/', '\')
+            $known[$name] = $true
+            if ($names -notcontains $name.Split('\')[0]) { continue }
+            $file = Join-Path $folder $name
+            if (-not [IO.File]::Exists($file)) { return "$file is missing" }
+            if ((Get-Sum $file) -ne $sum) { return "$file is not as it was made" }
+        }
+    } catch { return "a file in $folder cannot be read: $($_.Exception.Message)" }
     foreach ($name in $names) { if ($name -ne 'FILES.txt' -and [IO.File]::Exists((Join-Path $folder $name)) -and -not $known[$name]) { return "$list does not name $name" } }
+    if ($MayHaveMore) { return '' }
     $extension = Join-Path $folder 'extension'
     foreach ($file in [IO.Directory]::GetFiles($extension, '*', 'AllDirectories')) {
         if (-not $known['extension' + $file.Substring($extension.Length)]) { return "$file does not belong there" }
     }
     ''
 }
+# What is wrong with a version that is or was in use, or nothing. The first versions had no FILES.txt.
+function Test-Damage([string]$folder) { if ([IO.File]::Exists((Join-Path $folder 'FILES.txt'))) { Test-Files $folder -MayHaveMore } else { Test-Whole $folder } }
 # Whether the program can start on this computer.
 function Test-Starts([string]$program) {
     try {
@@ -145,25 +151,27 @@ function Clear-Rest {
 }
 
 function Write-Next { Write-Output 'Next: press the arrow for reload at Undertab on the browser''s page with extensions, and start agents that use Undertab as an MCP server again. Until then calls end with "unsupported_version".' }
-# Whether the version in use is the one in this folder, by their lists.
+# Whether the version in use is the one in this folder, by their lists, or by their names if the one in use has lost its list.
 function Test-Same {
     $lists = $To, $here | ForEach-Object { Join-Path $_ 'FILES.txt' }
-    [IO.File]::Exists($lists[0]) -and [IO.File]::Exists($lists[1]) -and (Get-Sum $lists[0]) -eq (Get-Sum $lists[1])
+    if (-not [IO.File]::Exists($lists[1])) { return $false }
+    if (-not [IO.File]::Exists($lists[0])) { return [IO.File]::Exists((Join-Path $To 'VERSION.txt')) -and (Get-Version $To) -eq (Get-Version $here) }
+    try { (Get-Sum $lists[0]) -eq (Get-Sum $lists[1]) } catch { $false }
 }
 
-$made = [IO.File]::Exists($journal) -and [IO.File]::ReadAllText($journal).Split("`n") -contains 'done'
-if ($Check -and $made) { Write-Output 'The last change had been made, and only the clearing up was cut short. The next run does that first.' }
-elseif ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was cut short. Run this without -Check, and it is put back first" }
 # Only one at a time. The file goes away with whoever holds it.
 try { $only = New-Object IO.FileStream (Join-Path $To 'update.lock'), ([IO.FileMode]::OpenOrCreate), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose) }
 catch { Stop-Early "another update of $To is under way, or the folder cannot be written in: $($_.Exception.Message)" }
+$made = [IO.File]::Exists($journal) -and [IO.File]::ReadAllText($journal).Split("`n") -contains 'done'
+if ($Check -and $made) { Write-Output 'The last change had been made, and only the clearing up was cut short. The next run does that first.' }
+elseif ($Check -and [IO.File]::Exists($journal)) { Stop-Early "an update in $To was cut short. Run this without -Check, and it is put back first" }
 if (-not $Check -and [IO.File]::Exists($journal)) {
     $moves = @(Get-Moves); $made = $moves -contains 'done'
     if ($made) {
         Clear-Rest
         Write-Output 'The last change had been made, and only the clearing up was cut short.'
         # Only a change back takes a version out of `previous`. If the last change is the one that is asked for, no more is done.
-        $asked = if ($Back) { [bool]($moves -like 'previous\*|incoming\*') } else { (Test-Same) -and -not (Test-Files $To) }
+        $asked = if ($Back) { [bool]($moves -like 'previous\*|incoming\*') -and -not (Test-Whole $To) } else { (Test-Same) -and -not (Test-Files $To) }
         if ($asked) {
             Write-Output "Now in: $(Get-Version $To)"
             if ($Back) { Write-Output 'Run this again if you want to change once more.' }
@@ -187,18 +195,19 @@ if ($broken -and -not (Test-There (Join-Path $To 'undertab.exe')) -and -not (Tes
 
 if ($Back) {
     if (-not (Test-There $previous)) { Stop-Early "there is no version before this one in $previous" }
-    $from = $previous; $wrong = Test-Whole $previous
+    $from = $previous; $wrong = Test-Damage $previous
 } else {
     if ($here -eq $To) { Stop-Early 'start update.ps1 from the folder with the new version, or use -Back' }
     $from = $here; $wrong = Test-Files $here
 }
 if ($wrong) { Stop-Early $wrong }
 $same = -not $Back -and (Test-Same)
-$repair = -not $Back -and ($broken -or $same)
+$damage = Test-Damage $To
+$repair = -not $Back -and ($damage -or $same)
 Write-Output "In:  $(Get-Version $To), in $To"
 Write-Output "New: $(Get-Version $from)"
 foreach ($name in $names) { if ((Test-There (Join-Path $from $name)) -or (Test-There (Join-Path $To $name))) { Write-Output "     $name" } }
-if ($broken) { Write-Output "Not whole: $broken" }
+if ($damage) { Write-Output "Not whole: $damage" }
 if ($Check) { Write-Output 'Only looked. Nothing was changed.'; exit 0 }
 
 # A program that runs can be moved by itself, but it cannot be removed, and neither can the folder it is in be moved.
@@ -241,8 +250,8 @@ try {
     exit 1
 }
 Clear-Rest
-if ($repair) { Write-Output "Now in: $(Get-Version $To). What was damaged has been replaced, and $previous was left alone" }
-elseif ($broken) { Write-Output "Now in: $(Get-Version $To). The one before was not whole, so -Back cannot change to it. Use the package it came from" }
+if ($repair) { Write-Output "Now in: $(Get-Version $To). What was damaged has been replaced$(if (Test-There $previous) { ", and $previous was left alone" })" }
+elseif ($damage) { Write-Output "Now in: $(Get-Version $To). The one before was not whole, so -Back cannot change to it. Use the package it came from" }
 else { Write-Output "Now in: $(Get-Version $To). The one before is in $previous" }
 Write-Next
 exit 0
