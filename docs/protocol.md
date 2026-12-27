@@ -347,7 +347,13 @@ Each call has a connection of its own. Those that change the same tab are sent o
 
 The agent never sees the number of the question and cannot refer to it. A question ends when the client sends `cancel`, the connection ends, the tab closes, the call's frame navigates or the user stops everything. The extension then tells the core `Reject`, and closes the question on screen. No question or answer outlives the worker, and its number is never used again: the core counts from the time at which the worker started.
 
-`cancel` is best effort. It reaches the same agent's calls on other connections, because the one that waits is usually another process. If the action has already been sent, the call's own result says so.
+`cancel` is best effort. What has been carried out cannot be taken back: a message that was sent stays sent. Where the line goes:
+
+- **Not sent to the browser yet:** the call is dropped. That also holds when the user's yes, or the browser's first answer, comes at the same moment: the MCP server reads what its client has sent before it goes on.
+- **Under way:** it is stopped where it is. `steps` ends within a step or before the next, and what the earlier ones did stays done. A single click is over in a moment, so it is seldom stopped.
+- **Carried out:** nothing happens. The call's own result says so, but an MCP client that has cancelled a request may not get that answer. So look at the page before you try again.
+
+It reaches the same agent's calls on other connections, because the one that waits is usually another process.
 
 An agent that is on its own gets `AllowFinal` with the same reason in place of `Ask`. The call goes on at once, and the record says `final`. Everything else, such as the block list and stop, is the same for both.
 
