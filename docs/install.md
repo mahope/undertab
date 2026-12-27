@@ -105,6 +105,9 @@ old one until the agent starts it again. An agent that calls the command line ne
 **Back:** `update.ps1 -Back`, in the folder in use or in its `previous`, lets the two versions change places. Reload the
 extension and restart the agents after that too. The key and what the agent may do stay as they are.
 
+**If something is damaged,** for example when a virus scanner has taken `undertab.exe` away, run `update.ps1` from the folder
+with the package again. It replaces only what is in use, and the version in `previous` stays. `-Back` works too.
+
 **A new key for an agent:** move `%APPDATA%\undertab\NAME.key` away. The next call that NAME makes asks you, you press
 *Allow*, and the call goes on. The key goes from the browser to the file and is never shown. The old one no longer works,
 and what the agent may do stays as it was.
