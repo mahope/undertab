@@ -71,7 +71,7 @@ namespace Page {
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
   function unseen(el: Element, style: CSSStyleDeclaration, position: string): boolean {
     const { opacity, clipPath, transform, scale } = style
-    if ((opacity !== "1" && Number(opacity) < 0.05) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
+    if ((opacity !== "1" && Number(opacity) < FAINT && !fadesIn(el)) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
     if ((transform !== "none" || scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
     if (!loose(position)) return false
     const at = box(el)
@@ -297,7 +297,7 @@ namespace Page {
       else { visit(only, 0, false); flush() }
     } else {
       // A modal dialog is what a user has to deal with first.
-      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter((d) => d.checkVisibility({ visibilityProperty: true, opacityProperty: true })).at(-1)
+      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter(shows).at(-1)
       if (front) { visit(front, 0, false); flush(); modal = front; add("behind the dialog:"); flush() }
       const body = all(document, "body,frameset")[0]
       if (body) visit(body, 0, false)

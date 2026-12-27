@@ -34,7 +34,7 @@ Read the [k3m9xa-1] link "guide" -> /help?x=1 before you start.
 
 **Left out:** text a user cannot see. A page can use such text to speak to an agent behind the user's back. These ways to hide are recognised:
 
-- not displayed, `visibility`, a font size of 0, or opacity under 0.05
+- not displayed, `visibility`, a font size of 0, or opacity under 0.05. What an animation or transition is about to fade in, within ten seconds, counts as seen: a tab that has never been in front draws no frames, so there it would stay unseen
 - a box without width or height that cuts off its content, such as a closed menu, wherever it is placed. What is placed by something outside the box still shows, and so does a checkbox whose label lies outside it
 - scaled to nothing, or a `clip-path` with `inset` of half or more, or a circle or ellipse of 0
 - the old `clip` to a pixel, or lying above or to the left of the page

@@ -33,6 +33,18 @@ frame 0 "Same site"
 frame 1 "Other site"
 frame 2 "Bank"`
 
+// The clock of these stands still behind the user's tab, and in front each would keep its start for nine seconds.
+const FADING = `dialog "News"
+in a dialog that fades in
+behind the dialog:
+fades in
+fades in after a while
+a fade out, backwards
+in from below 1
+fades by a transition
+fades by the page's own script
+[*] button "Save"`
+
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a), cost = {}
@@ -69,6 +81,9 @@ const out = await withLab(kind, {}, async (lab) => {
   same("both fills show in the outline", [/Closed shadow field" = "new"/.test(split(filled)[0]), /= "new"/.test(split(filled)[2])].join(), "true,true")
   await check("a reference that never was", tab, { do: "click", ref: "abcdef-1" }, "not_found: the page has changed since this reference was read; read it again", [])
   await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "not_found: the page has changed since this reference was read; read it again", [])
+
+  tab = await open("/fading")
+  same("what fades in is told, and what stays unseen is not", bare((await a.must({ do: "read", tab })).outline), FADING)
 
   tab = await open("/rows?n=300")
   const measure = async (name, request) => {

@@ -28,7 +28,7 @@ namespace Page {
   const CHANGING = /\b(change|withdraw|manage|update)\b.*\b(choices?|consent|preferences|settings)\b|\byour (choices?|privacy|consent)\b|(ændre|træk|tilbagekald).*(valg|samtykke)|\b(dit|dine) (valg|samtykke|privatliv)|\bby clicking\b|\byou consent\b|\bour (\d+ )?partners\b|\bved at klikke\b|\bdu samtykker\b|\bvores (\d+ )?partnere\b/i
   const only = (text: string, of: Set<string>): boolean => (text.toLowerCase().match(/\p{L}+/gu) ?? []).every((w) => of.has(w))
 
-  const shows = (el: Element): boolean => getComputedStyle(el).display === "contents" || Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty: true })
+  const visible = (el: Element): boolean => getComputedStyle(el).display === "contents" || shows(el)
   const apart = (el: Element): boolean => matches(el, DIALOG) || ["fixed", "sticky"].includes(getComputedStyle(el).position)
   const called = (el: Element): string => clean([get.text(el), attr(el, "aria-label"), attr(el, "value")].filter(Boolean).join(" "), Infinity).toLowerCase()
 
@@ -45,7 +45,7 @@ namespace Page {
     const walk = (node: Node, linked: boolean): void => {
       if (done) return
       if (node instanceof Text) { text += node.data; if (!linked && WORDS.test(node.data)) own = true; return }
-      if (!(node instanceof Element) || unread(get.tag(node)) || !shows(node)) return
+      if (!(node instanceof Element) || unread(get.tag(node)) || !visible(node)) return
       if (get.tag(node) === "br") { flush(); return }
       if (node !== box && matches(node, PRESSED)) {
         if (node instanceof HTMLInputElement && !["button", "submit"].includes(node.type)) return
@@ -89,8 +89,8 @@ namespace Page {
     const said = textOf(box, [], BOX + 10), whole = said.length <= BOX
     if (!COOKIE.test(said) || !(whole || matches(box, DIALOG))) return undefined
     const any = (css: string, fits: (el: Element) => boolean) => { for (const el of every(css, box)) if (fits(el)) return true; return false }
-    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && !matches(el, `${PRESSED},a`) && shows(el) && says(el, WORDS)
-    return { said, sure: whole && !any(WRITTEN, shows) && !any("*", other) }
+    const other = (el: Element) => (matches(el, DIALOG) || getComputedStyle(el).position === "fixed") && !matches(el, `${PRESSED},a`) && visible(el) && says(el, WORDS)
+    return { said, sure: whole && !any(WRITTEN, visible) && !any("*", other) }
   }
   /**
    * Whether a refusal that does not say what it is about is the answer about cookies. The last thing said before it must be
@@ -117,7 +117,7 @@ namespace Page {
       // Cheap first, since a page can have thousands of them.
       const label = called(el), less = LESS.test(label)
       if (label.length > LONGEST || (!less && (asks || !MORE.test(label)))) continue
-      if (!Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty: true })) continue
+      if (!shows(el)) continue
       const parent = up(el)
       if (!around.has(parent)) around.set(parent, boxOf(el, known))
       const box = around.get(parent)
