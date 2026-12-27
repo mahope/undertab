@@ -13,7 +13,7 @@ const site = await serve({
   "/inner": () => "<title>inner</title><body style='background:#fee'><h1>Pay</h1><input value=1>",
 })
 const PAGES = ["/one", "/two", "/three?how=plain", "/three?how=scaled", "/three?how=turned"], tally = {}, other = {}
-const out = await withLab(kind, {}, async (lab) => {
+const out = await withLab(kind, { limitMs: minutes * 60_000 + 120_000 }, async (lab) => {
   const a = await lab.agent(), { user } = await suite(lab, a)
   let n = 0
   while (Date.now() < ends) {
