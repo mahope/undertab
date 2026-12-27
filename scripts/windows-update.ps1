@@ -8,8 +8,8 @@
 # undertab.host in the registry leads to. What was there is moved to FOLDER\previous. -Back lets the two change
 # places, so -Back once more goes forward again.
 #
-# If the version in use is damaged, only what is in use is replaced. What is in FOLDER\previous stays, since a damaged
-# version is no way back.
+# If the version in use is damaged, and there is one before it, only what is in use is replaced. What is in FOLDER\previous
+# stays, since a damaged version is no way back.
 #
 # It changes nothing outside FOLDER: not the registry, not the keys, not the browser or its settings. The browser may
 # be open. It runs the old extension until you press the arrow for reload at Undertab on its page with extensions.
@@ -39,9 +39,8 @@ function Test-Whole([string]$folder) {
     ''
 }
 # Every file of a version has to be named in FILES.txt and be as it was made, and extension\ may hold nothing else: the
-# browser would load it. In a folder that has been in use, the browser or Windows may have put a file of its own there,
-# and with -MayHaveMore that is no damage.
-function Test-Files([string]$folder, [switch]$MayHaveMore) {
+# browser would load it.
+function Test-Files([string]$folder) {
     $wrong = Test-Whole $folder
     if ($wrong) { return $wrong }
     $list = Join-Path $folder 'FILES.txt'
@@ -59,15 +58,34 @@ function Test-Files([string]$folder, [switch]$MayHaveMore) {
         }
     } catch { return "a file in $folder cannot be read: $($_.Exception.Message)" }
     foreach ($name in $names) { if ($name -ne 'FILES.txt' -and [IO.File]::Exists((Join-Path $folder $name)) -and -not $known[$name]) { return "$list does not name $name" } }
-    if ($MayHaveMore) { return '' }
     $extension = Join-Path $folder 'extension'
     foreach ($file in [IO.Directory]::GetFiles($extension, '*', 'AllDirectories')) {
         if (-not $known['extension' + $file.Substring($extension.Length)]) { return "$file does not belong there" }
     }
     ''
 }
-# What is wrong with a version that is or was in use, or nothing. The first versions had no FILES.txt.
-function Test-Damage([string]$folder) { if ([IO.File]::Exists((Join-Path $folder 'FILES.txt'))) { Test-Files $folder -MayHaveMore } else { Test-Whole $folder } }
+# What is wrong with a version that is or was in use, or nothing. It is only what is known to be damaged: a version that was
+# linked by hand has a list without undertab.exe, there may be no list, and the browser or Windows may have put a file of
+# its own there. A wrong answer here would cost the user a version that works.
+$unread = 'cannot be read'
+function Test-Damage([string]$folder) {
+    $wrong = Test-Whole $folder
+    if ($wrong) { return $wrong }
+    $list = Join-Path $folder 'FILES.txt'
+    if (-not [IO.File]::Exists($list)) { return '' }
+    $file = $list
+    try {
+        foreach ($line in [IO.File]::ReadAllLines($list)) {
+            if ($line -notmatch '^([0-9a-f]{64})  \./(.+)$') { return "$list is damaged" }
+            $sum = $Matches[1]; $name = $Matches[2].Replace('/', '\'); $file = Join-Path $folder $name
+            if ('undertab.exe', 'extension' -notcontains $name.Split('\')[0]) { continue }
+            if (-not [IO.File]::Exists($file)) { return "$file is missing" }
+            for ($i = 1; ; $i++) { try { $now = Get-Sum $file; break } catch { if ($i -ge 10) { throw }; Start-Sleep -Milliseconds 300 } }
+            if ($now -ne $sum) { return "$file is not as it was made" }
+        }
+    } catch { return "$file ${unread}: $($_.Exception.Message)" }
+    ''
+}
 # Whether the program can start on this computer.
 function Test-Starts([string]$program) {
     try {
@@ -203,7 +221,9 @@ if ($Back) {
 if ($wrong) { Stop-Early $wrong }
 $same = -not $Back -and (Test-Same)
 $damage = Test-Damage $To
-$repair = -not $Back -and ($damage -or $same)
+# Whether it is damaged is not known, and then no version may be lost for it.
+if (-not $same -and $damage -like "* ${unread}: *") { Stop-Early "$damage Run this again. If it goes on, delete that file, and run this once more" }
+$repair = -not $Back -and ($same -or $broken -or ($damage -and -not (Test-Whole $previous)))
 Write-Output "In:  $(Get-Version $To), in $To"
 Write-Output "New: $(Get-Version $from)"
 foreach ($name in $names) { if ((Test-There (Join-Path $from $name)) -or (Test-There (Join-Path $To $name))) { Write-Output "     $name" } }

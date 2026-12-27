@@ -56,10 +56,13 @@ const parts = (folder) => {
   }
   return JSON.stringify(Object.entries(all).sort())
 }
+// As a version that was linked by hand: the program was made after the list, and is not in it.
+const LINKED = path.join(work, "linked"); fs.cpSync(OLD, LINKED, { recursive: true }); finish(LINKED, SCRIPT); fs.rmSync(path.join(LINKED, "update.ps1"))
+const byHand = path.join(LINKED, "FILES.txt"); fs.writeFileSync(byHand, fs.readFileSync(byHand, "utf8").split("\n").filter((l) => !/ \.\/(undertab\.exe|update\.ps1)$/.test(l)).join("\n"))
 const BROKEN = path.join(work, "broken"), THIRD = path.join(work, "third")
 for (const to of [BROKEN, THIRD]) fs.cpSync(NEW, to, { recursive: true })
 fs.rmSync(path.join(BROKEN, "undertab.exe")); fs.writeFileSync(path.join(THIRD, "VERSION.txt"), "undertab 9.9.9, third\n"); finish(THIRD, SCRIPT)
-const known = new Map([[parts(OLD), "old"], [parts(NEW), "new"], [parts(BROKEN), "broken"], [parts(THIRD), "third"], ["[]", "nothing"]])
+const known = new Map([[parts(OLD), "old"], [parts(NEW), "new"], [parts(BROKEN), "broken"], [parts(LINKED), "linked"], [parts(THIRD), "third"], ["[]", "nothing"]])
 const holds = (folder) => {
   const which = (at) => known.get(parts(at)) ?? "a mixture", previous = path.join(folder, "previous")
   return { in: which(folder), previous: fs.existsSync(previous) ? which(previous) : "none", more: fs.readdirSync(folder).filter((f) => !PARTS.includes(f) && f !== "previous") }
@@ -199,9 +202,26 @@ try {
     repairs("a damaged list", NEW, OLD, spoil("FILES.txt"), NEW, 0, replaced, state("new", "old")),
     repairs("no list", NEW, OLD, take("FILES.txt"), NEW, 0, replaced, state("new", "old")),
     repairs("a file that nobody may open", NEW, OLD, (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), NEW, 1, /cannot be read: [^]*all is as it was/, state("new", "old")),
+    repairs("a file that nobody may open, with another version", NEW, OLD, (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), THIRD, 2, /NOTHING WAS CHANGED: .*cannot be read: .*Run this again/, state("new", "old")),
     repairs("a file that is held", BROKEN, OLD, (to) => held(path.join(to, "extension", "manifest.json"), "Read"), NEW, 1, /all is as it was/, state("broken", "old")),
     repairs("neither program nor manifest", BROKEN, OLD, take("extension", "manifest.json"), NEW, 2, /has neither/, state("a mixture", "old")),
   ])
+  // Versions that were linked by hand are whole.
+  const linked = async (name, inside, previous, from, args, want) => {
+    const to = place(inside, previous), r = await update(from, to, { args })
+    same(`linked by hand: ${name}`, [r.code, /Not whole/.test(r.out), holds(to)], [0, false, want]); gone(to)
+  }
+  await Promise.all([
+    linked("a first update", LINKED, null, NEW, [], state("new", "linked")),
+    linked("an update with one before", LINKED, OLD, NEW, [], state("new", "linked")),
+    linked("back to it", NEW, LINKED, NEW, ["-Back"], state("linked", "new")),
+    linked("a look", LINKED, OLD, NEW, ["-Check"], state("linked", "old")),
+  ])
+  // Changed text is no damage. Damage with nothing before it is kept, since nothing better is lost for it.
+  const texts = place(NEW, OLD); spoil("INSTALL.md")(texts); const noted = await update(THIRD, texts)
+  same("a changed INSTALL.md is no damage", [noted.code, version(path.join(texts, "previous")), version(texts)], [0, version(NEW), version(THIRD)])
+  const only = place(NEW); spoil("extension", "icons", "a b.txt")(only); const kept = await update(THIRD, only)
+  same("damaged, with none before", [kept.code, /was not whole/.test(kept.out), version(path.join(only, "previous")), version(only)], [0, true, version(NEW), version(THIRD)])
   // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
   const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
   const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })
