@@ -126,6 +126,8 @@ const out = await withLab(kind, {}, async (lab) => {
   if (!r.error) r = await a.ask({ do: "read", tab, selector: "#end" })
   same("and one part of it can be read", [bare(r.outline ?? ""), r.unfinished], ["One part", undefined])
   await a.ask({ do: "close", tab })
+  r = await a.ask({ do: "open", url: `${site.url}/slow?n=5000`, find: "The end" })
+  same("a text on a page that takes too long is not said to be missing", [r.missing, r.unfinished, r.outline?.startsWith("# Slow")], [undefined, true, true])
   return { kind, version: lab.version, load: load(), user: await user(), cost, cases }
 })
 /** Spaces between the parts of a line do not matter. */
