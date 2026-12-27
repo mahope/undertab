@@ -20,7 +20,7 @@ setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) },
 const cases = {}, printed = [], secrets = []
 let last = "the start"
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 600)}`}`) }
-const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim(), OLD = version(before), NEW = "undertab 0.0.2, b537097"
+const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim(), OLD = version(before), NEW = "undertab 0.0.4, 136e742", WAS = /\d+\.\d+\.\d+/.exec(OLD)[0]
 
 /** Starts something and gives what it said, all of which is searched for keys in the end. Nothing here may take long. */
 const run = (command, args, { input, env } = {}) => new Promise((ok) => {
@@ -131,7 +131,7 @@ try {
   const first = await us.tell("newAgent", { id: AGENT }); secrets.push(first); fs.writeFileSync(kept, first)
   same("and its key", (await run(program, ["key", AGENT], { input: first })).code, 0)
   await connected()
-  same("the version before works", [await running(), ...(await works())], ["0.0.1", true, true, true, true])
+  same("the version before works", [await running(), ...(await works())], [WAS, true, true, true, true])
   const had = await rights(), files = inside(root)
 
   // What can go wrong with the first piece.
@@ -145,17 +145,17 @@ try {
   const changed = await paste(1)
   same("1 with another package", [/STOP: FILES\.txt/.test(changed.out), inside(root), temp()], [true, files, []])
   const early = await paste(2)
-  same("2 before 1", [/STOP: Version 0\.0\.2/.test(early.out), keys()], [true, [true, false]])
+  same("2 before 1", [/STOP: Version 0\.0\.4/.test(early.out), keys()], [true, [true, false]])
 
   download()
   const put = await paste(1)
-  same("1 puts the new version in", [/RDIG: Undertab 0\.0\.2/.test(put.out), /STOP/.test(put.out), version(root), version(previous), temp()], [true, false, NEW, OLD, []])
+  same("1 puts the new version in", [/RDIG: Undertab 0\.0\.4/.test(put.out), /STOP/.test(put.out), version(root), version(previous), temp()], [true, false, NEW, OLD, []])
   const soon = await paste(2)
   same("2 before the arrow", [/STOP: Udvidelsen/.test(soon.out), keys()], [true, [true, false]])
   await pressReload(); await connected()
   const more = await paste(1)
-  same("1 once more", [/0\.0\.2 er allerede/.test(more.out), version(previous)], [true, OLD])
-  same("the new version works with the same rights", [await running(), await rights(), ...(await works())], ["0.0.2", had, true, true, true, true])
+  same("1 once more", [/0\.0\.4 er allerede/.test(more.out), version(previous)], [true, OLD])
+  same("the new version works with the same rights", [await running(), await rights(), ...(await works())], ["0.0.4", had, true, true, true, true])
 
   // Asking first is a choice of its own: it needs no new key, and can be taken back.
   const choose = async (finals) => {
@@ -188,21 +188,21 @@ try {
   const second = fs.readFileSync(keyFile, "utf8").trim(); secrets.push(second)
   same("the button has the name in the guide", says.some((t) => t === "Giv den en ny nøgle" || t === "Give it a new key"), true)
   same("the new key works, with the same rights", [second !== first, await rights(), ...(await works())], [true, had, true, true, true, true])
-  same("the old key is refused in 0.0.2", await oldKey(), true)
+  same("the old key is refused in 0.0.4", await oldKey(), true)
   await end(); await start(); await us.again(); await connected()
-  same("and after the browser has started again", [await running(), await oldKey(), (await json("list")).ok], ["0.0.2", true, true])
+  same("and after the browser has started again", [await running(), await oldKey(), (await json("list")).ok], ["0.0.4", true, true])
 
   same("ask first after the new key", await choose("AskFirst"), [asks, [true, false], true])
 
   const back = await goBack(root)
   same("back to the version before", [back.code, version(root), version(previous)], [0, OLD, NEW])
   await pressReload(); await connected()
-  same("the old key is refused in 0.0.1 too", [await running(), await oldKey(), await rights(), ...(await works())], ["0.0.1", true, asks, true, true, true, true])
+  same("the old key is refused in the version before too", [await running(), await oldKey(), await rights(), ...(await works())], [WAS, true, asks, true, true, true, true])
   await end(); await start(); await us.again(); await connected()
-  same("and after the browser has started again there", [await running(), await oldKey(), (await json("list")).ok], ["0.0.1", true, true])
+  same("and after the browser has started again there", [await running(), await oldKey(), (await json("list")).ok], [WAS, true, true])
   const again = await goBack(previous)
   await pressReload(); await connected()
-  same("and forward again", [again.code, await running(), await oldKey(), await rights(), ...(await works())], [0, "0.0.2", true, asks, true, true, true, true])
+  same("and forward again", [again.code, await running(), await oldKey(), await rights(), ...(await works())], [0, "0.0.4", true, asks, true, true, true, true])
   same("no key was printed", secrets.filter((s) => !s || printed.some((p) => p.includes(s))).length, 0)
   report({ kind, says, output: { put: put.out, yes: yes.out, no: no.out }, cases })
 } catch (e) { console.error(`after: ${last}`); console.error(e); for (const p of printed.slice(-4)) console.error(secrets.reduce((t, s) => t.replaceAll(s, "[key]"), p)); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
