@@ -23,10 +23,11 @@ if [ "$1" = broken ]; then
   for n in "a tab that is not drawn stays where it is" "a tab is not moved back" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
   exit $f
 fi
-turns=1 want=; [ "$1" = again ] && turns=6 want="many picture away knock"
+turns=1 want=; [ "$1" = again ] && turns=6 want="many shift picture away knock"
 for t in $(seq $turns); do
   tests/browser/run-all.sh $want </dev/null || f=1
   mkdir -p out/$t; cp build/results/* out/$t/
+  for r in build/results/*-shift.json; do echo "$(basename $r .json) $(jq -c . $r | cut -c1-1800)"; done
   for r in build/results/*-many.json; do echo "$(basename $r .json) $(jq -c "[.user.untouched,(.cases|map_values([.pass,.of,.slow]))]" $r)"; done
   for r in build/results/*.json; do jq -c --arg n "$(basename $r .json)" '.cases//{}|to_entries[]|select(.value.pass==false)|[$n,.key,.value]' $r 2>/dev/null | cut -c1-1500; done
   for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -12 $r | cut -c1-400; }; done
