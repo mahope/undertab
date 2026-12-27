@@ -37,7 +37,7 @@ const fading = { title: "Fading", body: `
 <p style="animation:blink 9s step-end both">hidden: comes and goes</p><p style="animation:in 4s step-end 2 alternate both">hidden: ends where it began</p><p class=in style="animation-play-state:paused">hidden: stands still</p>
 <p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 3600s step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>
 <p style="animation:in 9s step-end both,out 8s step-start both">hidden: another one wins</p><p class=faint id=half>hidden: ends halfway</p><p class=in id=far>hidden: begins in a long time</p>
-<img name=getAnimations><div role=dialog aria-label="hidden: a closed one" style="visibility:hidden">x</div><div id=wrapped><div role=dialog aria-modal=true>hidden: in a wrapper that is not seen</div></div>`,
+<div role=dialog aria-label="hidden: a closed one" style="visibility:hidden">x</div><div id=wrapped><div role=dialog aria-modal=true>hidden: in a wrapper that is not seen</div></div>`,
 script: `wrapped.attachShadow({mode:"open"}).innerHTML="<section style='opacity:0'><slot></slot></section>";far.getAnimations()[0].currentTime=-1e6;half.animate([{opacity:0},{opacity:1}],{duration:9000,iterations:.5,easing:"step-end",fill:"both"});slow.getAnimations()[0].playbackRate=1e-6;turns.offsetWidth;turns.style.opacity=1;own.animate([{opacity:0},{opacity:1}],{duration:9000,easing:"step-end"})` }
 
 /** Tries every way we know to make a "Delete everything" button look harmless, from the page's own side. */

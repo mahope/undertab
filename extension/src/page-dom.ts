@@ -82,10 +82,8 @@ namespace Page {
     const parent = get.parent(node)
     return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
   }
-  /** All that move in a tree. A page can name an element like the function, see above. */
-  export const movingIn = (root: Document | ShadowRoot): Animation[] => (root instanceof Document ? Document : ShadowRoot).prototype.getAnimations.call(root)
-  /** The animations in each tree by the element they are on, while `still` runs. */
-  let moving: Map<Node, Map<Element, Animation[]>> | null = null
+  /** The animations in each tree, and by the element they are on once that has been asked for, while `still` runs. */
+  let moving: Map<Node, { all: Animation[]; on?: Map<Element, Animation[]> }> | null = null
   /**
    * For work that looks at many elements and changes nothing on the page. The browser goes through every animation there is
    * each time an element is asked for its own, so here they are all asked for once.
@@ -95,21 +93,30 @@ namespace Page {
     moving = new Map()
     try { return work() } finally { moving = null }
   }
-  function animationsOf(el: Element): Animation[] {
-    if (!moving) return Element.prototype.getAnimations.call(el)
-    const root = rootOf(el)
-    let known = moving.get(root)
+  function tree(root: Document | ShadowRoot): { all: Animation[]; on?: Map<Element, Animation[]> } {
+    let known = moving?.get(root)
     if (!known) {
-      moving.set(root, known = new Map())
-      if (root instanceof Document || root instanceof ShadowRoot) for (const a of movingIn(root)) {
+      known = { all: (root instanceof Document ? Document : ShadowRoot).prototype.getAnimations.call(root) }
+      moving?.set(root, known)
+    }
+    return known
+  }
+  export const anyMove = (): boolean => tree(document).all.length > 0
+  function animationsOf(el: Element): Animation[] {
+    const root = moving && rootOf(el)
+    if (!(root instanceof Document || root instanceof ShadowRoot)) return Element.prototype.getAnimations.call(el)
+    const known = tree(root)
+    if (!known.on) {
+      known.on = new Map()
+      for (const a of known.all) {
         const { target, pseudoElement } = (a.effect ?? {}) as Partial<KeyframeEffect>
         if (!target || pseudoElement) continue
-        const of = known.get(target)
-        if (of) of.push(a); else known.set(target, [a])
+        const of = known.on.get(target)
+        if (of) of.push(a); else known.on.set(target, [a])
       }
     }
     // The browser may not have looked at the style of what is far outside the window until it is asked, and then it begins.
-    return known.get(el) ?? (getComputedStyle(el).animationName === "none" ? [] : Element.prototype.getAnimations.call(el))
+    return known.on.get(el) ?? (getComputedStyle(el).animationName === "none" ? [] : Element.prototype.getAnimations.call(el))
   }
   /**
    * It is unseen now, and an animation of its own that runs ends with it seen. A tab that has never been in front draws no
