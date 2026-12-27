@@ -21,7 +21,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   let same = true, all = 0
   const rounds = async (times, request, good, place) => {
     const answers = []
-    let slow = 0
+    let slow = 0, slowest = 0
     for (let i = 0; i < times; i++) {
       const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
       await sleep(300)
@@ -29,13 +29,15 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
       const next = place && await us.inHidden(`return (await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})).id`)
       if (next) await sleep(300)
       const before = await row(), from = performance.now(), r = await a.ask({ ...request, tab })
-      if (performance.now() - from > 1500) slow++
+      const ms = Math.round(performance.now() - from)
+      if (ms > 1500) slow++
+      slowest = Math.max(slowest, ms)
       same &&= before === await row()
       if (!good(r)) answers.push(r.error ? `${r.error}: ${r.message}` : JSON.stringify(r).slice(0, 200))
       await a.ask({ do: "close", tab })
     }
     all += slow
-    return { pass: !answers.length, of: times, slow, answers }
+    return { pass: !answers.length, of: times, slow, slowest, answers }
   }
   const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real")]
   cases["pictures with few tabs"] = await rounds(6, ...picture)

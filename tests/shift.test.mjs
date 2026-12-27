@@ -12,12 +12,12 @@ function browser(rows, facts = {}) {
   state.move = (id, to) => { const [w, from] = place(id); state.rows[w].splice(from, 1); state.rows[w].splice(to, 0, id); setTimeout(() => { for (const f of heard) f(id, { fromIndex: from, toIndex: to }) }, 20) }
   state.close = (id) => { const [w, at] = place(id); state.rows[w].splice(at, 1) }
   globalThis.chrome = { tabs: {
-    get: async (id) => about(id),
+    get: async (id) => { if (state.slow) await sleep(state.slow); return about(id) },
     query: async ({ windowId }) => state.rows[windowId].map(about),
     move: async (id, { index }) => {
       if (state.hang) return new Promise(() => {})
       if (state.silent) { state.silent = false; moves.push([id, index]); state.move(id, index); return new Promise(() => {}) }
-      if (state.refuse > 0 && moves.length) { state.refuse--; throw new Error("Tabs cannot be edited right now (user may be dragging a tab).") }
+      if (state.refuse > 0 && (moves.length || state.never)) { state.refuse--; throw new Error("Tabs cannot be edited right now (user may be dragging a tab).") }
       moves.push([id, index]); state.move(id, index)
     },
     onMoved: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) },
@@ -134,4 +134,23 @@ test("it does not come back between two tabs of a group of the user's", async ()
 
 test("the user moves it to where we had just put it, after a tab before it was closed", async () => {
   assert.deepEqual((await trial({ 1: [1, 2, 9, 3, 4, 5] }, {}, (b) => { b.close(1); b.move(9, 3) })).rows[1], [2, 3, 4, 9, 5])
+})
+
+test("if the browser refuses the first move, nothing is moved at all", async () => {
+  const b = browser({ 1: [1, 9, 2, 3] }), shift = await fresh()
+  b.never = true; b.refuse = 1
+  const done = shift(9)
+  await sleep(50)
+  b.move(3, 1) // The user was dragging this one, and lets go of it here.
+  await done; await sleep(500)
+  assert.deepEqual([b.rows[1], b.moves], [[1, 3, 9, 2], []])
+})
+
+test("a call that ends while the browser is asked about the tab has nothing moved", async () => {
+  const b = browser({ 1: [1, 9, 2] }), shift = await fresh(), call = new AbortController()
+  b.slow = 200
+  const done = shift(9, call.signal)
+  await sleep(50); call.abort()
+  await done; await sleep(600)
+  assert.deepEqual([b.rows[1], b.moves], [[1, 9, 2], []])
 })
