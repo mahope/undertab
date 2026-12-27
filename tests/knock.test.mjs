@@ -219,6 +219,8 @@ test("over MCP all calls wait for one question, the client hears why, and one th
   await until(() => b.host && b.knocks.list().length && s.notes.some((n) => /let you in/.test(n.params?.message)))
   assert.equal(b.knocks.list().length, 1)
   s.tell("notifications/cancelled", { requestId: third.id })
+  // The yes goes another way than this, and could be there first. Any answer to a later line says that this one is read.
+  await s.ask("ping")
   await b.knocks.letIn((await asked(b)).knock, false, "AskFirst")
   for (const r of [await first, await second]) assert.equal(r.result.isError, false)
   assert.equal(b.seen.length, 2)
