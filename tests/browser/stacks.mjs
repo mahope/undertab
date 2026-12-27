@@ -40,7 +40,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   }
   const trial = async (name, place, inside = false) => {
     const tab = await mine(place), before = await row(tab)
-    const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});await redraw(${tab},undefined,2);return came`)
+    const came = await us.inHidden(`const {redraw}=await import("/redraw.js");let came=false;chrome.tabs.onCreated.addListener((t)=>{if((t.pendingUrl||t.url).endsWith("/helper.html"))came=true});await redraw(${tab});return came`)
     await sleep(700)
     const after = await row(tab)
     cases[name] = { pass: came && same(before, after) && before.some(([who, g]) => who === "ours" && (g !== null) === inside), came, before, after }

@@ -21,11 +21,11 @@ if [ "$1" = node ]; then
 fi
 if [ "$1" = quick ]; then
   mkdir -p build/results
-  for i in 1 2; do
-    node tests/browser/stacks.mjs vivaldi >out/s-$i.json 2>out/s-$i.err; echo "vivaldi stacks $i exit $?"
-    jq -c '(.cases|to_entries[]|[.key,.value])' out/s-$i.json 2>/dev/null | cut -c1-1500; tail -6 out/s-$i.err | cut -c1-500
-    node tests/browser/place.mjs vivaldi 2>out/p-$i.err | cut -c1-2500; tail -6 out/p-$i.err | cut -c1-900
-  done
+  for k in vivaldi chrome; do node tests/browser/front.mjs $k 2>out/f-$k.err | cut -c1-900; tail -4 out/f-$k.err | cut -c1-600; done
+  for i in 1 2; do for w in redraw stacks away; do for k in vivaldi chrome; do [ $w$k = stackschrome ] && continue
+    node tests/browser/$w.mjs $k >out/$w-$k-$i.json 2>out/$w-$k-$i.err; echo "$k $w $i exit $?"
+    jq -c '(.cases|to_entries[]|select(.value.pass==false)|[.key,.value])' out/$w-$k-$i.json 2>/dev/null | cut -c1-1500; tail -4 out/$w-$k-$i.err | cut -c1-500
+  done; done; done
   exit 0
 fi
 if [ "$1" = broken ]; then
