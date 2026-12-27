@@ -106,8 +106,20 @@ const out = await withLab(kind, {}, async (lab) => {
   await a.must({ do: "select", tab, selector: "select", options: ["Open"] })
   same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
 
+  // A page that is too much is a wrong answer here, so that the cases after it are still told.
   tab = await open("/fades?n=5000")
-  same("5000 lines that fade in are all told", (await measure("5000 lines that fade in", { limit: 1e6 })).outline.split("\n").length, 5000)
+  let from = performance.now(), r = await a.ask({ do: "read", tab, limit: 1e6 })
+  cost["5000 lines that fade in"] = { firstMs: Math.round(performance.now() - from), ...(r.error && { error: r.error }) }
+  same("5000 lines that fade in are all told", [r.outline?.split("\n").length, r.unfinished], [5000, undefined])
+  await a.ask({ do: "close", tab })
+
+  tab = await open("/slow?n=40000")
+  from = performance.now(); r = await a.ask({ do: "read", tab, limit: 1e6 })
+  cost["a page that takes too long"] = { firstMs: Math.round(performance.now() - from), lines: r.outline?.split("\n").length, ...(r.error && { error: r.error }) }
+  same("a page that takes too long is told as far as it was read, and the answer says so", [r.unfinished, r.outline?.startsWith("# Slow"), r.outline?.includes("The end"), r.next], [true, true, false, undefined])
+  r = await a.ask({ do: "read", tab, selector: "#end" })
+  same("and one part of it can be read", [bare(r.outline ?? ""), r.unfinished], ["The end", undefined])
+  await a.ask({ do: "close", tab })
 
   tab = await open("/heavy")
   await measure("heavy page, first part", {})

@@ -79,7 +79,7 @@ pub fn tools() -> Vec<Tool> {
             field("find", .Text { least: 1, most: 200 }, false, "Only the lines with this text, such as one row of a long table")
             field("full", .Flag, false, "true to get long texts whole, and where every link leads")
         ],
-            "Get the outline of a page, with a handle for each element. Look for something on a long page with `find`. If there is more, the answer has `next`. A handle works until its page is left. Long texts are cut, and links do not all say where they lead, unless you ask for `full` or for one element. A frame marked as refused is off limits: do not try to read it another way.")
+            "Get the outline of a page, with a handle for each element. Look for something on a long page with `find`. If there is more, the answer has `next`. `unfinished: true` means that the page took too long: read one element of it instead. A handle works until its page is left. Long texts are cut, and links do not all say where they lead, unless you ask for `full` or for one element. A frame marked as refused is off limits: do not try to read it another way.")
         tool("wait", true, false, true, [tab(), field("for", .Until, true, "\"load\", \"user\" for a tab that you have handed over, or an element or a text to wait for")],
             "Wait until a page has loaded, until an element or a text is there, or until the user gives a tab back (`back: true`; at `waiting: true` they still have it, so wait again). `met: false` or `timeout` means that it did not come in time; read the page to see why.")
         tool("screenshot", true, false, true, [tab(), field("format", .Format, true, "png is exact, jpeg is smaller")],

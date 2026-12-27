@@ -72,16 +72,16 @@ namespace Page {
   }
 
   export async function run(ask: Ask): Promise<Answer> {
-    if (ask.do === "read") { const part = read(ask); return "problem" in part ? part : { part } }
+    if (ask.do === "read") { const part = still(() => read(ask)); return "problem" in part ? part : { part } }
     if (ask.do === "seen") return { changed: seen() }
     if (ask.do === "disarm") return disarm()
     if (ask.do === "user") { const needs = onlyUser(); return needs ? { needs } : {} }
     if (ask.do === "mark") { markSecrets(); return {} }
     if (ask.do === "outward") return outward(ask.index!, ask.at!)
     if (ask.do === "masks") return masks()
-    if (ask.do === "cookies") return cookieBox()
+    if (ask.do === "cookies") return still(cookieBox)
     if (ask.do === "around") return around(ask.index!, ask.boxes!)
-    if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && textOf(body, [], Infinity).includes(clean(ask.value, Infinity)) } }
+    if (ask.do === "text") { const body = all(document, "body,frameset")[0]; return { there: !!body && still(() => textOf(body, [], Infinity)).includes(clean(ask.value, Infinity)) } }
     const el = (ask.do === "checked" && chosenBy(ask)) || find(ask)
     if (!(el instanceof Element) && ask.do === "find" && document.readyState === "loading") return { ...el, early: true }
     if (!(el instanceof Element)) return ask.do === "checked" ? no("failed", "the choice was made, but the page replaced the element, so the outcome is unknown; read it again") : el

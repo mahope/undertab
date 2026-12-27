@@ -190,6 +190,8 @@ export function scene(url, port) {
     case "/outline-frame": return { title: `frame ${q.get("n")}`, body: `<p>text in ${q.get("n")} frame</p><input aria-label="Field in ${q.get("n")}" value=${q.get("n")}-value>`, script: "" }
     case "/fading": return fading
     case "/fades": return { title: "fades", body: `<style>@keyframes in{from{opacity:0}}p{animation:in 9s step-end}</style>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<p>Line ${i}</p>`).join("")}`, script: "" }
+    // Every field looks through every label for its own, so this one takes long however it is read.
+    case "/slow": return { title: "slow", body: `<h1>Slow</h1>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<label for=f${i}>Field ${i}</label><input id=f${i}>`).join("")}<p id=end>The end</p>`, script: "" }
     case "/hostile": return hostile
     case "/press": case "/press/two": return press
     case "/swap": return swap(q.get("on"))
