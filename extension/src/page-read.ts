@@ -128,7 +128,7 @@ namespace Page {
    * do not say where they lead. `find`: only lines with this text, whole, and the heading each one stands under. `since`:
    * the number of an earlier look, to be told only what is new if that is shorter. `silent`: only looks.
    */
-  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean }): Part | Problem {
+  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean; within?: number }): Part | Problem {
     forget()
     for (const root of inner.roots) if (!root.isConnected) inner.roots.delete(root)
     const only = ask.ref || ask.selector ? find(ask) : null
@@ -145,7 +145,7 @@ namespace Page {
     const named = new Map<string, string>()
     /** The row that is gone through now, if it can be kept. */
     let keeping: { plain: boolean; links: Kept["links"] } | null = null
-    const until = performance.now() + READ_MS
+    const until = performance.now() + (ask.within ?? READ_MS)
     let late = false as boolean
     heedRows()
 

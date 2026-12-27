@@ -29,7 +29,7 @@ const M = [
   ["a fade out that comes later hides what is there now", "outline", [], "page-dom.js", / \|\| \(seen && time\.progress === null\)/, ""],
   ["the name of a dialog that is not seen is told", "outline", [], "page-read.js", /quiet < 2 && \(tag === "dialog"/, "(tag === \"dialog\""],
   ["the name of a closed dialog is told", "outline", [], "page-read.js", /seen && quiet < 2 && \(tag === "dialog"/, "quiet < 2 && (tag === \"dialog\""],
-  ["what is around a slot does not count", "cookies", [], "page-dom.js", /(function shows[^]*?)at = Page\.over\(at\)/, "$1at = Page.up(at)"],
+  ["what is around a slot does not count", "cookies", [], "page-dom.js", /(function shows[^]*?)at = Page\.over\(at\)/, (_, before) => `${before}at = Page.up(at)`],
   ["a box in what is not seen is answered", "cookies", [], "page-dom.js", /if \(!Page\.fadesIn\(at\)\)\s*return false;/, ""],
   ["a box about cookies that fades in is not seen", "cookies", [], "page-cookies.js", /if \(!Page\.shows\(el\)\)/, "if (!Element.prototype.checkVisibility.call(el, { opacityProperty: true }))"],
   ["every element is asked for its animations", "outline", [], "page-dom.js", /if \(!moving\)/, "if (true)"],
@@ -348,6 +348,10 @@ const FAILS = {
 const PARTS = 20
 if (process.argv[2] === "applied") {
   // Without a browser: does every one still fit the code?
+  // A `$1` in a text is put in as it stands, and then the whole file is broken and not the one rule.
+  const literal = M.filter(([, , , , , to]) => typeof to === "string" && /\$[1-9&]/.test(to))
+  for (const [name] of literal) console.log(`A TEXT WITH $: ${name}`)
+  if (literal.length) process.exit(1)
   const past = M.filter(([, , , file, from, to]) => { const was = fs.readFileSync(path.resolve(import.meta.dirname, "../../extension/dist", file), "utf8"); return was.replace(from, typeof to === "function" ? to : () => to) === was })
   for (const [name] of past) console.log(`NOT APPLIED: ${name}`)
   console.log(`${M.length - past.length} of ${M.length} fit the code`)
