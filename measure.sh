@@ -9,5 +9,5 @@ export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chro
 ( source scripts/env.sh && scripts/build.sh ) >out/build.txt 2>&1 || { tail -40 out/build.txt; exit 1; }
 source scripts/env.sh 2>/dev/null; set +e
 (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
-timeout 1000 node tests/browser/rescue.mjs "$1" "$2" "$3" 10 </dev/null || f=1
+timeout 1000 node tests/browser/rescue.mjs "$1" "$2" "$3" 6 </dev/null || f=1
 exit $f

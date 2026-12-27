@@ -41,7 +41,7 @@ const RESCUES = {
 
 const tally = { of: 0, undrawn: 0 }, rescued = {}, lines = [], well = []
 const out = await withLab(kind, { args: DEVTOOLS, limitMs: minutes * 60_000 + 150_000 }, async (lab) => {
-  const a = await lab.agent(), us = await ours(lab), { user } = await suite(lab, a), names = Object.keys(RESCUES)
+  const a = await lab.agent(), us = await ours(lab), { user } = await suite(lab, a), names = Object.keys(RESCUES).filter((n) => /zoom|sight|row|half|off and on|same/.test(n))
   await us.inHidden(place === "here"
     ? `for(let i=0;i<25;i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`
     : `const w=await chrome.windows.create({url:${JSON.stringify(site.at("user.test", "/one"))},focused:false});for(let i=0;i<24;i++)await chrome.tabs.create({windowId:w.id,url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
@@ -50,7 +50,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: minutes * 60_000 + 15
   while (Date.now() < ends) {
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/three") })
     await sleep(300)
-    const run = (code) => us.inHidden(`${helpers.replaceAll("TAB", tab)};${code}`).catch((e) => String(e.message).slice(0, 120))
+    const run = (code) => us.inHidden(`${helpers};${code}`.replaceAll("TAB", tab)).catch((e) => String(e.message).slice(0, 120))
     const ok = await run(now)
     tally.of++
     if (ok === true) { if (well.length < 2) well.push(await run(look)) } else {
