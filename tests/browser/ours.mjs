@@ -63,6 +63,13 @@ export async function ours(lab) {
     await p.until("document.readyState==='complete'", name)
     return p
   }
+  /** What a window of ours says to the worker, and the answer. */
+  const tell = async (type, fields = {}) => {
+    hidden ??= await page("panel.html#test")
+    const r = await hidden.run(`return chrome.runtime.sendMessage(${JSON.stringify({ type, ...fields })})`)
+    if (!r?.ok) throw new Error(`${type}: ${r?.problem ?? "no answer"}`)
+    return r.value
+  }
   return {
     page,
     /** The page that opens under the icon or at start, if it is there. */
@@ -70,12 +77,12 @@ export async function ours(lab) {
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
-    /** What a window of ours says to the worker, and the answer. */
-    tell: async (type, fields = {}) => {
-      hidden ??= await page("panel.html#test")
-      const r = await hidden.run(`return chrome.runtime.sendMessage(${JSON.stringify({ type, ...fields })})`)
-      if (!r?.ok) throw new Error(`${type}: ${r?.problem ?? "no answer"}`)
-      return r.value
+    tell,
+    /** Our windows load again when the language changes, also the one that asks for it here, and that may be before it
+        has its answer. So what counts is that it has come back in the language `shown`, and it can be asked again. */
+    language: async (language, shown = language) => {
+      await tell("setLanguage", { language }).catch((e) => { if (!/navigated or closed|context was destroyed/.test(e.message)) throw e })
+      await hidden.until(`document.readyState==='complete'&&document.documentElement.lang===${JSON.stringify(shown)}`, `our windows in ${shown}`)
     },
     /** After the browser or the extension has started again. */
     again: async () => { close(); hidden = undefined; ({ send, events, close } = await devtools(lab)) },

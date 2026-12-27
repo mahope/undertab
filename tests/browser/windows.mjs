@@ -133,7 +133,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await page.run("const l=document.querySelector('#language');l.value='da';l.dispatchEvent(new Event('change',{bubbles:true}))")
   for (const p of [page, past]) await p.until("document.documentElement.lang==='da'&&document.querySelector('#agent-list li,.task')")
   same("the windows change language when the user says so", [await page.run("return document.querySelector('h1').textContent"), await past.run("return document.querySelector('h1').textContent")], ["Indstillinger", "Historik"])
-  await us.tell("setLanguage", { language: "auto" }); await page.until("document.documentElement.lang==='en'&&document.querySelectorAll('#agent-list li').length===2")
+  await us.language("auto", "en"); await page.until("document.documentElement.lang==='en'&&document.querySelectorAll('#agent-list li').length===2")
 
   // A new key, and the end of an agent.
   const sure = async (which) => { await page.run(`const f=${form};f.querySelector('details').open=true;for(const i of [1-${which},${which},${which}])f.querySelectorAll('.apart>button')[i].click();if(f.querySelectorAll('.sure').length!==1)throw new Error('asked more than once');f.querySelector('.sure button.stop').click()`) }

@@ -93,8 +93,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
     await check(p, `${name}, 320 wide`)
     await p.send("Emulation.clearDeviceMetricsOverride")
   }
-  const danish = async (p, until) => { await us.tell("setLanguage", { language: "da" }); await p.until(`document.documentElement.lang==='da'&&${until}`) }
-  const english = () => us.tell("setLanguage", { language: "en" })
+  const danish = async (p, until) => { await us.language("da"); await p.until(`document.documentElement.lang==='da'&&${until}`) }
+  const english = () => us.language("en")
   /** Everything can be reached with the keyboard, and it shows where one is. */
   const keys = async (p, name) => {
     await p.send("Page.bringToFront"); await p.send("Emulation.setFocusEmulationEnabled", { enabled: true }); await sleep(200)

@@ -52,10 +52,11 @@ const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-f
     cases[`a picture as ${format}`] = { pass: p.mime === `image/${format}` && rgb.length === p.width * p.height * 3 && green > rgb.length / 3 * 0.9, answer: p.error ?? `${p.width} x ${p.height}`, kilobytes: Math.round((p.data?.length ?? 0) * 0.75 / 1024) }
   }
   // Vivaldi now and then never draws a tab with frames in frames. Then an agent opens the address again, as it is told.
+  // It has been seen twice in a row there, so it gets one try more. `undrawn` has every time that it happened.
   const undrawn = []
   const covered = async (name, place, { seen = false } = {}) => {
     let p = await shoot(typeof place === "string" ? await open("shop.test", place) : place)
-    if (typeof place === "string" && /does not draw/.test(p.message)) { undrawn.push(name); p = await shoot(await open("shop.test", place)) }
+    for (let more = kind === "vivaldi" ? 2 : 1; more && typeof place === "string" && /does not draw/.test(p.message); more--) { undrawn.push(name); p = await shoot(await open("shop.test", place)) }
     const rgb = p.error ? Buffer.alloc(0) : dots(p), left = count(rgb, pink)
     cases[name] = { pass: !p.error && (seen ? left > 100 : left === 0 && count(rgb, black) > 300), answer: p.message ?? "ok", readable: left, covered: count(rgb, black) }
     if (!cases[name].pass && p.data) fs.mkdirSync("build/results", { recursive: true }), fs.writeFileSync(`build/results/${kind}-picture-${name.replace(/\W+/g, "-")}.png`, Buffer.from(p.data, "base64"))
