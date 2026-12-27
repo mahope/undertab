@@ -52,7 +52,7 @@ const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a), cost = {}
   const open = async (path) => (await a.must({ do: "open", url: site.url + path })).tab
   const bare = (text) => text.replace(/\[[a-z0-9]{6}-\d+\]/g, "[*]")
-  const same = (name, got, want) => { cases[name] = { pass: got === want, ...(got !== want && { got, want }) } }
+  const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[name] = { pass, ...(!pass && { got, want }) } }
   /** The page's own text, and that of each frame, which begins with the frame's handle. */
   const split = ({ outline }) => outline.split(/\n(?=\[[a-z0-9]{6}\] frame )/)
   const refOf = (text, what) => text.match(new RegExp(`\\[([a-z0-9]{6}-\\d+)\\] ${what}`))?.[1]

@@ -312,6 +312,8 @@ async function readable(target: Target, frames: (Frame & { why: string | undefin
 /** The same form as an element's line, so that a frame's handle is found where its text is. */
 const headOf = (frame: Frame, title: string) => (frame.path === "" ? "" : `[${frame.nonce}] frame ${frame.path ?? ""} "${title.replaceAll('"', "'")}"\n`)
 
+/** Less than `LOOK_MS`, after which nobody waits for it any more. */
+const NEWS_MS = 2500
 /**
  * What to say of a page after something was done: all of it when it is another than in `before`, up to `limit`
  * characters, otherwise what is new. `silent`: nothing is said, and it only counts as seen. `find`: of all of it only the
@@ -324,7 +326,7 @@ export async function readNews(target: Target, frames: (Frame & { why: string | 
   for (const frame of open) {
     if (frame.path !== "" && left < 200) { if (!compared) next ??= `${frame.nonce}.0`; unseen = true; break }
     const since: number | undefined = known && (compared || frame.path === "") ? known.numbers.get(frame.nonce!) : undefined
-    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, ...(silent && { silent }), ...(find && { find }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
+    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, within: NEWS_MS, ...(silent && { silent }), ...(find && { find }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
     if (!part) continue
     if (part.unfinished) unfinished = true
     if (part.look === undefined) unseen = true

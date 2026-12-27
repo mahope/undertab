@@ -17,6 +17,8 @@ namespace Page {
     full?: boolean
     since?: number
     silent?: boolean
+    /** Milliseconds after which it is to answer with what it has. */
+    within?: number
     token?: string
     /** For a click: a point from the element's corner. */
     position?: { x: number; y: number }
