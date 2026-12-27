@@ -7,7 +7,7 @@ const PAGE = "chrome-extension://us/helper.html", sleep = (ms) => new Promise((o
 /** `rows` has the addresses of the tabs in each window. A tab gets another id after a moment, as in Vivaldi. */
 function browser(rows = { 1: ["a", "b"] }) {
   let ids = 0
-  const state = { tabs: Object.entries(rows).flatMap(([w, urls]) => urls.map((url) => ({ id: ++ids, windowId: Number(w), url }))), made: [], removed: [], most: 0 }
+  const state = { tabs: Object.entries(rows).flatMap(([w, urls]) => urls.map((url) => ({ id: ++ids, windowId: Number(w), url }))), made: [], removed: [], lives: [] }
   const hang = () => new Promise(() => {})
   globalThis.chrome = {
     runtime: { getURL: (name) => `chrome-extension://us/${name}` },
@@ -18,15 +18,18 @@ function browser(rows = { 1: ["a", "b"] }) {
         if (state.no) throw new Error("no")
         const tab = { id: ++ids, windowId: what.windowId, pendingUrl: what.url }
         state.made.push({ ...what }); state.tabs.push(tab)
-        state.most = Math.max(state.most, state.tabs.filter((t) => t.pendingUrl === PAGE).length)
+        tab.at = Date.now()
+        const said = { ...tab }
         setTimeout(() => { tab.id = ++ids }, 30)
-        return state.silent ? hang() : { ...tab }
+        await sleep(100)
+        return state.silent ? hang() : said
       },
       remove: async (id) => {
+        if (state.stuck) return hang()
         if (state.refuse > 0) { state.refuse--; throw new Error("Tabs cannot be edited right now (user may be dragging a tab).") }
         const t = state.tabs.find((t) => t.id === id)
         if (!t) throw new Error(`No tab with id: ${id}`)
-        state.removed.push(t.pendingUrl ?? t.url); state.tabs = state.tabs.filter((x) => x !== t)
+        state.removed.push(t.pendingUrl ?? t.url); state.lives.push(Date.now() - t.at); state.tabs = state.tabs.filter((x) => x !== t)
       },
     },
   }
@@ -37,22 +40,23 @@ let copy = 0
 const fresh = () => import(`../extension/dist/redraw.js?${++copy}`)
 const urls = (b) => b.tabs.map((t) => t.pendingUrl ?? t.url)
 
-test("an empty tab comes last in the row and behind, stays for a moment, and is the only one to go", async () => {
+test("an empty tab comes last in the row and behind, goes as soon as the browser says that it came, and is the only one to go", async () => {
   const b = browser(), { redraw } = await fresh(), done = redraw(1)
-  await sleep(200)
+  await sleep(50)
   assert.deepEqual([urls(b), b.made], [["a", "b", PAGE], [{ windowId: 1, index: 2, url: PAGE, active: false }]])
   await done
   assert.deepEqual([urls(b), b.removed], [["a", "b"], [PAGE]])
+  assert.ok(b.lives[0] < 200, String(b.lives))
 })
 
 test("one does for all that wait in a window, and who comes while it is there gets the next", async () => {
   const b = browser({ 1: Array.from({ length: 40 }, (_, i) => `t${i}`), 2: ["x"] }), { redraw } = await fresh(), from = Date.now()
   const first = Promise.all(b.tabs.slice(0, 20).map((t) => redraw(t.id))).then(() => Date.now() - from)
-  await sleep(150)
+  await sleep(50)
   const later = Promise.all([...b.tabs.slice(20, 40), b.tabs[40]].map((t) => redraw(t.id))).then(() => Date.now() - from)
   const waits = [await first, await later]
   assert.deepEqual(b.made.map((m) => m.windowId).sort(), [1, 1, 2])
-  assert.ok(waits[0] < 600 && waits[1] < 1000, String(waits))
+  assert.ok(waits[0] < 500 && waits[1] < 900, String(waits))
   assert.equal(b.tabs.length, 41)
   await redraw(b.tabs[0].id)
   assert.equal(b.made.length, 4, "and it can be done again")
@@ -78,7 +82,21 @@ test("a call that has ended waits for nothing, and the empty tab goes all the sa
   assert.equal(b.made.length, 1)
 })
 
+test("one window's empty tab stays its time while another window's goes", async () => {
+  const b = browser({ 1: ["a"], 2: ["b"] }), { redraw } = await fresh(), first = redraw(1)
+  await sleep(50)
+  await Promise.all([first, redraw(2)])
+  assert.deepEqual(urls(b), ["a", "b"])
+  assert.ok(b.lives.length === 2 && b.lives.every((ms) => ms > 95), String(b.lives))
+})
+
 test("no call waits longer than four seconds, and none fails for it", async () => {
+  const slow = browser(), { redraw: again } = await fresh(), start = Date.now()
+  slow.silent = slow.stuck = true
+  const first = again(1)
+  await sleep(100)
+  await Promise.all([first, again(2)])
+  assert.ok(Date.now() - start > 3800 && Date.now() - start < 4500, `${Date.now() - start} ms`)
   const b = browser(), { redraw } = await fresh(), from = Date.now()
   b.hang = true
   await Promise.all([redraw(1), redraw(2)])

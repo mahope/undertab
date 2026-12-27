@@ -12,7 +12,7 @@ const site = await serve({
   "/inner": () => "<title>inner</title><h1>Pay here</h1>",
 })
 
-const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab) => {
+const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on_startup: 1 } }, limitMs: 160_000 }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab), { cases, user } = await suite(lab, a)
   const row = () => us.inHidden("return (await chrome.tabs.query({})).sort((a,b)=>a.windowId-b.windowId||a.index-b.index).map((t)=>[t.windowId,t.id,t.active,t.pinned,t.groupId])")
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y)
@@ -28,12 +28,25 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     const known=new Set((await chrome.tabs.query({})).map((t)=>t.id)),say=(what)=>(id)=>{if(known.has(id?.tabId??id))events.push(what)};
     for(const [e,what] of [["onMoved","moved"],["onRemoved","removed"],["onDetached","detached"],["onActivated","activated"]])chrome.tabs[e].addListener(say(what));
     chrome.tabs.onUpdated.addListener((id,c)=>{if(known.has(id)&&(c.status||c.url||"pinned" in c||"groupId" in c))events.push("updated "+JSON.stringify(c))});
-    const from=performance.now(),done=redraw(${many[0]});
-    while(!there&&performance.now()-from<2000){const all=await chrome.tabs.query({windowId:(await chrome.tabs.get(${many[0]})).windowId}),h=all.find((t)=>own(t.pendingUrl||t.url));if(h)there={last:h.index===all.length-1,active:h.active,of:all.length}}
-    await done;return {there,events,ms:Math.round(performance.now()-from),left:(await chrome.tabs.query({})).filter((t)=>own(t.pendingUrl||t.url)).length}`)
-  cases["it comes last and behind, and goes"] = { pass: seen.there?.last && !seen.there.active && seen.left === 0, ...seen }
+    chrome.tabs.onCreated.addListener((t)=>{if(own(t.pendingUrl||t.url))there??={at:t.index,active:t.active}});
+    const of=(await chrome.tabs.query({windowId:(await chrome.tabs.get(${many[0]})).windowId})).length,from=performance.now(),done=redraw(${many[0]});
+    await done;return {there,of,events,ms:Math.round(performance.now()-from),left:(await chrome.tabs.query({})).filter((t)=>own(t.pendingUrl||t.url)).length}`)
+  cases["it comes last and behind, and goes"] = { pass: seen.there?.at === seen.of && !seen.there.active && seen.left === 0, ...seen }
   cases["no other tab is moved, loaded, closed or brought to the front"] = { pass: !seen.events.length && same(before, await row()), events: seen.events }
 
+  if (kind === "vivaldi") {
+    // What the user gets back with Ctrl+Shift+T is their own tab. The browser's own window can read the list.
+    const ui = await us.attach((await us.targets()).find((t) => /^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli\/.*window\.html/.test(t.url)).targetId)
+    let left = 0, last = ""
+    for (let i = 0; i < 20; i++) {
+      await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]})`)
+      await sleep(200)
+      const top = await ui.run("const [s]=await chrome.sessions.getRecentlyClosed({maxResults:1});return JSON.stringify([s?.tab?.sessionId,s?.tab?.url])")
+      if (top !== last && top.includes("helper.html")) left++
+      last = top
+    }
+    cases["the browser's list of closed tabs is the user's own"] = { pass: left <= 1, of: 20, left }
+  }
   for (let i = 0; i < 23; i++) many.push(await mine())
   await sleep(1000)
   const full = await row(), shoot = async () => {
@@ -54,11 +67,13 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   }
   cases["every tab is where it was"] = { pass: same(full, await row()) }
 
-  // The browser ends while one is there. Whether it opens its tabs again or not, none is left.
+  // The browser ends while one is there, and opens its tabs again.
   await us.inHidden(`await chrome.tabs.create({url:"/helper.html",active:false});await new Promise((ok)=>setTimeout(ok,200))`)
   await lab.restart(); await us.again()
+  const back = () => us.inHidden(`return (await chrome.tabs.query({})).filter((t)=>(t.pendingUrl||t.url).endsWith("/one")).length`)
+  await until(async () => await back() >= 16, "the user's tabs from before", 10_000).catch(() => {})
   const helpers = () => us.inHidden(`return (await chrome.tabs.query({})).filter((t)=>(t.pendingUrl||t.url).endsWith("/helper.html")).length`)
-  cases["none is left after the browser was closed meanwhile"] = { pass: await until(async () => await helpers() === 0, "it to go", 10_000).then(() => true, () => false) }
+  cases["none is left after the browser was closed meanwhile"] = { pass: await back() >= 16 && await until(async () => await helpers() === 0, "it to go", 10_000).then(() => true, () => false), back: await back() }
   return { kind, version: lab.version, load: load(), user: told, cases }
 })
 report(out)

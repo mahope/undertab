@@ -1,13 +1,14 @@
 /**
  * With more than about ten tabs open Vivaldi may not draw one, above all if it has frames from other sites. It does
- * when another tab comes and goes. So an empty tab of ours is opened last in the row, behind the others, and closed
- * after a moment. No other tab is touched: one that is moved can end in a stack of the user's, and Vivaldi tells no
+ * when another tab comes and goes. So an empty tab of ours is opened last in the row, behind the others, and closed at
+ * once, before its page is there: then the browser does not keep it in its list of closed tabs, where the user looks for
+ * their own. Now and then once is too short, and the caller asks again. No other tab is touched: one that is moved can end in a stack of the user's, and Vivaldi tells no
  * extension of those. Only for a tab of an agent that has just not been drawn.
  */
 
 const PAGE = "helper.html"
-/** How long the empty tab stays. Its page closes itself later, should nobody else. */
-const STAY_MS = 300
+/** What the browser gets to show that it has gone. */
+const AFTER_MS = 100
 /** The browser gets this long for each thing it is asked, and a call waits no longer than this for all of it. */
 const ANSWER_MS = 2000, PATIENCE_MS = 4000
 
@@ -40,12 +41,13 @@ async function comeAndGo(windowId: number, it: Round): Promise<void> {
   try {
     const { length } = await within(ANSWER_MS, chrome.tabs.query({ windowId }))
     it.came = true
-    await within(ANSWER_MS, chrome.tabs.create({ windowId, index: length, url: chrome.runtime.getURL(PAGE), active: false }))
-    await pause(STAY_MS)
+    const { id } = await within(ANSWER_MS, chrome.tabs.create({ windowId, index: length, url: chrome.runtime.getURL(PAGE), active: false }))
+    await within(ANSWER_MS, chrome.tabs.remove(id!)).catch(() => {}) // Vivaldi may have given it another id. The next line finds it.
   } finally { await closeHelpers(windowId) }
+  await pause(AFTER_MS)
 }
 
-/** Closes the empty tabs, also one that is left from before the browser or the worker ended. By their address: Vivaldi gives a new tab another id. */
+/** Closes the empty tabs, also one that is left from before the browser or the worker ended. By their address, and the page closes itself later, should nobody else. */
 export async function closeHelpers(windowId?: number): Promise<void> {
   const mine = chrome.runtime.getURL(PAGE)
   for (let tries = 0; tries < 10; tries++) {

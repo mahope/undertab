@@ -776,7 +776,8 @@ answerPages()
 endCode()
 watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
 void discardOld().catch(() => {})
-void closeHelpers().catch(() => {})
+// The browser may open its tabs again a while after the worker has started.
+for (const ms of [0, 5000]) setTimeout(() => void closeHelpers().catch(() => {}), ms)
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.
