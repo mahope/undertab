@@ -85,7 +85,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "not_found: the page has changed since this reference was read; read it again", [])
 
   tab = await open("/fading")
-  same("what fades in is told, and what stays unseen is not", bare((await a.must({ do: "read", tab })).outline), FADING)
+  same("what fades in is told, and what stays unseen is not", bare((await a.ask({ do: "read", tab })).outline ?? ""), FADING)
 
   tab = await open("/rows?n=300")
   const measure = async (name, request) => {
