@@ -46,6 +46,7 @@ Every message between client and extension has `"v": 4`. The extension answers a
 |---|---|
 | 2 | `steps`. `find` and `full` in `read`, which cuts long texts and leaves out where most links lead unless asked. Answers tell what is on the page after the call. The line that is signed still begins with `undertab-call-1`: what is signed has not changed |
 | 3 | `steps` fills in the other fields after one that cannot be, where version 2 ended at the first failure. The error then has `failed`, `also` and `skipped`. The program and the extension have to be updated together |
+| 4 | `patienceMs` in `handoff` and `wait` |
 
 ## A connection
 
