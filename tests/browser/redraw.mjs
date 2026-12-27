@@ -1,0 +1,65 @@
+// The empty tab that makes Vivaldi draw another, in the browser itself: it comes last and behind and goes again, no
+// other tab is moved, loaded or put in or out of a group, and how long many agents wait. When the browser does not do
+// as it is told is in tests/redraw.test.mjs, and Vivaldi's stacks in stacks.mjs. node redraw.mjs <vivaldi|chrome>
+import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
+import { serve } from "./own-site.mjs"
+
+const [kind] = process.argv.slice(2)
+const site = await serve({
+  "/one": () => "<title>one</title><h1>A page of the user's</h1>",
+  "/shop": (u) => `<title>shop</title><h1>Shop</h1><iframe width=500 height=300 src="http://pay.test:${u.port}/inner"></iframe>`,
+  "/inner": () => "<title>inner</title><h1>Pay here</h1>",
+})
+
+const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab) => {
+  const a = await lab.agent(), us = await ours(lab), { cases, user } = await suite(lab, a)
+  const row = () => us.inHidden("return (await chrome.tabs.query({})).sort((a,b)=>a.windowId-b.windowId||a.index-b.index).map((t)=>[t.windowId,t.id,t.active,t.pinned,t.groupId])")
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y)
+  const mine = async () => (await a.must({ do: "open", url: site.at("shop.test", "/shop") })).tab
+  await us.inHidden(`for(let i=0;i<16;i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
+  await sleep(1500)
+  const many = [await mine()]
+  await us.inHidden(`const t=(await chrome.tabs.query({})).filter((t)=>t.url.endsWith("/one"));await chrome.tabs.update(t[0].id,{pinned:true});await chrome.tabs.move(${many[0]},{index:5});if(${kind === "chrome"}){await chrome.tabs.group({tabIds:[t[8].id,t[9].id]});await chrome.tabs.group({tabIds:[t[14].id,t[15].id]})}`)
+  await sleep(800)
+
+  const before = await row()
+  const seen = await us.inHidden(`const {redraw}=await import("/redraw.js"),events=[],own=(u)=>!!u&&u.endsWith("/helper.html");let there=null,extra=new Set();
+    const known=new Set((await chrome.tabs.query({})).map((t)=>t.id)),say=(what)=>(id)=>{if(known.has(id?.tabId??id))events.push(what)};
+    for(const [e,what] of [["onMoved","moved"],["onRemoved","removed"],["onDetached","detached"],["onActivated","activated"]])chrome.tabs[e].addListener(say(what));
+    chrome.tabs.onUpdated.addListener((id,c)=>{if(known.has(id)&&(c.status||c.url||"pinned" in c||"groupId" in c))events.push("updated "+JSON.stringify(c))});
+    const from=performance.now(),done=redraw(${many[0]});
+    while(!there&&performance.now()-from<2000){const all=await chrome.tabs.query({windowId:(await chrome.tabs.get(${many[0]})).windowId}),h=all.find((t)=>own(t.pendingUrl||t.url));if(h)there={last:h.index===all.length-1,active:h.active,of:all.length}}
+    await done;return {there,events,ms:Math.round(performance.now()-from),left:(await chrome.tabs.query({})).filter((t)=>own(t.pendingUrl||t.url)).length}`)
+  cases["it comes last and behind, and goes"] = { pass: seen.there?.last && !seen.there.active && seen.left === 0, ...seen }
+  cases["no other tab is moved, loaded, closed or brought to the front"] = { pass: !seen.events.length && same(before, await row()), events: seen.events }
+
+  for (let i = 0; i < 23; i++) many.push(await mine())
+  await sleep(1000)
+  const full = await row(), shoot = async () => {
+    const from = performance.now()
+    return Promise.all(many.map(async (t) => { const r = await a.ask({ do: "screenshot", tab: t, format: "png" }); return [r.error ? `${r.error}: ${r.message}` : "ok", Math.round(performance.now() - from)] }))
+  }
+  const shots = await shoot(), longest = (list) => Math.max(...list.map(([, ms]) => ms))
+  cases["pictures of twenty-four tabs at once"] = { pass: shots.every(([r]) => r === "ok"), longest: longest(shots), shots }
+  const told = await user()
+  if (kind === "vivaldi") {
+    // The longest that agents can come to wait: none of these can be drawn at all. Vivaldi draws nothing in a minimized
+    // window. That takes the user's focus, so nobody types from here on.
+    const windows = (state) => us.inHidden(`for(const w of await chrome.windows.getAll())await chrome.windows.update(w.id,{state:"${state}"})`)
+    await windows("minimized"); await sleep(1000)
+    const waited = await shoot()
+    await windows("normal"); await sleep(1000)
+    cases["twenty-four that cannot be drawn get their answer within nine seconds"] = { pass: longest(waited) < 9000 && waited.every(([r]) => r === "ok" || r.startsWith("failed: the browser does not draw")), longest: longest(waited), waited }
+  }
+  cases["every tab is where it was"] = { pass: same(full, await row()) }
+
+  // The browser ends while one is there. Whether it opens its tabs again or not, none is left.
+  await us.inHidden(`await chrome.tabs.create({url:"/helper.html",active:false});await new Promise((ok)=>setTimeout(ok,200))`)
+  await lab.restart(); await us.again()
+  const helpers = () => us.inHidden(`return (await chrome.tabs.query({})).filter((t)=>(t.pendingUrl||t.url).endsWith("/helper.html")).length`)
+  cases["none is left after the browser was closed meanwhile"] = { pass: await until(async () => await helpers() === 0, "it to go", 10_000).then(() => true, () => false) }
+  return { kind, version: lab.version, load: load(), user: told, cases }
+})
+report(out)
+site.close()
