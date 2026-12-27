@@ -56,6 +56,18 @@ test("a message says that an agent waits and why, and nothing of the site, the p
   assert.equal(got[1].body.text, "2 things are waiting for you in your browser.")
 })
 
+test("things that come at once are told of in one message, also when the clock moves on between them", async (t) => {
+  await fresh("/a")
+  const m = new Messenger(100), real = Date.now, from = real()
+  let looks = 0
+  t.after(() => { Date.now = real })
+  Date.now = () => from + 30 * looks++
+  m.show(status({ handovers: [lent], questions: [{ ask: 1, site: "bank.example" }], knocks: [{ knock: 2, agent: "x" }] }))
+  Date.now = real
+  await wait(400)
+  assert.deepEqual(got.map((g) => g.body.text), ["3 things are waiting for you in your browser."])
+})
+
 test("each thing has a minute of its own, whatever else waits or was answered meanwhile", async () => {
   await fresh("/a")
   const m = new Messenger(200), other = { ...lent, tab: 8, since: 6 }
