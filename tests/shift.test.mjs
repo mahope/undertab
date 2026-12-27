@@ -39,28 +39,31 @@ async function trial(rows, facts, meanwhile = () => {}) {
   return { ...b, away }
 }
 
-test("it changes places with the one after it, or the one before if it is the last, and comes back", async () => {
+test("it goes to the end, or to the front if it is last, and comes back", async () => {
   const last = await trial({ 1: [1, 2, 3, 9] })
-  assert.deepEqual([last.away[1], last.rows[1]], [[1, 2, 9, 3], [1, 2, 3, 9]])
+  assert.deepEqual([last.away[1], last.rows[1]], [[9, 1, 2, 3], [1, 2, 3, 9]])
   const among = await trial({ 1: [1, 9, 2, 3] })
-  assert.deepEqual([among.away[1], among.rows[1]], [[1, 2, 9, 3], [1, 9, 2, 3]])
+  assert.deepEqual([among.away[1], among.rows[1]], [[1, 2, 3, 9], [1, 9, 2, 3]])
 })
 
-test("nothing is moved past a pinned tab, a tab in another group or the one the user looks at, nor when it is that one", async () => {
-  for (const [rows, facts] of [
-    [[1, 9], { 1: { pinned: true } }], [[1, 9, 2], { 1: { groupId: 5 }, 2: { groupId: 6 } }], [[1, 9], { 1: { active: true } }],
-    [[1, 9, 2], { 9: { active: true } }], [[1, 9, 2], { 9: { groupId: 5 } }], [[9], {}],
-  ]) assert.deepEqual((await trial({ 1: [...rows] }, facts)).moves, [], JSON.stringify([rows, facts]))
-  // The other side will do.
-  assert.deepEqual((await trial({ 1: [1, 9, 2] }, { 2: { active: true } })).away[1], [9, 1, 2])
-  assert.deepEqual((await trial({ 1: [1, 2, 9, 3] }, { 2: { groupId: 5 }, 9: { groupId: 5 } })).away[1], [1, 9, 2, 3])
+test("it stays among the pinned tabs or the others and in its group, and never comes in among the user's", async () => {
+  const pinned = { 1: { pinned: true }, 2: { pinned: true } }, group = { 2: { groupId: 5 }, 3: { groupId: 5 }, 9: { groupId: 5 } }
+  for (const [row, facts, away] of [
+    [[1, 2, 3, 9], pinned, [1, 2, 9, 3]], [[1, 9, 2, 3], { ...pinned, 9: { pinned: true } }, [1, 2, 9, 3]],
+    [[1, 9, 2, 3, 4], group, [1, 2, 3, 9, 4]], [[1, 2, 3, 9, 4], group, [1, 9, 2, 3, 4]],
+  ]) {
+    const b = await trial({ 1: [...row] }, facts)
+    assert.deepEqual([b.away[1], b.rows[1]], [away, row])
+  }
+  for (const [row, facts] of [[[1, 9], { 1: { pinned: true } }], [[1, 9, 2], { 9: { active: true } }], [[1, 9, 2], { 9: { groupId: 5 } }], [[9], {}]])
+    assert.deepEqual((await trial({ 1: [...row] }, facts)).moves, [], JSON.stringify([row, facts]))
 })
 
 test("it finds its place when the user closes, opens or moves other tabs meanwhile", async () => {
   const cases = [
-    ["the one it changed places with is closed", (b) => b.close(3), [1, 2, 9, 4]],
+    ["the one that came after it is closed", (b) => b.close(3), [1, 2, 9, 4]],
     ["another one is closed", (b) => b.close(1), [2, 9, 3, 4]],
-    ["the one it changed places with is taken to the front", (b) => b.move(3, 0), [3, 1, 2, 9, 4]],
+    ["the one that came after it is taken to the front", (b) => b.move(3, 0), [3, 1, 2, 9, 4]],
     ["the one before it is taken to the end", (b) => b.move(2, 4), [1, 9, 3, 4, 2]],
     ["a new one comes first", (b) => b.rows[1].unshift(7), [7, 1, 2, 9, 3, 4]],
     ["a new one comes last", (b) => b.rows[1].push(7), [1, 2, 9, 3, 4, 7]],
@@ -84,12 +87,13 @@ test("while the user drags a tab the browser refuses, and it comes back afterwar
 
 test("many at once go one by one, and all come back", async () => {
   const row = [1, 2, 9, 11, 3, 12, 13, 14, 4, 15], b = browser({ 1: [...row] }), shift = await fresh(), from = Date.now()
-  let most = 0
-  const count = setInterval(() => { most = Math.max(most, b.rows[1].filter((id, i) => id !== row[i]).length) }, 20)
-  await Promise.all([9, 11, 12, 13, 14, 15].map((id) => shift(id)))
+  const ids = [9, 11, 12, 13, 14, 15], without = (list, id) => String(list.filter((x) => x !== id))
+  let more = 0
+  const count = setInterval(() => { if (!ids.some((id) => without(b.rows[1], id) === without(row, id))) more++ }, 20)
+  await Promise.all(ids.map((id) => shift(id)))
   clearInterval(count)
   assert.deepEqual(b.rows[1], row)
-  assert.equal(most, 2, "never more than one that has changed places with another")
+  assert.equal(more, 0, "never more than one that is away")
   const ms = Date.now() - from
   assert.ok(ms > 1700 && ms < 3000, `${ms} ms for six`)
 })

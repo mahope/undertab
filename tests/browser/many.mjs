@@ -1,5 +1,5 @@
 // Pictures and real clicks while the user has many tabs open. Vivaldi then does not draw some pages with frames from
-// other sites until the tab has been moved a step and back. Every page must be drawn, and nothing of the user's may
+// other sites until the tab has been moved and come back. Every page must be drawn, and nothing of the user's may
 // have changed. `slow` counts those that took longer than the first try. node many.mjs <vivaldi|chrome>
 import { load, report, sleep, suite, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"

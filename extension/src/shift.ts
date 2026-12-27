@@ -1,7 +1,9 @@
 /**
  * With more than about ten tabs open Vivaldi may not draw one, above all if it has frames from other sites. It does
- * when the tab has been in another place for a moment: back at once is not enough. So it changes places with the one
- * beside it and goes back. Only for a tab of an agent that has just not been drawn.
+ * when the tab has been in another place for a moment: back at once is not enough. So it goes to the end of its row, or
+ * to the front if it is last, and comes back. Never in among the others: Vivaldi takes a tab that comes between two tabs
+ * of a stack into it, for good, and tells no extension which tabs are in one. Only for a tab of an agent that has just
+ * not been drawn.
  */
 
 /** How long it stays in the other place. */
@@ -37,21 +39,23 @@ const rowOf = async (windowId: number) => (await within(ANSWER_MS, chrome.tabs.q
 
 async function step(tab: number, over: () => boolean): Promise<void> {
   const { windowId } = await within(ANSWER_MS, chrome.tabs.get(tab)), row = await rowOf(windowId), it = row.find((t) => t.id === tab)
-  // The other must be in the same group, or the tab could leave its own. Neither may be the one the user looks at.
-  const beside = it && [it.index + 1, it.index - 1].map((at) => row.find((t) => t.index === at)).find((t) => t && !t.active && t.groupId === it.groupId && t.pinned === it.pinned)
-  if (!it || it.active || !beside || over()) return
+  if (!it || it.active) return
+  // It stays among the pinned or the others, and in its group if the browser tells of one.
+  const area = row.filter((t) => t.pinned === it.pinned && (!(it.groupId >= 0) || t.groupId === it.groupId))
+  const there = (area.at(-1) === it ? area[0]! : area.at(-1)!).index
+  if (there === it.index || over()) return
   const before = new Set(row.slice(0, row.indexOf(it)).map((t) => t.id)), after = new Set(row.slice(row.indexOf(it) + 1).map((t) => t.id))
   let ours = true, theirs = false, untold = true
   // The browser may tell of our own move after it has answered, so the first one to that place is not the user's.
   const heard = (id: number, { toIndex }: { toIndex: number }) => {
     if (id !== tab) return
-    if (untold && toIndex === beside.index) untold = false
+    if (untold && toIndex === there) untold = false
     else if (!ours) theirs = true
   }
   chrome.tabs.onMoved.addListener(heard)
   try {
     // If the browser refuses, nothing was moved. No answer in time is no proof of that, so what follows looks for itself.
-    await within(ANSWER_MS, chrome.tabs.move(tab, { index: beside.index })).catch((e: unknown) => { if (!(e instanceof Late)) throw e })
+    await within(ANSWER_MS, chrome.tabs.move(tab, { index: there })).catch((e: unknown) => { if (!(e instanceof Late)) throw e })
     ours = false
     await pause(STAY_MS)
     for (const from = Date.now(); Date.now() - from < RETURN_MS; await pause(AGAIN_MS)) try {
