@@ -35,7 +35,7 @@ const RESCUES = {
 }
 
 const tally = {}, rescued = {}, lines = []
-const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
+const out = await withLab(kind, { args: DEVTOOLS, limitMs: minutes * 60_000 + 120_000 }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab), { user } = await suite(lab, a), names = Object.keys(RESCUES)
   let n = 0, undrawn = 0
   while (Date.now() < ends) {
