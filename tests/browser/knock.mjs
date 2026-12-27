@@ -51,6 +51,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // It came while the user was at the step before, whose button may be where a yes comes up.
     await welcome.run("document.querySelector('#step-3 .next button').click()")
     await welcome.until("document.querySelector('#door .knock .allow')")
+    await panel.until("document.querySelector('.knock .allow.main')") // It lies behind, and may draw the question later.
     // It asked before the user had chosen, as happens when everything is set up in one go.
     const main = "document.querySelector('.knock .allow.main')?.textContent", before = [await welcome.run(`return ${main}`), await panel.run(`return ${main}`)]
     await us.tell("setNewAgents", { finals: "OnItsOwn" })
@@ -61,7 +62,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await welcome.until("document.querySelector('#door .knock .allow.main:not(:disabled)')?.getClientRects().length", "the question on the first page")
     same("the first page shows it too, with what the user has chosen for new agents", await welcome.run("return document.querySelector('.knock .allow.main').textContent"), "Allow, and never ask")
     await welcome.tap("#door .knock .allow.main")
-    same("the call over MCP goes on too", (await over).error, undefined)
+    const goesOn = await Promise.race([over, sleep(20_000).then(async () => ({ error: `no answer: ${await welcome.run("const b=document.querySelector('#door .knock .allow.main');return JSON.stringify([document.visibilityState,document.hasFocus(),b?.disabled,b?.getBoundingClientRect(),document.querySelector('#door').innerText.slice(0,300)])")}` }))])
+    same("the call over MCP goes on too", goesOn.error, undefined)
     await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
     same("and the next call asks nobody", [(await orion.tool("list")).error, (await status()).knocks], [undefined, []])
     orion.stop()
