@@ -31,7 +31,7 @@ const fading = { title: "Fading", body: `
 <style>@keyframes in{from{opacity:0}to{opacity:1}} @keyframes start{0%{opacity:0}} @keyframes out{to{opacity:0}} @keyframes blink{0%,to{opacity:0}50%{opacity:1}} @keyframes red{to{color:red}}
 .in{animation:in 9s step-end both} .faint{opacity:0}</style>
 <div role=dialog aria-modal=true aria-label=News class=in><p>in a dialog that fades in</p></div>
-<p class=in>fades in</p><p style="animation:in 1s 8s both">fades in after a while</p><p style="animation:out 9s step-start reverse both">a fade out, backwards</p><p style="animation:start 9s step-end">in from below 1</p>
+<p class=in>fades in</p><p style="animation:in 1s 8s both">fades in after a while</p><p class=faint style="animation:in 1s 8s forwards">waits and then fades in</p><p style="animation:out 9s step-start reverse both">a fade out, backwards</p><p style="animation:start 9s step-end">in from below 1</p>
 <p style="animation:in 1s step-end,out 1s 5s step-start forwards">fades in, and out later</p>
 <p class=faint id=turns style="transition:opacity 9s step-end">fades by a transition</p><p id=own>fades by the page's own script</p><button><span class=in>Save</span></button>
 <p style="animation:blink 9s step-end both">hidden: comes and goes</p><p style="animation:in 4s step-end 2 alternate both">hidden: ends where it began</p><p class=in style="animation-play-state:paused">hidden: stands still</p>

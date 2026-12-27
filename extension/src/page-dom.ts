@@ -89,19 +89,20 @@ namespace Page {
    */
   export const fadesIn = (el: Element): boolean => {
     let seen = false
-    // The last of those that have a say now is the one that counts.
+    // The last of those that have a say now is the one that counts. One that has not begun can only add.
     for (const { effect, playState, playbackRate, currentTime } of Element.prototype.getAnimations.call(el)) {
       const time = effect?.getComputedTiming(), frames = (effect as KeyframeEffect | null)?.getKeyframes().filter((f) => f.opacity !== undefined)
-      if (!time || !frames?.length || time.progress === null) continue
+      if (!time || !frames?.length) continue
       const { delay = 0, activeDuration, iterationStart = 0, iterations = 1, direction } = time, rounds = iterationStart + iterations
       const turned = direction === "reverse" || (direction === "alternate" && rounds % 2 === 0) || (direction === "alternate-reverse" && rounds % 2 === 1)
       const at = (offset: number) => frames.filter((f) => f.computedOffset === offset).at(-1)?.opacity
       const end = at(turned ? 0 : 1)
       // Not one that never ends or goes by how far the page is scrolled. Nor a slow one, which could tell us what no user waits to see.
-      seen = playState === "running" && playbackRate > 0 && typeof activeDuration === "number" && (typeof currentTime === "number" || currentTime === null)
+      const ends = playState === "running" && playbackRate > 0 && typeof activeDuration === "number" && (typeof currentTime === "number" || currentTime === null)
         && (delay + activeDuration - Math.min(0, currentTime ?? 0)) / playbackRate <= SOON
         && iterations > 0 && Number.isInteger(rounds)
         && (end === undefined ? at(turned ? 1 : 0) !== undefined : parseFloat(String(end)) >= FAINT)
+      seen = ends || (seen && time.progress === null)
     }
     return seen
   }

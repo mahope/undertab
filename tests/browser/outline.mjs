@@ -39,6 +39,7 @@ in a dialog that fades in
 behind the dialog:
 fades in
 fades in after a while
+waits and then fades in
 a fade out, backwards
 in from below 1
 fades in, and out later
