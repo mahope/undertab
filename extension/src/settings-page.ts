@@ -201,6 +201,16 @@ async function showClicks(): Promise<void> {
   by("clicks-list").replaceChildren(...on.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
   by("clicks-now").textContent = on.length ? w.clicksOn(on) : w.clicksNone
 }
+/** The address is typed as a password is, and does not come back from the worker. */
+async function showMessage(): Promise<void> {
+  const on = await ask("message"), part = by("message-on"), told = (text: string) => { by("message-told").textContent = text }
+  by("message-now").textContent = on ? w.messageOn : w.messageOff
+  part.hidden = !on
+  part.replaceChildren(...(on ? [
+    button(w.messageTry, async () => { told(""); const problem = await ask("tryMessage"); told(problem === "" ? w.messageTaken : problem === "none" ? w.messageNone : w.messageRefused(problem)) }),
+    button(w.turnOff, async () => { await ask("setMessage", { address: null }); told(""); await showMessage(); by("message-address").focus() }),
+  ] : []))
+}
 /** Only when the browser has turned out to ask where to save each file. Here is the only way back. */
 async function showDownloads(): Promise<void> {
   const part = by("asks-where"), asks = await ask("asksWhere")
@@ -237,6 +247,14 @@ by("clicks-form").addEventListener("submit", press(async () => {
   input.value = ""
   await showClicks()
 }))
+by("message-form").addEventListener("submit", press(async () => {
+  const input = by<HTMLInputElement>("message-address"), good = await ask("setMessage", { address: input.value })
+  input.setAttribute("aria-invalid", String(!good))
+  by("message-told").textContent = good ? w.saved : w.messageBad
+  if (!good) return input.focus()
+  input.value = ""
+  await showMessage()
+}))
 const cookies = by<HTMLInputElement>("cookies")
 cookies.checked = await ask("necessaryCookies").catch(() => true)
 cookies.addEventListener("change", () => void ask("setNecessaryCookies", { on: cookies.checked }).catch((e: Error) => { cookies.checked = !cookies.checked; fault(e.message) }))
@@ -246,5 +264,6 @@ language.value = await ask("language").catch(() => "auto")
 language.addEventListener("change", () => void ask("setLanguage", { language: language.value as Language }).catch((e: Error) => fault(e.message)))
 void showSites().catch((e: Error) => fault(e.message))
 void showClicks().catch((e: Error) => fault(e.message))
+void showMessage().catch((e: Error) => fault(e.message))
 say("told", "")
 follow(async () => { await showAgents(); await showDownloads() }, 2000)

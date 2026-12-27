@@ -1,6 +1,6 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
 import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
-import { Calls, Failure, type Fields, type Note, type Outcome, type Progress, type Work } from "./calls.js"
+import { Calls, Failure, type Fields, type Needs, type Note, type Outcome, type Progress, type Work } from "./calls.js"
 import { endCode, runCode } from "./code.js"
 import { Connection } from "./connection.js"
 import { detachAll } from "./debugging.js"
@@ -8,6 +8,7 @@ import { discardOld, fetchFile, guardFiles, guardNewTabs, keepFilesIn, keepNew, 
 import { Doings } from "./doing.js"
 import { keyOf, saveAgent, type Known } from "./keys.js"
 import { Keeper, Knocks } from "./knock.js"
+import { isOn, Messenger, setAddress } from "./message.js"
 import { Notices } from "./notices.js"
 import { answerPages, askPage, framesOf, moves, onlyUser, pause as rest, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
@@ -420,12 +421,12 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
   async handoff(work) {
     const { tab, begin } = await allow(work, "Handoff"), r = await rules
     // Before the user can type there. A page that hangs must not keep the tab from them.
-    await Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])
+    const [needs] = await Promise.all([isOn().then((on) => (on ? needsOf(work) : undefined)), Promise.race([markSecrets(tab).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))])])
     await noted(work)
     begin()
     // Sent, not waited for: a page that hangs hears of it when it lets go, and the user has the tab by then.
     void letFilesGo(tab).catch(() => {})
-    await r.handOver(tab, work.fields.message as string, work.note.site ?? "")
+    await r.handOver(tab, work.fields.message as string, work.note.site ?? "", needs)
     calls.endWhere((c) => c.tab === tab && !(c.agent === work.agent && c.id === work.id), "with_user", "the tab was handed to the user")
     questions!.end((d) => d.tab === tab, "with_user", "the tab was handed to the user")
     changed()
@@ -580,6 +581,13 @@ async function steps(work: Work): Promise<unknown> {
   return { done: progress.done, ...(cookies && { cookies }), ...(changes && { changes }), ...(loading && { loading }), ...(unchanged.length && { unchanged }), ...(unclicked.length && { unclicked }), ...(opened.length && { opened }) }
 }
 
+/** What the page needs the user for, if the agent may read it. A page that is busy does not hold up the answer. */
+async function needsOf(work: Work): Promise<Needs | undefined> {
+  const target = await allow(work, "Read").catch(() => undefined)
+  const needs = target && survey(target).then((frames) => onlyUser(target, frames)).catch(() => undefined)
+  return Promise.race([needs, new Promise<undefined>((ok) => setTimeout(ok, 2000, undefined))])
+}
+
 async function carryOut(work: Work): Promise<unknown> {
   if (work.action === "steps") return steps(work)
   const handler = handlers[work.action]
@@ -592,10 +600,7 @@ async function carryOut(work: Work): Promise<unknown> {
   } catch (e) {
     // What is not there may be behind a login, a code or a check for robots. An old handle only has to be read again.
     if (!(e instanceof Failure) || e.needs || e.code !== "not_found" || work.fields.ref !== undefined || work.fields.tab === undefined || work.signal.aborted) throw e
-    const target = await allow(work, "Read").catch(() => undefined)
-    const needs = target && survey(target).then((frames) => onlyUser(target, frames)).catch(() => undefined)
-    // A page that is busy does not hold up the answer.
-    throw new Failure(e.code, e.message, await Promise.race([needs, new Promise<undefined>((ok) => setTimeout(ok, 2000, undefined))]))
+    throw new Failure(e.code, e.message, await needsOf(work))
   }
 }
 
@@ -644,7 +649,7 @@ async function status(): Promise<Status> {
 }
 /** Tells the user what waits now: the mark, the notifications and the windows that are open. */
 function changed(): void {
-  void Promise.all([status(), loadWords()]).then(([now]) => { notices.show(now); void chrome.runtime.sendMessage({ type: "changed" }).catch(() => {}) }, () => {})
+  void Promise.all([status(), loadWords()]).then(([now]) => { notices.show(now); messenger.show(now); void chrome.runtime.sendMessage({ type: "changed" }).catch(() => {}) }, () => {})
 }
 
 /** Refuses new calls, ends those under way, and lets go of every tab. */
@@ -687,11 +692,17 @@ async function visit(tab: number): Promise<boolean> {
   if (windowId !== undefined) await chrome.windows.update(windowId, { focused: true })
   return true
 }
+const messenger = new Messenger()
 const renewed = (agent: string) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key")
 const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
   status, stop,
   changed, keeper, knocks,
+  async setMessage({ address }) {
+    const good = (address === null || typeof address === "string") && await setAddress(address)
+    if (good) messenger.again()
+    return good
+  },
   async resume() { const done = await (await rules).resume(); if (done) userDid("resume"); return done },
   pauseAgent: ({ id }) => pause(id),
   async resumeAgent({ id }) { const done = await (await rules).unpause(id); if (done) userDid("unpause", { agent: id }); return done },

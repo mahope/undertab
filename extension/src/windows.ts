@@ -3,6 +3,8 @@
  * beside web pages have the extension's id too, but not its address.
  */
 import { Failure } from "./calls.js"
+import { isOn, send } from "./message.js"
+import { words } from "./words.js"
 import { asksWhere, setAsksWhere } from "./files.js"
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
 import type { Keeper, Knocks } from "./knock.js"
@@ -59,7 +61,7 @@ export async function giveKey(rules: Rules, keeper: Keeper, id: string, finals: 
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
@@ -125,6 +127,8 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     async tryDownloads() { await setAsksWhere(false); return true },
     necessaryCookies: async () => (await readSettings()).necessaryCookies,
     async setNecessaryCookies({ on }) { await saveSettings({ ...(await readSettings()), necessaryCookies: on === true }); return true },
+    message: isOn,
+    tryMessage: () => send(words.message.trial),
     language: async () => (await readSettings()).language,
     async setLanguage({ language }) { await saveSettings({ ...(await readSettings()), language }); return true },
     realClicks: async () => (await readSettings()).realClicks,
@@ -137,14 +141,14 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it. A pause is the same for one agent.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "turnAway", "history", "sites", "realClicks", "necessaryCookies", "language", "asksWhere"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "turnAway", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return
     const work = async () => (handlers[message.type] as (m: Message) => unknown)(message)
     const doing = AT_ONCE.has(message.type) ? work() : last.then(work)
     if (!AT_ONCE.has(message.type)) last = doing.catch(() => {})
-    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "necessaryCookies", "language", "asksWhere"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
+    doing.then((value) => { reply({ ok: true, value }); if (!["status", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"].includes(message.type)) own.changed() }, (e: unknown) => reply({ ok: false, problem: e instanceof Error ? e.message : String(e) }))
     return true
   })
 }

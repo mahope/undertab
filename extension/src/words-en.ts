@@ -2,6 +2,7 @@
  * Every text the user reads, in English. `words-da.ts` has the same keys, and a test compares the two.
  * `{site}` and the like mark where text from a page or an agent goes in, on its own ground: see `fill` in `ui.ts`.
  */
+import type { Reason } from "./message.js"
 import type { Finals } from "./policy.js"
 import type { Asked } from "./status.js"
 
@@ -19,6 +20,11 @@ export const en = {
     knock: (agent: string) => `${agent} wants to use this browser`, knockBody: "Open Undertab to answer. Say yes only if you have just asked an agent to do something.",
     user: (agent: string, site: string) => `${agent} needs you${site ? ` on ${site}` : ""}`,
     userBody: (agent: string, message: string) => `${agent} writes: “${message}”`,
+  },
+  /** Goes out of the browser, to the user's own address. Nothing in it may tell where the agent is or what it does. */
+  message: {
+    one: (reason: string) => `An agent needs you in your browser: ${reason}.`, many: (n: number) => `${n} things are waiting for you in your browser.`, trial: "This is a test from Undertab. You get a message like this when an agent needs you.",
+    reasons: { login: "it needs a login", code: "it needs a code", robot: "a check for robots", click: "it needs a click of yours", answer: "it needs your yes or no", knock: "it wants to be let in", other: "it cannot go on without you" } as Record<Reason, string>,
   },
   broken: "Undertab could not do that. Try again, or close this window and open it once more. The browser says:",
   silent: "Undertab does not answer. Close this window and open it again.",
@@ -120,6 +126,8 @@ export const en = {
     groups: "Groups of sites", groupClosed: "Closed", groupOpen: "Open", openGroup: "Open", closeGroup: "Close", count: (n: number) => many(n, "site", "sites"), groupsNow: (closed: number, open: number) => `${closed} closed, ${open} open`, yours: "Your own choices",
     clicksText: "Some pages ignore a click from an extension. A click with the browser’s own input works there, but it can take the keyboard from you while you type, so it is off until you turn it on for a site. Without it, the agent hands you the tab.",
     cookies: "Choose only the necessary cookies", cookiesText: "When a page asks an agent about cookies, Undertab presses the button for only the necessary ones, or the one that refuses all. If there is no such button, the box is left alone and the agent is told.",
+    message: "Message when you are away", messageText: "When an agent has waited for you for a minute, Undertab can send a message to a webhook address of your own, such as one from Discord. It says only that an agent needs you and in a few words why, never which site or what is on it. It is off until you give an address.",
+    messageAddress: "Webhook address", messageSave: "Save the address", messageOn: "On", messageOff: "Off", messageTry: "Send a test", messageTaken: "Sent. Look where you get your messages.", messageNone: "There was no answer from the address.", messageRefused: (status: string) => `The address did not take the message (${status}).`, messageBad: "This cannot be used. The address has to begin with https://.",
     asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
     clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
     languages: { auto: "Same as the browser", en: "English", da: "Dansk" }, intro: "See the introduction again", more: "Seldom needed",
