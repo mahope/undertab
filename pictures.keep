@@ -1,0 +1,33 @@
+// How often does `screenshot` give no picture, page by page? As an agent asks for it, through the program itself.
+// node pictures.mjs <vivaldi|chrome> <part> [minutes]
+import { sleep, suite, withLab } from "./lab.mjs"
+import { serve } from "./own-site.mjs"
+
+const [kind, part = "0", minutes = "8"] = process.argv.slice(2), ends = Date.now() + minutes * 60_000
+const HOWS = { scaled: "transform:scale(.6) translate(30px,20px)", turned: "transform:rotate(15deg)", plain: "" }
+const site = await serve({
+  "/one": () => "<title>one</title><body style='background:#eef'><h1>One page</h1>",
+  "/two": (u) => `<title>two</title><body style='margin:40px'><iframe style="width:500px;height:300px;transform:rotate(15deg)" src="http://card.test:${u.port}/inner"></iframe>`,
+  "/three": (u) => `<title>three</title><body style='margin:40px'><iframe style="border:7px solid #444;padding:11px;width:500px;height:300px;${HOWS[u.searchParams.get("how")]}" src="http://pay.test:${u.port}/middle"></iframe>`,
+  "/middle": (u) => `<title>middle</title><body style='margin:0;height:900px'><div style=height:60px></div><iframe style="width:420px;height:160px;border:3px solid #999" src="http://card.test:${u.port}/inner"></iframe><script>scrollTo(0,30)</script>`,
+  "/inner": () => "<title>inner</title><body style='background:#fee'><h1>Pay</h1><input value=1>",
+})
+const PAGES = ["/one", "/two", "/three?how=plain", "/three?how=scaled", "/three?how=turned"], tally = {}, other = {}
+const out = await withLab(kind, {}, async (lab) => {
+  const a = await lab.agent(), { user } = await suite(lab, a)
+  let n = 0
+  while (Date.now() < ends) {
+    const page = PAGES[(n * 7 + Number(part) + Math.floor(n / PAGES.length)) % PAGES.length]; n++
+    const { tab } = await a.must({ do: "open", url: site.at("shop.test", page) })
+    await sleep(300)
+    const from = performance.now(), r = await a.ask({ do: "screenshot", tab, format: "png" }), ms = Math.round(performance.now() - from), t = tally[page] ??= { of: 0, undrawn: 0, slow: 0, longest: 0, readAnyway: 0 }
+    t.of++
+    if (!r.error) { t.longest = Math.max(t.longest, ms); if (ms > 1500) t.slow++ }
+    else if (/does not draw/.test(r.message)) { t.undrawn++; if ((await a.ask({ do: "read", tab })).outline?.length) t.readAnyway++ }
+    else other[`${r.error}: ${r.message}`] = (other[`${r.error}: ${r.message}`] ?? 0) + 1
+    if (part % 2 || n % 25 === 0) await a.ask({ do: "close", tab })
+  }
+  return { n, version: lab.version, user: await user() }
+})
+console.log(JSON.stringify({ kind, part, version: out.version, n: out.n, user: out.user.untouched, tally, other }))
+site.close()
