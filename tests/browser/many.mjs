@@ -25,7 +25,9 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     for (let i = 0; i < times; i++) {
       const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
       await sleep(300)
-      if (place) await us.inHidden(`await chrome.tabs.move(${tab},{index:${place}})`)
+      // A tab of the user's that comes after it, so that it has one on both sides without having been moved itself.
+      const next = place && await us.inHidden(`return (await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})).id`)
+      if (next) await sleep(300)
       const before = await row(), from = performance.now(), r = await a.ask({ ...request, tab })
       if (performance.now() - from > 1500) slow++
       same &&= before === await row()
@@ -41,7 +43,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   await sleep(2000)
   cases["pictures with many tabs"] = await rounds(16, ...picture)
   // Now the tab of the agent has tabs on both sides, and the one after it is the user's.
-  cases["pictures of a tab among the user's own"] = await rounds(8, ...picture, 5)
+  cases["pictures of a tab among the user's own"] = await rounds(8, ...picture, true)
   // A real click takes the keyboard in Vivaldi, as the user has been told, so nobody types from here on.
   const told = await user()
   cases["real clicks with many tabs"] = await rounds(12, ...press)

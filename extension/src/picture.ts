@@ -3,8 +3,9 @@
  * longer. Fields whose content is never shown are painted over here, before the picture leaves the extension.
  */
 import { Failure } from "./calls.js"
-import { attached, drawn, shift, Silent, UNDRAWN } from "./debugging.js"
+import { attached, drawn, Silent, UNDRAWN } from "./debugging.js"
 import { mustAsk, type Target } from "./page-access.js"
+import { shift } from "./shift.js"
 import { refuseMixed } from "./tabs.js"
 
 export interface Picture { mime: string; data: string; width: number; height: number }
@@ -54,7 +55,7 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
         if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
         return undefined
       })
-      if (!taken) { signal.throwIfAborted(); if (silent === 1) await shift(tab); continue }
+      if (!taken) { signal.throwIfAborted(); if (silent === 1) await shift(tab, signal); continue }
       const after = await cover(target)
       if (moved || JSON.stringify(before) !== JSON.stringify(after)) {
         if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")
