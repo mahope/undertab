@@ -1,4 +1,4 @@
-// The empty tab that makes Vivaldi draw another, in the browser itself: it comes last and behind and goes again, no
+// The empty tab that makes Vivaldi draw another, in the browser itself: it comes behind and goes again, no
 // other tab is moved, loaded or put in or out of a group, and how long many agents wait. When the browser does not do
 // as it is told is in tests/redraw.test.mjs, and Vivaldi's stacks in stacks.mjs. node redraw.mjs <vivaldi|chrome>
 import { load, report, sleep, suite, until, withLab } from "./lab.mjs"
@@ -31,7 +31,8 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
     chrome.tabs.onCreated.addListener((t)=>{if(own(t.pendingUrl||t.url))there??={at:t.index,active:t.active}});
     const of=(await chrome.tabs.query({windowId:(await chrome.tabs.get(${many[0]})).windowId})).length,from=performance.now(),done=redraw(${many[0]});
     await done;return {there,of,events,ms:Math.round(performance.now()-from),left:(await chrome.tabs.query({})).filter((t)=>own(t.pendingUrl||t.url)).length}`)
-  cases["it comes last and behind, and goes"] = { pass: seen.there?.at === seen.of && !seen.there.active && seen.left === 0, ...seen }
+  // Vivaldi has a setting for where new tabs come, and asks nobody else. Its own is right of the tab in front.
+  cases["it comes behind, and goes"] = { pass: (kind === "vivaldi" ? seen.there?.at > 0 : seen.there?.at === seen.of) && !seen.there.active && seen.left === 0, ...seen }
   cases["no other tab is moved, loaded, closed or brought to the front"] = { pass: !seen.events.length && same(before, await row()), events: seen.events }
 
   let first
@@ -49,7 +50,7 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
       last = top
     }
     // Or this could find nothing: one that stays is in the list.
-    await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]},undefined,2)`)
+    await us.inHidden(`await chrome.tabs.create({url:"/helper.html",active:false});await new Promise((ok)=>setTimeout(ok,400));await (await import("/redraw.js")).closeHelpers()`)
     cases["the browser's list of closed tabs is the user's own"] = { pass: theirs.includes("one?closed") && left <= 1 && (await first()).includes("helper.html"), of: 20, left, theirs }
   }
   for (let i = 0; i < 23; i++) many.push(await mine())
