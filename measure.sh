@@ -9,5 +9,5 @@ export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chro
 ( source scripts/env.sh && scripts/build.sh ) >out/build.txt 2>&1 || { tail -40 out/build.txt; exit 1; }
 source scripts/env.sh 2>/dev/null; set +e
 (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
-[ "${3:-}" = nosleep ] && export NO_SLEEP=1; timeout 900 node tests/browser/helper.mjs vivaldi "$1" here 8 </dev/null || f=1
+[ "${3:-}" = nosleep ] && export NO_SLEEP=1; timeout 900 node tests/browser/quiet.mjs vivaldi "$1" here 9 </dev/null || f=1
 exit $f
