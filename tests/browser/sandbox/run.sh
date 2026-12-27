@@ -7,7 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 docker build -q -t undertab-browsers "$root/tests/browser/sandbox" > /dev/null
 tty=(); [ -t 0 ] && tty=(-it)
-# The label tells the backup check on our servers that nothing in here has to be kept.
+# The label says that nothing in here has to be kept.
 exec docker run --rm --init --label dk.mahope.engangs=true "${tty[@]}" --name "undertab-$$" --shm-size 2g --memory 6g --cpus 4 \
   --cap-drop ALL --security-opt seccomp=unconfined \
   --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$root:/work" undertab-browsers \
