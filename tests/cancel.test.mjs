@@ -65,7 +65,7 @@ test("cancelled first, then the browser answers an agent with a key: the click i
 
 for (const known of [false, true]) {
   const who = known ? "an agent with a key" : "an agent that has just been let in"
-  test(`the click of ${who} is made, then cancelled: it is not taken back, not made again and not answered twice`, limit, async () => {
+  test(`the click of ${who} is made, then cancelled: it is not made again and not answered twice`, limit, async () => {
     const { b, s, done, letIn } = await start(known), late = s.call("click", CLICK)
     await letIn()
     await until(() => done.length)

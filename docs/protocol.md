@@ -349,9 +349,12 @@ The agent never sees the number of the question and cannot refer to it. A questi
 
 `cancel` is best effort. What has been carried out cannot be taken back: a message that was sent stays sent. Where the line goes:
 
-- **Not sent to the browser yet:** the call is dropped. That also holds when the user's yes, or the browser's first answer, comes at the same moment: the MCP server reads what its client has sent before it goes on.
-- **Under way:** it is stopped where it is. `steps` ends within a step or before the next, and what the earlier ones did stays done. A single click is over in a moment, so it is seldom stopped.
-- **Carried out:** nothing happens. The call's own result says so, but an MCP client that has cancelled a request may not get that answer. So look at the page before you try again.
+- **Not sent to the browser yet:** the call is dropped. That also holds when the user's yes to letting the agent in, or the browser's first answer, comes at the same moment: what the MCP server has got from its client by then goes first. Only the client of that server can cancel it there. For anybody else the browser does not know the call yet, and `cancel` answers `cancelled: false`.
+- **Waiting for a yes to an action that is final:** the question is closed, and nothing is done.
+- **Under way:** the browser stops waiting for it, but the page may have acted already. A click is over in a moment, and the call goes on for some seconds to see what came of it. `steps` ends within a step or before the next, and what the earlier ones did stays done. So `cancelled: true` does not say that nothing happened: a call that ends with `cancelled` and `sent: true` may have been carried out.
+- **Ended:** nothing happens. The call's own result says what came of it.
+
+An MCP client that has cancelled a request may get no answer to it. Look at the page before you try again.
 
 It reaches the same agent's calls on other connections, because the one that waits is usually another process.
 
