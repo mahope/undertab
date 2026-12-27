@@ -32,19 +32,9 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   const alone = await many(), made3 = async () => (await many()) < alone || (await facts()).some((f) => f[3]?.[0] || f[3]?.[2] >= 0)
   x("key", "F2"); await sleep(1200); x("type", "--delay", 40, "stack"); await sleep(1200); shot("commands")
   say("commands", await ui.run("return [...document.querySelectorAll('.quick-command')].map(e=>e.innerText.replace(/\\s+/g,' ')).slice(0,20)"))
-  const command = await ui.run("const e=[...document.querySelectorAll('.quick-command')].find(e=>/(create|make|new).*stack|stack.*select|group.*select/i.test(e.innerText));if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(screenX+r.x+80),y:Math.round(screenY+r.y+r.height/2),text:e.innerText}")
+  const command = await ui.run("const e=[...document.querySelectorAll('.quick-command')].find(e=>e.innerText.trim()==='Stack Tabs');if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(screenX+r.x+80),y:Math.round(screenY+r.y+r.height/2),text:e.innerText}")
   say("command", command)
-  if (command) { x("mousemove", command.x, command.y, "click", 1); await sleep(1500); shot("by-command") } else { x("key", "Escape"); await sleep(500) }
-  if (!await made3()) {
-    // A tab let go over the middle of another makes a stack.
-    for (const [from, to] of [[made[3], made[2]], [made[4], made[2]]]) {
-      const f = await at(from), g = await ui.run(`const r=document.getElementById("tab-${to}").getBoundingClientRect();return {x:Math.round(screenX+r.x+r.width/2),y:Math.round(screenY+r.y+r.height/2)}`)
-      x("mousemove", f.x, f.y, "mousedown", 1); await sleep(300)
-      for (let i = 1; i <= 12; i++) { x("mousemove", Math.round(f.x + (g.x - f.x) * i / 12), g.y); await sleep(50) }
-      await sleep(1200); shot("dragging"); x("mouseup", 1); await sleep(1200)
-    }
-    x("mousemove", p.x, p.y, "click", 3); await sleep(1000); shot("menu"); x("key", "Escape")
-  }
+  x("mousemove", command.x, command.y, "click", 1)
   await sleep(1500)
   say("after stacking", await look()); shot("stacked")
   say("facts of all, whole", await ui.run(`return (await chrome.tabs.query({})).map(t=>[t.id,t.index,t.groupId,t.vivExtData])`))
@@ -54,21 +44,38 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   if (!stacked) return {}
   await us.inHidden(`await chrome.tabs.update(${made[0]},{active:true})`); await sleep(800)
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
-  await sleep(600)
+  await sleep(800)
+  /** The row as text: T is the agent's tab, u the user's active one, h our own page, and brackets are a stack. */
+  const seen = () => ui.run(`const made=${JSON.stringify(made)};let last="",s="";for(const t of (await chrome.tabs.query({})).sort((a,b)=>a.index-b.index)){let g="";try{g=JSON.parse(t.vivExtData||"{}").group??""}catch{};if(g!==last){if(last)s+=")";if(g)s+="(";last=g}s+=t.id===${tab}?"T":made.includes(t.id)?"abcdefgh"[made.indexOf(t.id)]:/panel/.test(t.url)?"h":"u"}return s+(last?")":"")`)
   const index = (id) => us.inHidden(`return (await chrome.tabs.get(${id})).index`), put = (id, i) => us.inHidden(`await chrome.tabs.move(${id},{index:${i}})`)
-  for (const [name, before] of [["just before the stack", made[2]], ["in the middle of the stack", made[3]], ["just after the stack", made[5]]]) {
-    await put(tab, (await index(before)) - ((await index(tab)) < (await index(before)) ? 1 : 0))
-    await sleep(800)
-    const was = [await facts(), await look()], ok = []
-    for (let i = 0; i < 8; i++) {
-      const away = await us.inHidden(`const {shift}=await import("/shift.js");const d=shift(${tab});await new Promise(r=>setTimeout(r,150));const w=(await chrome.tabs.get(${tab})).index;await d;return w`)
-      await sleep(400)
-      const now = [await facts(), await look()]
-      ok.push([away, JSON.stringify(was[0]) === JSON.stringify(now[0]), JSON.stringify(was[1]) === JSON.stringify(now[1])])
-      if (i === 0) say(`${name}, strip after`, now[1])
+  say("ROW at first", await seen())
+  const go = async (ways, from) => {
+    for (const [name, to] of ways) {
+      await put(tab, -1); await sleep(500)
+      const clean = await seen()
+      if (from !== null) { await put(tab, from); await sleep(700) }
+      const before = await seen(), was = await index(tab)
+      await put(tab, to(was)); await sleep(300)
+      const away = await seen()
+      await put(tab, was); await sleep(700)
+      const after = await seen()
+      say("WAY " + name, { clean, before, away, after, same: before === after })
     }
-    say(`${name}, facts`, was[0]); say(`${name}, [place while away, facts the same, strip the same]`, ok)
   }
+  const all4 = [["one to the right", (i) => i + 1], ["one to the left", (i) => i - 1], ["to the end", () => -1], ["to the front", () => 0]]
+  const first = await index(made[2])
+  say("T right before the stack", ""); await go(all4, first)
+  say("T after the first of the stack", ""); await go(all4, first + 1)
+  say("T before the last of the stack", ""); await go(all4, first + 2)
+  say("T right after the stack", ""); await go(all4, first + 3)
+  say("T at the end", ""); await go(all4.slice(1).filter(([n]) => n !== "to the end"), null)
+  // The stack is the last in the row.
+  for (const id of [made[5]]) await put(id, 1)
+  await us.inHidden("const t=await chrome.tabs.getCurrent();await chrome.tabs.move(t.id,{index:1})"); await sleep(600)
+  say("T at the end, right after the stack", ""); await go(all4.slice(1).filter(([n]) => n !== "to the end"), null)
+  const f2 = await index(made[2])
+  say("T right before the stack that is last", ""); await go(all4, f2)
+  say("ROW at last", await seen())
   shot("at-last")
   return {}
 })
