@@ -56,19 +56,26 @@ const parts = (folder) => {
   }
   return JSON.stringify(Object.entries(all).sort())
 }
-const known = new Map([[parts(OLD), "old"], [parts(NEW), "new"], ["[]", "nothing"]])
+// As a version that was linked by hand: the program was made after the list, and is not in it.
+const LINKED = path.join(work, "linked"); fs.cpSync(OLD, LINKED, { recursive: true }); finish(LINKED, SCRIPT); fs.rmSync(path.join(LINKED, "update.ps1"))
+const byHand = path.join(LINKED, "FILES.txt"); fs.writeFileSync(byHand, fs.readFileSync(byHand, "utf8").split("\n").filter((l) => !/ \.\/(undertab\.exe|update\.ps1)$/.test(l)).join("\n"))
+const BROKEN = path.join(work, "broken"), THIRD = path.join(work, "third")
+for (const to of [BROKEN, THIRD]) fs.cpSync(NEW, to, { recursive: true })
+fs.rmSync(path.join(BROKEN, "undertab.exe")); fs.writeFileSync(path.join(THIRD, "VERSION.txt"), "undertab 9.9.9, third\n"); finish(THIRD, SCRIPT)
+const known = new Map([[parts(OLD), "old"], [parts(NEW), "new"], [parts(BROKEN), "broken"], [parts(LINKED), "linked"], [parts(THIRD), "third"], ["[]", "nothing"]])
 const holds = (folder) => {
   const which = (at) => known.get(parts(at)) ?? "a mixture", previous = path.join(folder, "previous")
   return { in: which(folder), previous: fs.existsSync(previous) ? which(previous) : "none", more: fs.readdirSync(folder).filter((f) => !PARTS.includes(f) && f !== "previous") }
 }
 const state = (inside, previous) => ({ in: inside, previous, more: ["program"] })
 
+const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim()
 let folders = 0
 const place = (inside, previous) => {
   const to = path.join(work, `in use [${++folders}] ø`)
   fs.cpSync(OLD, to, { recursive: true })
   const parts = (from, at) => { for (const f of PARTS) { fs.rmSync(path.join(at, f), { recursive: true, force: true }); if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(at, f), { recursive: true }) } }
-  if (inside === NEW) parts(NEW, to)
+  if (inside !== OLD) parts(inside, to)
   if (previous) { fs.mkdirSync(path.join(to, "previous")); parts(previous, path.join(to, "previous")) }
   return to
 }
@@ -84,9 +91,11 @@ const held = (file, share) => new Promise((ok) => {
 
 try {
   const kinds = [
-    { name: "a first update", from: [OLD], args: [], start: state("old", "none"), done: state("new", "old") },
-    { name: "an update with one before", from: [OLD, OLD], args: [], start: state("old", "old"), done: state("new", "old") },
-    { name: "a way back", from: [NEW, OLD], args: ["-Back"], start: state("new", "old"), done: state("old", "new") },
+    { name: "a first update", from: [OLD], args: [], moves: 5 + 7, start: state("old", "none"), done: state("new", "old") },
+    { name: "an update with one before", from: [OLD, OLD], args: [], moves: 1 + 5 + 7, start: state("old", "old"), done: state("new", "old") },
+    { name: "a way back", from: [NEW, OLD], args: ["-Back"], moves: 5 + 7 + 5, start: state("new", "old"), done: state("old", "new") },
+    { name: "a repair", from: [BROKEN, OLD], args: [], moves: 6 + 7, start: state("broken", "old"), done: state("new", "old") },
+    { name: "a way back from a broken one", from: [BROKEN, OLD], args: ["-Back"], moves: 5 + 6 + 5, start: state("broken", "old"), done: state("old", "broken") },
   ]
   const cuts = []
   await Promise.all(kinds.map(async (kind) => {
@@ -94,7 +103,7 @@ try {
     same(`${kind.name}, not cut`, [r.code, holds(to)], [0, kind.done])
     gone(to)
     // As many moments as there are things written down and moved, found by trying one more until nothing is cut.
-    const moves = (kind.done.previous === "old" ? 5 + 7 : 7 + 5 + 5) * 2 + (kind.name.includes("one before") ? 2 : 0) + 2
+    const moves = kind.moves * 2 + 2
     kind.moments = moves
     for (let after = 1; after <= moves; after++) cuts.push({ kind, after })
     const past = place(...kind.from), whole = await update(CUTTING, past, { args: kind.args, after: moves + 1 })
@@ -106,9 +115,9 @@ try {
     const journal = fs.existsSync(path.join(to, "update-moves.txt")), look = await update(NEW, to, { args: ["-Check"] })
     // Every second one is recovered by going back, which is what a user may try first.
     const back = after % 2 === 0, last = after === kind.moments, r = await update(NEW, to, { args: back ? ["-Back"] : kind.args }), now = holds(to)
-    // After the last moment all was made, and that is only said. Before it, it is put back, and then what was asked for is done.
-    const nothing = back && !last && kind.start.previous === "none", want = nothing ? kind.start : last || !back || kind.args.length ? kind.done : state(kind.start.previous, kind.start.in)
-    same(name, [cut.code === 0, journal, look.code, (last ? /had been made/ : /cleared up/).test(r.out), r.code, now], [false, true, 2, true, nothing ? 2 : 0, want])
+    // After the last moment all was made. Before it, it is put back. Then what is asked for is done, if that was not it.
+    const nothing = back && !last && kind.start.previous === "none", was = last ? kind.done : kind.start, want = nothing ? kind.start : !back || kind.args.length ? kind.done : state(was.previous, was.in)
+    same(name, [cut.code === 0, journal, look.code, (last ? /had been made/ : /cleared up/).test(r.out), r.code, now], [false, true, last ? 0 : 2, true, nothing ? 2 : 0, want])
     gone(to)
   })
   // The putting back is cut too, and started once more. Its moments are those of what it takes back.
@@ -154,10 +163,77 @@ try {
   await Promise.all([
     refuses("back to a version without a program", (to) => fs.rmSync(path.join(to, "previous", "undertab.exe")), ["-Back"], 2, /has no undertab\.exe/),
     refuses("back to a version without an extension", (to) => fs.rmSync(path.join(to, "previous", "extension", "manifest.json")), ["-Back"], 2, /has no extension\\manifest\.json/),
+    refuses("back to a version with a damaged file", (to) => { fs.rmSync(path.join(to, "previous"), { recursive: true }); fs.cpSync(NEW, path.join(to, "previous"), { recursive: true }); fs.writeFileSync(path.join(to, "previous", "extension", "icons", "a b.txt"), "damaged") }, ["-Back"], 2, /is not as it was made/),
     refuses("back to a program that does not start", (to) => fs.writeFileSync(path.join(to, "previous", "undertab.exe"), "no program"), ["-Back"], 1, /all is as it was: the new program does not start/),
     refuses("back while a file in the extension is held", (to) => held(path.join(to, "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
     refuses("back while a file in the version before is held", (to) => held(path.join(to, "previous", "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
   ])
+  // The last change was made, but not cleared up.
+  const cleared = async (name, prepare, from, args, want) => {
+    const to = place(OLD, OLD); await update(CUTTING, to, { after: kinds[1].moments })
+    const free = await prepare?.(to), r = await update(from, to, { args }); await free?.()
+    same(`made but not cleared up: ${name}`, [r.code, /had been made/.test(r.out), /press the arrow/.test(r.out), holds(to)], want)
+    gone(to)
+  }
+  const rest = (to) => held(path.join(to, "outgoing", "undertab.exe"), "Read")
+  await Promise.all([
+    cleared("the same version", null, CUTTING, [], [0, true, true, state("new", "old")]),
+    cleared("another version", null, THIRD, [], [0, true, true, state("third", "new")]),
+    cleared("back", null, THIRD, ["-Back"], [0, true, true, state("old", "new")]),
+    cleared("another version, and the rest is held", rest, THIRD, [], [2, true, true, { ...state("new", "old"), more: ["outgoing", "program", "update-moves.txt"] }]),
+    cleared("a look", null, THIRD, ["-Check"], [0, true, false, { ...state("new", "old"), more: ["incoming", "outgoing", "program", "update-moves.txt"] }]),
+  ])
+  // What is damaged is replaced, and the version before stays.
+  const repairs = async (name, inside, previous, damage, from, code, says, want) => {
+    const to = place(inside, previous), free = await damage?.(to), r = await update(from, to); await free?.()
+    same(`repair: ${name}`, [r.code, says.test(r.out), holds(to)], [code, true, want])
+    gone(to)
+  }
+  const spoil = (...f) => (to) => fs.writeFileSync(path.join(to, ...f), "damaged"), take = (...f) => (to) => fs.rmSync(path.join(to, ...f)), replaced = /damaged has been replaced, and .*previous was left alone/
+  await Promise.all([
+    repairs("a damaged file", NEW, OLD, spoil("extension", "icons", "a b.txt"), NEW, 0, replaced, state("new", "old")),
+    repairs("a damaged program", NEW, OLD, spoil("undertab.exe"), NEW, 0, replaced, state("new", "old")),
+    repairs("a file too many", NEW, OLD, spoil("extension", "more.js"), NEW, 0, replaced, state("new", "old")),
+    repairs("no manifest", NEW, OLD, take("extension", "manifest.json"), NEW, 0, replaced, state("new", "old")),
+    repairs("no program and no version before", BROKEN, null, null, NEW, 0, /damaged has been replaced\r?\n/, state("new", "none")),
+    repairs("no program, with another version", BROKEN, OLD, null, THIRD, 0, replaced, state("third", "old")),
+    repairs("a damaged file, with another version", NEW, OLD, spoil("extension", "icons", "a b.txt"), THIRD, 0, replaced, state("third", "old")),
+    repairs("a missing file, with another version", NEW, OLD, take("extension", "icons", "a b.txt"), THIRD, 0, replaced, state("third", "old")),
+    repairs("a damaged list", NEW, OLD, spoil("FILES.txt"), NEW, 0, replaced, state("new", "old")),
+    repairs("no list", NEW, OLD, take("FILES.txt"), NEW, 0, replaced, state("new", "old")),
+    repairs("a file that nobody may open", NEW, OLD, (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), NEW, 1, /cannot be read: [^]*all is as it was/, state("new", "old")),
+    repairs("a file that nobody may open, with another version", NEW, OLD, (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), THIRD, 2, /NOTHING WAS CHANGED: .*cannot be read: .*Run this again/, state("new", "old")),
+    repairs("a file that is held", BROKEN, OLD, (to) => held(path.join(to, "extension", "manifest.json"), "Read"), NEW, 1, /all is as it was/, state("broken", "old")),
+    repairs("neither program nor manifest", BROKEN, OLD, take("extension", "manifest.json"), NEW, 2, /has neither/, state("a mixture", "old")),
+  ])
+  // Versions that were linked by hand are whole.
+  const linked = async (name, inside, previous, from, args, want) => {
+    const to = place(inside, previous), r = await update(from, to, { args })
+    same(`linked by hand: ${name}`, [r.code, /Not whole/.test(r.out), holds(to)], [0, false, want]); gone(to)
+  }
+  await Promise.all([
+    linked("a first update", LINKED, null, NEW, [], state("new", "linked")),
+    linked("an update with one before", LINKED, OLD, NEW, [], state("new", "linked")),
+    linked("back to it", NEW, LINKED, NEW, ["-Back"], state("linked", "new")),
+    linked("a look", LINKED, OLD, NEW, ["-Check"], state("linked", "old")),
+  ])
+  // Changed text is no damage. Damage with nothing before it is kept, since nothing better is lost for it.
+  const texts = place(NEW, OLD); spoil("INSTALL.md")(texts); const noted = await update(THIRD, texts)
+  same("a changed INSTALL.md is no damage", [noted.code, version(path.join(texts, "previous")), version(texts)], [0, version(NEW), version(THIRD)])
+  const only = place(NEW); spoil("extension", "icons", "a b.txt")(only); const kept = await update(THIRD, only)
+  same("damaged, with none before", [kept.code, /was not whole/.test(kept.out), version(path.join(only, "previous")), version(only)], [0, true, version(NEW), version(THIRD)])
+  // A scanner that holds a file for a moment.
+  const moment = place(NEW, OLD), free_ = await held(path.join(moment, "extension", "icons", "a b.txt"), "None"), going = update(THIRD, moment)
+  await new Promise((r) => setTimeout(r, 2000)); await free_()
+  same("a file that is held for a moment", [(await going).code, holds(moment)], [0, state("third", "new")])
+  // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
+  const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
+  const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })
+  same("a file too many is no damage for another version", [over.code, known_, returned.code, version(more_), version(path.join(more_, "previous"))], [0, version(NEW), 0, version(NEW), version(THIRD)])
+  // A change back was made but not cleared up, and then the program was taken away.
+  const lost = place(NEW, OLD); await update(CUTTING, lost, { args: ["-Back"], after: kinds[2].moments }); take("undertab.exe")(lost)
+  const forward = await update(NEW, lost, { args: ["-Back"] })
+  same("no program after a change back", [forward.code, version(lost), fs.existsSync(path.join(lost, "undertab.exe"))], [0, version(NEW), true])
   // The same version once more would push the one before out of `previous`.
   const same_ = place(OLD); await update(NEW, same_)
   const more = await update(NEW, same_)
