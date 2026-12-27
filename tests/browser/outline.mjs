@@ -33,6 +33,20 @@ frame 0 "Same site"
 frame 1 "Other site"
 frame 2 "Bank"`
 
+// The clock of these stands still behind the user's tab, and in front each would keep its start for a while.
+const FADING = `dialog "News"
+in a dialog that fades in
+behind the dialog:
+fades in
+fades in after a while
+waits and then fades in
+a fade out, backwards
+in from below 1
+fades in, and out later
+fades by a transition
+fades by the page's own script
+[*] button "Save"`
+
 const [kind] = process.argv.slice(2)
 const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a), cost = {}
@@ -70,6 +84,9 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("a reference that never was", tab, { do: "click", ref: "abcdef-1" }, "not_found: the page has changed since this reference was read; read it again", [])
   await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "not_found: the page has changed since this reference was read; read it again", [])
 
+  tab = await open("/fading")
+  same("what fades in is told, and what stays unseen is not", bare((await a.must({ do: "read", tab })).outline), FADING)
+
   tab = await open("/rows?n=300")
   const measure = async (name, request) => {
     const times = [], inside = []
@@ -88,6 +105,9 @@ const out = await withLab(kind, {}, async (lab) => {
   const first = await a.must({ do: "read", tab, limit: 3000 })
   await a.must({ do: "select", tab, selector: "select", options: ["Open"] })
   same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
+
+  tab = await open("/fades?n=5000")
+  same("5000 lines that fade in are all told", (await measure("5000 lines that fade in", { limit: 1e6 })).outline.split("\n").length, 5000)
 
   tab = await open("/heavy")
   await measure("heavy page, first part", {})

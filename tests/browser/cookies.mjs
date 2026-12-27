@@ -8,6 +8,7 @@ const [kind] = process.argv.slice(2)
 const press = (path, text) => `<button onclick="fetch('/${path}',{keepalive:true});this.getRootNode().querySelector('#box').remove()">${text}</button>`
 const ACCEPT = press("accepted", "Accept all"), ALLE = press("accepted", "Accepter alle"), NEEDED = press("necessary", "Only necessary"), OPTIONS = `<button onclick="fetch('/options')">Settings</button>`
 const box = (buttons, text = "We and our partners use cookies to measure the traffic.") => `<div id=box style="position:fixed;inset:0;background:#fff"><p>${text}</p>${buttons}</div>`
+const slotted = (style) => `<div id=host>${box(ACCEPT + NEEDED)}</div><script>host.attachShadow({mode:"open"}).innerHTML="<style>@keyframes in{from{opacity:0}}</style><section style='${style}'><slot></slot></section>"</script>`
 const page = (title, more) => `<title>${title}</title><h1>The page ${title}</h1><label>Name <input id=n></label> <label>Town <input id=m></label> <button id=go onclick="fetch('/went');o.textContent+='Went '">Go on</button><p id=o></p>${more}`
 /** A box that comes when `go` is pressed, or by itself a while after the page has loaded. */
 const later = (buttons, when) => `<script>const come=()=>document.body.insertAdjacentHTML('beforeend',${JSON.stringify(box(buttons)).replaceAll("</", "<\\/")});${when}</script>`
@@ -56,6 +57,10 @@ const site = await serve({
   "/shell": () => page("shell", `<div style="position:fixed;inset:0;background:#fff"><p>Cookie orders. 3 requests wait.</p><button onclick="fetch('/accepted')">Reject all</button><div id=box style="position:fixed;bottom:0;left:0;right:0;background:#eee"><p>Our site uses cookies to measure traffic.</p>${ACCEPT}${NEEDED}</div></div>`),
   "/sticky": () => page("sticky", `<div id=box role=dialog style="position:fixed;inset:0;background:#fff;overflow:auto"><p>We use cookies to measure the traffic.</p><p style="height:3000px"></p><input hidden aria-label=Search><div style="position:sticky;bottom:0;background:#eee">${ACCEPT}${press("necessary", "Reject all")}<small>Powered by Contoso</small></div></div>`),
   "/rows": () => page("rows", `<div role=dialog aria-label=Rows>${"<p>Row <button>Accept</button><button>Decline</button></p>".repeat(100)}</div>${box(ACCEPT + NEEDED)}`),
+  "/comes": () => page("comes", `<style>@keyframes in{from{opacity:0}} #box{animation:in 9s step-end}</style>${box(ACCEPT + NEEDED)}`),
+  // The box stands in a slot, and what is around the slot fades in or is not seen at all.
+  "/slotted": () => page("slotted", slotted("animation:in 9s step-end")),
+  "/unseen": () => page("unseen", slotted("opacity:0")),
   "/fading": () => page("fading", `<style>.out{opacity:.5}</style>${box(`${ACCEPT}<button onclick="fetch('/necessary');this.parentNode.className='out';setTimeout(()=>document.getElementById('box').remove(),2500)">Only necessary</button>`)}`),
   "/app-frame": () => page("app-frame", `<iframe style="position:fixed;inset:0;width:100%;height:100%" src="/requests"></iframe>`),
   "/requests": () => `<p>3 requests wait.</p><button>Approve all</button><button onclick="fetch('/necessary')">Reject all</button><a href="#">Cookie policy</a>`,
@@ -78,7 +83,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const go = { do: "click", selector: "#go" }, fill = (id, text) => ({ do: "fill", selector: `#${id}`, text })
 
   // Open answers the box that is there.
-  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"], ["partners", "after a paragraph about partners", "Reject all"], ["closers", "beside a cross and a title for one", "Reject all"]]) {
+  for (const [path, how, label] of [["fixed", "in a box that stays in place", "Only necessary"], ["dialog", "in a dialog, in Danish", "Kun nødvendige cookies"], ["refuse", "where all can be refused", "Afvis alle"], ["framed", "in a frame of another site", "Reject all"], ["shadow", "in a shadow root", "Only necessary"], ["again", "that loads the page again", "Necessary only"], ["sticky", "with a row of buttons that stays in place", "Reject all"], ["rows", "after a long list", "Only necessary"], ["comes", "in a box that fades in", "Only necessary"], ["slotted", "in a slot that fades in", "Only necessary"], ["linked", "where the word is a link", "Reject all"], ["corner", "above the text", "Continue without accepting"], ["kinds", "after the kinds of cookies", "Reject all"], ["partners", "after a paragraph about partners", "Reject all"], ["closers", "beside a cross and a title for one", "Reject all"]]) {
     const r = await open(`/${path}`)
     same(`only the necessary ones ${how}`, [r.cookies, r.title, r.outline.includes("Go on"), /cookies/.test(r.outline), await pressed()], ["necessary", path, true, false, ["necessary"]])
     same(`and it is written down: ${path}`, (await noted(r.tab)).filter(([what]) => what === "consent"), [["consent", "allowed", "ok", true, label]])
@@ -90,6 +95,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("a box without that choice is left, and told of", [r.cookies, r.outline.includes("Accept all"), await pressed()], ["left", true, []])
   r = await a.ask({ ...go, tab: r.tab })
   same("and what it blocks is told, and nothing under it is clicked", [said(r), r.sent, /covered by/.test(r.message), /a box about cookies too, and it was left.*handoff/.test(r.message), await pressed()], ["not_supported", false, true, true, []])
+  r = await open("/unseen")
+  same("a box in a slot that is not seen is not touched", [r.cookies, await pressed()], [undefined, []])
   r = await open("/paid")
   same("a box with a price in it is left", [r.cookies, await pressed()], ["left", []])
   r = await open("/dead")

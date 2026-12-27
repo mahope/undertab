@@ -71,7 +71,7 @@ namespace Page {
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
   function unseen(el: Element, style: CSSStyleDeclaration, position: string): boolean {
     const { opacity, clipPath, transform, scale } = style
-    if ((opacity !== "1" && Number(opacity) < 0.05) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
+    if ((opacity !== "1" && Number(opacity) < FAINT && !fadesIn(el)) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
     if ((transform !== "none" || scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
     if (!loose(position)) return false
     const at = box(el)
@@ -253,7 +253,7 @@ namespace Page {
       if (/^h[1-6]$/.test(tag) || role === "heading") { edge(); if (!inRow) prefix = `${"#".repeat(tag.length === 2 && tag !== "hr" ? Number(tag[1]) : Math.min(6, Number(attr(node, "aria-level")) || 2))} ` }
       if ((tag === "li" || role === "listitem") && !inRow) { flush(); prefix = `${"  ".repeat(Math.min(4, Math.max(0, depth - 1)))}- ` }
       if (tag === "td" || tag === "th" || role === "cell" || role === "gridcell" || role === "columnheader") { if (inRow && text.trim()) add(" | ") }
-      if (tag === "dialog" || role === "dialog" || role === "alertdialog") { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
+      if (seen && quiet < 2 && (tag === "dialog" || role === "dialog" || role === "alertdialog")) { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
       if (list) depth++
       const alone = row && !inRow && !quiet && !fold && seen && !text && !prefix && rootOf(node) === document
       if (alone) {
@@ -297,7 +297,7 @@ namespace Page {
       else { visit(only, 0, false); flush() }
     } else {
       // A modal dialog is what a user has to deal with first.
-      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter((d) => d.checkVisibility({ visibilityProperty: true, opacityProperty: true })).at(-1)
+      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter(shows).at(-1)
       if (front) { visit(front, 0, false); flush(); modal = front; add("behind the dialog:"); flush() }
       const body = all(document, "body,frameset")[0]
       if (body) visit(body, 0, false)

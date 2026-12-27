@@ -82,6 +82,42 @@ namespace Page {
     const parent = get.parent(node)
     return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
   }
+  /**
+   * It is unseen now, and an animation of its own that runs ends with it seen. A tab that has never been in front draws no
+   * frames, so there that animation stands at its start for as long as an agent works. We judge by the last keyframe also
+   * when the animation does not stay there: what the style is without it cannot be asked without touching the page.
+   */
+  export const fadesIn = (el: Element): boolean => {
+    let seen = false
+    // The last of those that have a say now is the one that counts. One that has not begun can only add.
+    for (const { effect, playState, playbackRate, currentTime } of Element.prototype.getAnimations.call(el)) {
+      const time = effect?.getComputedTiming(), frames = (effect as KeyframeEffect | null)?.getKeyframes().filter((f) => f.opacity !== undefined)
+      if (!time || !frames?.length) continue
+      const { delay = 0, activeDuration, iterationStart = 0, iterations = 1, direction } = time, rounds = iterationStart + iterations
+      const turned = direction === "reverse" || (direction === "alternate" && rounds % 2 === 0) || (direction === "alternate-reverse" && rounds % 2 === 1)
+      const at = (offset: number) => frames.filter((f) => f.computedOffset === offset).at(-1)?.opacity
+      const end = at(turned ? 0 : 1)
+      // Not one that never ends or goes by how far the page is scrolled. Nor a slow one, which could tell us what no user waits to see.
+      const ends = playState === "running" && playbackRate > 0 && typeof activeDuration === "number" && (typeof currentTime === "number" || currentTime === null)
+        && (delay + activeDuration - Math.min(0, currentTime ?? 0)) / playbackRate <= SOON
+        && iterations > 0 && Number.isInteger(rounds)
+        && (end === undefined ? at(turned ? 1 : 0) !== undefined : parseFloat(String(end)) >= FAINT)
+      seen = ends || (seen && time.progress === null)
+    }
+    return seen
+  }
+  /** Under this an opacity hides what it is on. */
+  export const FAINT = 0.05
+  /** Milliseconds that something may take to fade in, its delay counted in. */
+  const SOON = 10_000
+  /** A user sees it, or would once it has faded in. */
+  export function shows(el: Element): boolean {
+    const visible = (opacityProperty: boolean) => Element.prototype.checkVisibility.call(el, { visibilityProperty: true, opacityProperty })
+    if (visible(true) || !visible(false)) return visible(true)
+    let fading = false
+    for (let at: Element | null = el; at; at = over(at)) if (getComputedStyle(at).opacity === "0") { if (!fadesIn(at)) return false; fading = true }
+    return fading
+  }
   /** Where an event goes next. What a shadow root shows in a slot passes through that slot. */
   export const over = (node: Node): Element | null => {
     const parent = up(node), inside = parent && get.parent(node) === parent ? shadow(parent) : null
@@ -213,7 +249,7 @@ namespace Page {
       if (unread(tag)) return
       const style = getComputedStyle(node)
       if (style.display === "none" || style.contentVisibility === "hidden") return
-      const visible = style.visibility === "visible" && style.opacity !== "0" && style.fontSize !== "0px"
+      const visible = style.visibility === "visible" && (style.opacity !== "0" || fadesIn(node)) && style.fontSize !== "0px"
       if (tag === "img" || tag === "svg" || tag === "canvas" || (node instanceof HTMLInputElement && node.type === "image")) {
         const name = pictureName(node)
         images.push(name)
