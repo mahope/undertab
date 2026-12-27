@@ -21,6 +21,8 @@ const MUTANTS = [
   ["a refusal looks like success", "mcp.blood", "refusal_of(answer), true", "refusal_of(answer), false", "a refusal is a result"],
   ["a cancelled call goes on", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', 'p.id = ""', "a cancelled request"],
   ["the user's yes goes before a cancellation that is there", "mcp.blood", "        while inbox.try_recv() is .Ok(item) {", "        for event in events { for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } } }\n        while inbox.try_recv() is .Ok(item) {", "a call that was cancelled before", "knock"],
+  ["a new agent's click goes before its cancellation", "mcp.blood", "        while inbox.try_recv() is .Ok(item) {", "        for event in events { for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } } }\n        while inbox.try_recv() is .Ok(item) {", "cancelled first, then let in", "cancel"],
+  ["the browser's first answer goes before a cancellation", "mcp.blood", "        while inbox.try_recv() is .Ok(item) {", "        for event in events { for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } } }\n        while inbox.try_recv() is .Ok(item) {", "cancelled first, then the browser", "cancel"],
   ["a cancelled call is answered", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', "p.call.cancel(mut poll, p.serial)", "a cancelled request"],
   ["calls on one tab overtake each other", "mcp.blood", "if p.begun || !free ||", "if p.begun ||", "calls that change one tab"],
   ["the `cancel` tool does not look among calls that wait", "mcp.blood", 'request.action == "cancel" && s.recall', "false && s.recall", "the `cancel` tool stops a call that waits"],
