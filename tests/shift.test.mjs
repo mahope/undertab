@@ -1,0 +1,120 @@
+// A tab that is moved to be drawn comes back to its place, whatever happens meanwhile. With a row of tabs made here,
+// that refuses, loses and moves tabs as a browser and a user can. tests/browser/shift.mjs has the real ones.
+import assert from "node:assert/strict"
+import test from "node:test"
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
+/** Tabs named by a number each. `rows` has one list for each window. */
+function browser(rows, facts = {}) {
+  const heard = new Set(), moves = [], state = { rows, refuse: 0, hang: false, moves }
+  const place = (id) => { for (const [w, row] of Object.entries(state.rows)) if (row.includes(id)) return [Number(w), row.indexOf(id)]; throw new Error(`No tab with id: ${id}`) }
+  const about = (id) => { const [windowId, index] = place(id); return { id, windowId, index, active: false, pinned: false, groupId: -1, ...facts[id] } }
+  state.move = (id, to) => { const [w, from] = place(id); state.rows[w].splice(from, 1); state.rows[w].splice(to, 0, id); setTimeout(() => { for (const f of heard) f(id, { fromIndex: from, toIndex: to }) }, 20) }
+  state.close = (id) => { const [w, at] = place(id); state.rows[w].splice(at, 1) }
+  globalThis.chrome = { tabs: {
+    get: async (id) => about(id),
+    query: async ({ windowId }) => state.rows[windowId].map(about),
+    move: async (id, { index }) => {
+      if (state.hang) return new Promise(() => {})
+      if (state.silent) { state.silent = false; moves.push([id, index]); state.move(id, index); return new Promise(() => {}) }
+      if (state.refuse > 0 && moves.length) { state.refuse--; throw new Error("Tabs cannot be edited right now (user may be dragging a tab).") }
+      moves.push([id, index]); state.move(id, index)
+    },
+    onMoved: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) },
+  } }
+  state.heard = heard
+  return state
+}
+let copy = 0
+/** Each test its own queue. */
+const fresh = async () => (await import(`../extension/dist/shift.js?${++copy}`)).shift
+/** Moves tab 9 and does `meanwhile` while it is away. */
+async function trial(rows, facts, meanwhile = () => {}) {
+  const b = browser(rows, facts), shift = await fresh(), done = shift(9)
+  await sleep(120)
+  const away = structuredClone(b.rows)
+  meanwhile(b)
+  await done
+  assert.equal(b.heard.size, 0, "nobody listens afterwards")
+  return { ...b, away }
+}
+
+test("it changes places with the one after it, or the one before if it is the last, and comes back", async () => {
+  const last = await trial({ 1: [1, 2, 3, 9] })
+  assert.deepEqual([last.away[1], last.rows[1]], [[1, 2, 9, 3], [1, 2, 3, 9]])
+  const among = await trial({ 1: [1, 9, 2, 3] })
+  assert.deepEqual([among.away[1], among.rows[1]], [[1, 2, 9, 3], [1, 9, 2, 3]])
+})
+
+test("nothing is moved past a pinned tab, a tab in another group or the one the user looks at, nor when it is that one", async () => {
+  for (const [rows, facts] of [
+    [[1, 9], { 1: { pinned: true } }], [[1, 9, 2], { 1: { groupId: 5 }, 2: { groupId: 6 } }], [[1, 9], { 1: { active: true } }],
+    [[1, 9, 2], { 9: { active: true } }], [[1, 9, 2], { 9: { groupId: 5 } }], [[9], {}],
+  ]) assert.deepEqual((await trial({ 1: [...rows] }, facts)).moves, [], JSON.stringify([rows, facts]))
+  // The other side will do.
+  assert.deepEqual((await trial({ 1: [1, 9, 2] }, { 2: { active: true } })).away[1], [9, 1, 2])
+  assert.deepEqual((await trial({ 1: [1, 2, 9, 3] }, { 2: { groupId: 5 }, 9: { groupId: 5 } })).away[1], [1, 9, 2, 3])
+})
+
+test("it finds its place when the user closes, opens or moves other tabs meanwhile", async () => {
+  const cases = [
+    ["the one it changed places with is closed", (b) => b.close(3), [1, 2, 9, 4]],
+    ["another one is closed", (b) => b.close(1), [2, 9, 3, 4]],
+    ["the one it changed places with is taken to the front", (b) => b.move(3, 0), [3, 1, 2, 9, 4]],
+    ["the one before it is taken to the end", (b) => b.move(2, 4), [1, 9, 3, 4, 2]],
+    ["a new one comes first", (b) => b.rows[1].unshift(7), [7, 1, 2, 9, 3, 4]],
+    ["a new one comes last", (b) => b.rows[1].push(7), [1, 2, 9, 3, 4, 7]],
+  ]
+  for (const [name, meanwhile, want] of cases) assert.deepEqual((await trial({ 1: [1, 2, 9, 3, 4] }, {}, meanwhile)).rows[1], want, name)
+})
+
+test("where the user puts it, there it stays", async () => {
+  assert.deepEqual((await trial({ 1: [1, 2, 9, 3, 4] }, {}, (b) => b.move(9, 0))).rows[1], [9, 1, 2, 3, 4])
+  const other = await trial({ 1: [1, 2, 9, 3], 2: [5, 6] }, {}, (b) => { b.close(9); b.rows[2].push(9) })
+  assert.deepEqual(other.rows, { 1: [1, 2, 3], 2: [5, 6, 9] })
+})
+
+test("closed meanwhile, it leaves the others as they were", async () => {
+  assert.deepEqual((await trial({ 1: [1, 2, 9, 3] }, {}, (b) => b.close(9))).rows[1], [1, 2, 3])
+})
+
+test("while the user drags a tab the browser refuses, and it comes back afterwards", async () => {
+  assert.deepEqual((await trial({ 1: [1, 2, 9, 3] }, {}, (b) => { b.refuse = 12 })).rows[1], [1, 2, 9, 3])
+})
+
+test("many at once go one by one, and all come back", async () => {
+  const row = [1, 2, 9, 11, 3, 12, 13, 14, 4, 15], b = browser({ 1: [...row] }), shift = await fresh(), from = Date.now()
+  let most = 0
+  const count = setInterval(() => { most = Math.max(most, b.rows[1].filter((id, i) => id !== row[i]).length) }, 20)
+  await Promise.all([9, 11, 12, 13, 14, 15].map((id) => shift(id)))
+  clearInterval(count)
+  assert.deepEqual(b.rows[1], row)
+  assert.equal(most, 2, "never more than one that has changed places with another")
+  const ms = Date.now() - from
+  assert.ok(ms > 1700 && ms < 3000, `${ms} ms for six`)
+})
+
+test("a browser that never answers holds no call for longer than six seconds", async () => {
+  const b = browser({ 1: [1, 2, 9, 3] }), shift = await fresh(), from = Date.now()
+  b.hang = true
+  await Promise.all([shift(9), shift(2)])
+  assert.ok(Date.now() - from < 7000, `${Date.now() - from} ms`)
+})
+
+test("a call that ends while it waits for its turn moves nothing, and one that has begun brings its tab back", async () => {
+  const b = browser({ 1: [1, 9, 2, 11, 3] }), shift = await fresh(), first = new AbortController(), second = new AbortController()
+  const both = [shift(9, first.signal), shift(11, second.signal)]
+  await sleep(100)
+  first.abort(); second.abort()
+  await Promise.all(both)
+  assert.deepEqual(b.rows[1], [1, 9, 2, 11, 3])
+  assert.ok(b.moves.length === 2 && b.moves.every(([id]) => id === 9))
+})
+
+test("moved by a browser that does not say so in time, it comes back all the same", async () => {
+  const b = browser({ 1: [1, 9, 2] }), shift = await fresh()
+  b.silent = true
+  await shift(9)
+  assert.deepEqual(b.rows[1], [1, 9, 2])
+  assert.deepEqual(b.moves, [[9, 2], [9, 1]])
+})
