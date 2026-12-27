@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const [dir, ...ns] = process.argv.slice(2), sizes = ns.length ? ns.map(Number) : [500, 1000, 2000, 5000]
-const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js"].map((f) => readFileSync(join(dir, f), "utf8")).join("\n")
+const SCRIPTS = ["page-hash.js", "page-dom.js", "page-news.js", "page-read.js", "page-copy.js", "page-fill.js", "page-click.js", "page-files.js", "page-cookies.js"].map((f) => readFileSync(join(dir, f), "utf8")).join("\n")
 const home = mkdtempSync(join(tmpdir(), "maal-fade-"))
 const chrome = spawn("google-chrome", ["--headless=new", `--user-data-dir=${home}`, "--remote-debugging-port=0", "--no-first-run", "--disable-background-networking", "about:blank"], { stdio: "ignore" })
 const stop = setTimeout(() => { console.log("time limit reached"); chrome.kill("SIGKILL"); process.exit(2) }, 110_000)
