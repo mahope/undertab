@@ -9,8 +9,8 @@ export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chro
 ( source scripts/env.sh && scripts/build.sh ) >out/build.txt 2>&1 || { tail -40 out/build.txt; exit 1; }
 source scripts/env.sh 2>/dev/null; set +e
 (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
-if [ "$1" = whole ]; then
-  tests/browser/run-all.sh outline cookies steps </dev/null || f=1
+if [ "$1" = whole ] || [ "$1" = all ]; then
+  want=; [ "$1" = whole ] && want="outline cookies steps"; tests/browser/run-all.sh $want </dev/null || f=1
   cp build/results/* out/
   for r in build/results/*.json; do echo "$(basename $r .json) $(jq -c '[.load,.failed,.of,.user.untouched,.cost]' $r 2>&1 | cut -c1-1200)"; jq -c '.cases|to_entries[]|select(.value.pass==false)' $r 2>/dev/null | cut -c1-1500; done
   for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -8 $r | cut -c1-400; }; done
