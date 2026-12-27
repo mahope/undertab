@@ -42,6 +42,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
   const home = `${dir}/home`, usual = `${home}/.config/${kind === "vivaldi" ? "vivaldi" : "google-chrome-for-testing"}`
   const profile = where === "home" ? usual : `${dir}/profile`, portFile = `${dir}/port`, bin = `${dir}/bin`
   for (const d of [`${profile}/Default`, home, bin]) fs.mkdirSync(d, { recursive: true })
+  if (process.env.NO_SLEEP) fs.writeFileSync(`${profile}/Local State`, JSON.stringify({ performance_tuning: { high_efficiency_mode: { state: 0 } } }))
   fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ ...prefs, extensions: { ui: { developer_mode: true } } }))
   // fluxbox draws its wallpaper with these, and one of them kept a core busy.
   for (const name of ["display", "fbsetbg", "fbsetroot"]) fs.writeFileSync(`${bin}/${name}`, "#!/bin/sh\nexit 0\n", { mode: 0o755 })
