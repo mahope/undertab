@@ -347,7 +347,7 @@ const FAILS = {
   "rows kept while something fades in": "what has faded in since the last answer",
   "unseen text shown": "no secret anywhere",
   "every element is asked for its animations": "5000 lines that fade in are all told",
-  "nothing is done for a tab that is not drawn": "pictures with many tabs", "the empty tab is left": "it comes last and behind, and goes", "the empty tab comes in front": "it comes last and behind, and goes",
+  "nothing is done for a tab that is not drawn": "pictures with many tabs", "the empty tab is left": "it comes last and behind, and goes", "an empty tab for a minimized window": "none comes in the list of closed tabs for a window that is minimized", "the empty tab comes in front": "it comes last and behind, and goes",
   "a text that nobody could look for is said to be missing": "a text on a page that takes too long is not said to be missing",
   "reading has no end": "a page that takes too long is told as far as it was read, and the answer says so",
   "a page that was not read to its end looks as if it was": "a page that takes too long is told as far as it was read, and the answer says so",

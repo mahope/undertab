@@ -34,7 +34,7 @@ export async function redraw(tab: number, signal?: AbortSignal, tries = 1): Prom
   const ended = new Promise<void>((ok) => signal?.addEventListener("abort", () => ok(), { once: true }))
   const drawn = (async () => {
     const { windowId } = await within(ANSWER_MS, chrome.tabs.get(tab))
-    // Nothing is drawn in a minimized window, whatever comes and goes.
+    // In a minimized window Vivaldi draws only tabs that were opened since. Whether this helps those is not measured.
     if ((await within(ANSWER_MS, chrome.windows.get(windowId))).state === "minimized") return
     await round(windowId, tries > 1, call)
   })()
