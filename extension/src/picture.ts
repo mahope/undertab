@@ -38,7 +38,7 @@ const asText = (blob: Blob) => new Promise<string>((ok, no) => {
 })
 
 /** How long each try may take. Now and then the browser never draws a tab in the background, and does at once when it is asked anew. */
-const WAITS = [1500, 1500, 2000]
+const WAITS = [1500, 1500, 1500]
 
 export async function picture(target: Target, format: "png" | "jpeg"): Promise<Picture> {
   const { tab, signal } = target
@@ -54,7 +54,7 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
         if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
         return undefined
       })
-      if (!taken) { await shift(tab); continue }
+      if (!taken) { signal.throwIfAborted(); if (silent === 1) await shift(tab); continue }
       const after = await cover(target)
       if (moved || JSON.stringify(before) !== JSON.stringify(after)) {
         if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")

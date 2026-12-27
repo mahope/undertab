@@ -18,19 +18,21 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   await a.must({ do: "real_clicks", sites: ["shop.test"] })
   /** Every tab in its order, with what the user would see change. */
   const row = () => us.inHidden("return JSON.stringify((await chrome.tabs.query({})).map((t)=>[t.windowId,t.index,t.id,t.active,t.pinned,t.groupId]))")
-  let same = true
-  const rounds = async (times, request, good) => {
+  let same = true, all = 0
+  const rounds = async (times, request, good, place) => {
     const answers = []
     let slow = 0
     for (let i = 0; i < times; i++) {
       const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
       await sleep(300)
+      if (place) await us.inHidden(`await chrome.tabs.move(${tab},{index:${place}})`)
       const before = await row(), from = performance.now(), r = await a.ask({ ...request, tab })
       if (performance.now() - from > 1500) slow++
       same &&= before === await row()
       if (!good(r)) answers.push(r.error ? `${r.error}: ${r.message}` : JSON.stringify(r).slice(0, 200))
       await a.ask({ do: "close", tab })
     }
+    all += slow
     return { pass: !answers.length, of: times, slow, answers }
   }
   const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real")]
@@ -38,13 +40,15 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   await us.inHidden(`for(let i=0;i<${MANY};i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
   await sleep(2000)
   cases["pictures with many tabs"] = await rounds(16, ...picture)
-  cases["real clicks with many tabs"] = await rounds(12, ...press)
   // Now the tab of the agent has tabs on both sides, and the one after it is the user's.
-  const between = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
-  await us.inHidden(`await chrome.tabs.move(${between.tab},{index:5})`)
-  cases["a tab among the user's own"] = { pass: !(await a.ask({ do: "screenshot", tab: between.tab, format: "png" })).error }
+  cases["pictures of a tab among the user's own"] = await rounds(8, ...picture, 5)
+  // A real click takes the keyboard in Vivaldi, as the user has been told, so nobody types from here on.
+  const told = await user()
+  cases["real clicks with many tabs"] = await rounds(12, ...press)
+  // Or nothing here was tried. If a new Vivaldi draws them all at once, the move can go.
+  if (kind === "vivaldi") cases["some were not drawn at first"] = { pass: all > 2, all }
   cases["every tab is where it was, and in front as before"] = { pass: same }
-  return { kind, version: lab.version, load: load(), user: await user(), cases }
+  return { kind, version: lab.version, load: load(), user: told, cases }
 })
 report(out)
 site.close()
