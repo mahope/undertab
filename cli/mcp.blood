@@ -335,11 +335,7 @@ priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<
     while !over {
         events.clear()
         let _ = std.sys.Poll.wait(mut poll, mut events, s.next(std.sys.Clock.now()))?
-        for event in events {
-            for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } }
-        }
-        let now = std.sys.Clock.now()
-        for p in mut s.pending { p.call.late(now) }
+        // The client before the browser: what it has cancelled must not be sent because the user's yes came at the same time.
         while inbox.try_recv() is .Ok(item) {
             match item {
                 .Text(line) => s.take(line, mut poll)
@@ -347,6 +343,11 @@ priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<
                 .End => { over = true; break }
             }
         }
+        for event in events {
+            for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } }
+        }
+        let now = std.sys.Clock.now()
+        for p in mut s.pending { p.call.late(now) }
         // Until nothing changes: a call that is over may let the next one begin, which may fail at once.
         loop {
             s.begin(mut poll)
