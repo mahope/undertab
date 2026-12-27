@@ -37,15 +37,19 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
   if (kind === "vivaldi") {
     // What the user gets back with Ctrl+Shift+T is their own tab. The browser's own window can read the list.
     const ui = await us.attach((await us.targets()).find((t) => /^chrome-extension:\/\/mpognobbkildjkofajifpdfhcoklimli\/.*window\.html/.test(t.url)).targetId)
-    let left = 0, last = ""
+    const first = async () => { await sleep(300); return ui.run("const [s]=await chrome.sessions.getRecentlyClosed({maxResults:1});return JSON.stringify([s?.tab?.sessionId,s?.tab?.url])") }
+    await us.inHidden(`const known=new Set((await chrome.tabs.query({})).map((t)=>t.id));await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one?closed"))},active:false});await new Promise((ok)=>setTimeout(ok,1500));for(const t of await chrome.tabs.query({}))if(!known.has(t.id))await chrome.tabs.remove(t.id)`)
+    const theirs = await first()
+    let left = 0, last = theirs
     for (let i = 0; i < 20; i++) {
       await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]})`)
-      await sleep(200)
-      const top = await ui.run("const [s]=await chrome.sessions.getRecentlyClosed({maxResults:1});return JSON.stringify([s?.tab?.sessionId,s?.tab?.url])")
+      const top = await first()
       if (top !== last && top.includes("helper.html")) left++
       last = top
     }
-    cases["the browser's list of closed tabs is the user's own"] = { pass: left <= 1, of: 20, left }
+    // Or this could find nothing: one that stays is in the list.
+    await us.inHidden(`const {redraw}=await import("/redraw.js");await redraw(${many[0]},undefined,true)`)
+    cases["the browser's list of closed tabs is the user's own"] = { pass: theirs.includes("one?closed") && left <= 1 && (await first()).includes("helper.html"), of: 20, left, theirs }
   }
   for (let i = 0; i < 23; i++) many.push(await mine())
   await sleep(1000)
@@ -63,7 +67,7 @@ const out = await withLab(kind, { args: DEVTOOLS, prefs: { session: { restore_on
     await windows("minimized"); await sleep(1000)
     const waited = await shoot()
     await windows("normal"); await sleep(1000)
-    cases["twenty-four that cannot be drawn get their answer within nine seconds"] = { pass: longest(waited) < 9000 && waited.every(([r]) => r === "ok" || r.startsWith("failed: the browser does not draw")), longest: longest(waited), waited }
+    cases["twenty-four that cannot be drawn get their answer within seven seconds"] = { pass: longest(waited) < 7000 && waited.every(([r]) => r === "ok" || r.startsWith("failed: the browser does not draw")), longest: longest(waited), waited }
   }
   cases["every tab is where it was"] = { pass: same(full, await row()) }
 

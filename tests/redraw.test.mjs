@@ -62,6 +62,16 @@ test("one does for all that wait in a window, and who comes while it is there ge
   assert.equal(b.made.length, 4, "and it can be done again")
 })
 
+test("for a caller whom once did not help it stays for a moment, also if it is shared", async () => {
+  const b = browser(), { redraw } = await fresh()
+  await Promise.all([redraw(1), redraw(2, undefined, true)])
+  assert.ok(b.lives.length === 1 && b.lives[0] >= 395 && b.lives[0] < 600, String(b.lives))
+  const quick = redraw(1)
+  await sleep(50)
+  await Promise.all([quick, redraw(2, undefined, true)])
+  assert.ok(b.lives.length === 3 && b.lives[1] < 200 && b.lives[2] >= 395, String(b.lives))
+})
+
 test("it goes also when the browser refuses for a while, or does not say that it came", async () => {
   const b = browser(), { redraw } = await fresh()
   b.refuse = 4
