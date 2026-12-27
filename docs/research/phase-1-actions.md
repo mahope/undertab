@@ -20,7 +20,13 @@ The debugger is on the tab for the picture and no longer. `Emulation.setFocusEmu
 
 **What the user sees.** Chrome shows a bar that the extension is debugging the browser, and it pushes the page down while it is there.
 
-**Not solved: Vivaldi sometimes does not draw.** Now and then it gives no picture of a page, most often one with frames in frames, and asking again on the same page does not help. In one run it was 4 of 45, and in about 700 later tries it was none. We have not found the cause. The call ends with `failed` after about five seconds and tells the agent to open the address again. It has also happened twice in a row, so a third try can be needed. `picture.mjs` opens most of its pages up to three times in Vivaldi and once in Chrome, and lists every time one of those was not drawn as `undrawn`. It fails if that is more than three in a run, or any in Chrome.
+**With many tabs open, Vivaldi does not draw every tab.** It is only pages with frames from other sites, and only while more than ten tabs are open. It happened whoever had opened them, the agent or the user, whatever was on them, and with the browser's sleep for tabs on or off. With ten or fewer it was none of 240, with 20 to 60 that the agent had opened 87 of 360, and with 25 of the user's 71 of 176. When tabs were closed again it was over. Chrome drew all of 1,989. In such a tab the frames go on drawing, and the page around them has stopped. We have not found out why.
+
+**Moving the tab makes it draw**: 66 of 66. So if a picture does not come in 1.5 seconds, the agent's tab changes places with the one beside it and goes back at once, and the picture is asked for again. The user's page noticed nothing. A tab that the user looks at is never moved, and neither is one beside another group. `many.mjs` tries this, and real clicks, which need the page drawn too.
+
+What did not help, or only now and then: asking again, waiting for longer, another size or zoom, the frames taken out of sight and back, focus emulation in every frame, and the page put to sleep and woken. A window of its own for the tab always helped, but takes the user's focus, also when it is asked for without, and what the user was typing was lost.
+
+If the tab is still not drawn, as in a minimized window, the call ends with `failed` within about five seconds and tells the agent to open the address again.
 
 ## Files to the disk
 

@@ -2,8 +2,8 @@
 
 import { Failure } from "./calls.js"
 
-/** Sends a command to the tab. */
-export type Send = <T = unknown>(method: string, params?: object) => Promise<T>
+/** Sends a command to the tab. `ms`: how long it may take, if not as long as the others. */
+export type Send = <T = unknown>(method: string, params?: object, ms?: number) => Promise<T>
 
 /** The browser did not answer in time. */
 export class Silent extends Error {}
@@ -19,12 +19,12 @@ export const detachAll = (which: (tab: number) => boolean = () => true): Promise
 export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000 }: { signal?: AbortSignal; limitMs?: number } = {}): Promise<T> {
   const target = { tabId: tab }
   const leave = () => chrome.debugger.detach(target).catch(() => {})
-  const send: Send = async <R>(method: string, params: object = {}) => {
+  const send: Send = async <R>(method: string, params: object = {}, ms = limitMs) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
         chrome.debugger.sendCommand(target, method, params as Record<string, unknown>) as Promise<R>,
-        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${limitMs / 1000} s`)), limitMs) }),
+        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${ms / 1000} s`)), ms) }),
       ])
     } finally { clearTimeout(timer) }
   }
@@ -47,9 +47,24 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
 }
 
 /** A picture of a tab in the background, which has drawn nothing yet and draws for this without coming to the front. */
-export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }): Promise<string> {
+export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }, ms?: number): Promise<string> {
   await send("Emulation.setFocusEmulationEnabled", { enabled: true })
   // Where the window itself is not drawn, Chrome gives no first picture without this. It ends with the debugger.
   await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 })
-  return (await send<{ data: string }>("Page.captureScreenshot", format)).data
+  return (await send<{ data: string }>("Page.captureScreenshot", format, ms)).data
+}
+
+/**
+ * With more than about ten tabs open Vivaldi may never draw one that has frames from other sites. It does when the tab
+ * is moved, so it changes places with the one beside it and goes back at once. Only for a tab of an agent, that has
+ * just not been drawn, and never one the user looks at. The other must be in the same group, or it could leave its own.
+ */
+export async function shift(tab: number): Promise<void> {
+  try {
+    const it = await chrome.tabs.get(tab), row = await chrome.tabs.query({ windowId: it.windowId })
+    const beside = [it.index + 1, it.index - 1].find((at) => row.some((t) => t.index === at && t.groupId === it.groupId && t.pinned === it.pinned))
+    if (it.active || beside === undefined) return
+    await chrome.tabs.move(tab, { index: beside })
+    await chrome.tabs.move(tab, { index: it.index })
+  } catch { /* It is gone, or the user is moving tabs. */ }
 }

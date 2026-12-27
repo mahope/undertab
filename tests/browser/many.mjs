@@ -1,0 +1,50 @@
+// Pictures and real clicks while the user has many tabs open. Vivaldi then does not draw some pages with frames from
+// other sites until the tab has been moved a step and back. Every page must be drawn, and nothing of the user's may
+// have changed. `slow` counts those that took longer than the first try. node many.mjs <vivaldi|chrome>
+import { load, report, sleep, suite, withLab } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
+import { serve } from "./own-site.mjs"
+
+const [kind] = process.argv.slice(2), MANY = 25
+const site = await serve({
+  "/one": () => "<title>one</title><h1>A page of the user's</h1>",
+  "/shop": (u) => `<title>shop</title><h1>Shop</h1><button id=b>Go</button> <p id=o></p><script>b.onclick=(e)=>o.textContent=e.isTrusted?"pressed for real":"pressed"</script><iframe width=500 height=300 src="http://pay.test:${u.port}/middle"></iframe>`,
+  "/middle": (u) => `<title>middle</title><iframe width=420 height=160 src="http://card.test:${u.port}/inner"></iframe>`,
+  "/inner": () => "<title>inner</title><h1>Pay here</h1>",
+})
+
+const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab) => {
+  const a = await lab.agent(), us = await ours(lab), { cases, user } = await suite(lab, a)
+  await a.must({ do: "real_clicks", sites: ["shop.test"] })
+  /** Every tab in its order, with what the user would see change. */
+  const row = () => us.inHidden("return JSON.stringify((await chrome.tabs.query({})).map((t)=>[t.windowId,t.index,t.id,t.active,t.pinned,t.groupId]))")
+  let same = true
+  const rounds = async (times, request, good) => {
+    const answers = []
+    let slow = 0
+    for (let i = 0; i < times; i++) {
+      const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
+      await sleep(300)
+      const before = await row(), from = performance.now(), r = await a.ask({ ...request, tab })
+      if (performance.now() - from > 1500) slow++
+      same &&= before === await row()
+      if (!good(r)) answers.push(r.error ? `${r.error}: ${r.message}` : JSON.stringify(r).slice(0, 200))
+      await a.ask({ do: "close", tab })
+    }
+    return { pass: !answers.length, of: times, slow, answers }
+  }
+  const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real")]
+  cases["pictures with few tabs"] = await rounds(6, ...picture)
+  await us.inHidden(`for(let i=0;i<${MANY};i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
+  await sleep(2000)
+  cases["pictures with many tabs"] = await rounds(16, ...picture)
+  cases["real clicks with many tabs"] = await rounds(12, ...press)
+  // Now the tab of the agent has tabs on both sides, and the one after it is the user's.
+  const between = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
+  await us.inHidden(`await chrome.tabs.move(${between.tab},{index:5})`)
+  cases["a tab among the user's own"] = { pass: !(await a.ask({ do: "screenshot", tab: between.tab, format: "png" })).error }
+  cases["every tab is where it was, and in front as before"] = { pass: same }
+  return { kind, version: lab.version, load: load(), user: await user(), cases }
+})
+report(out)
+site.close()
