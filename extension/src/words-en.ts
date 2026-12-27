@@ -84,6 +84,12 @@ export const en = {
     text: "The agent cannot see the tab while you have it. Continue gives it back. Keep the tab makes it yours.",
     here: "You are in the tab now. Press Continue when you are done.",
     gone: "The tab has already been given back, kept or closed.",
+    away: (agent: string) => `${agent} is not waiting right now. Press Continue all the same, and then write to it that it can go on.`,
+  },
+  /** Continue was pressed while the agent did not wait. */
+  unheard: {
+    title: (agent: string) => `${agent} has not gone on yet`, ok: "OK",
+    text: (agent: string) => `You gave the tab back, but ${agent} was not waiting. Write to it that it can go on. It finds the tab by itself.`,
   },
   finals: {
     OnItsOwn: { title: "Never ask", text: "Does the whole task itself, also when it buys, sends, deletes or publishes. You only hear from it when it cannot go on without you." },

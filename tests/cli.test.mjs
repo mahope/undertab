@@ -28,7 +28,9 @@ test("every command sends its call", limit, async () => {
     [["open", "https://shop.example/", "--find", "Order 7"], "open", { url: "https://shop.example/", find: "Order 7" }],
     [["list"], "list", {}],
     [["close", "12"], "close", { tab }],
-    [["handoff", "12", "Log in, \"please\""], "handoff", { tab, message: "Log in, \"please\"" }],
+    [["handoff", "12", "Log in, \"please\""], "handoff", { tab, message: "Log in, \"please\"", patienceMs: 100_000 }],
+    [["handoff", "12", "Log in", "--patience", "3600"], "handoff", { tab, message: "Log in", patienceMs: 3_600_000 }],
+    [["wait", "12", "--user", "--patience", "7"], "wait", { tab, for: "user", patienceMs: 7000 }],
     [["read", "12"], "read", { tab }],
     [["read", "12", "--frame", "k3m9xa"], "read", { tab, frame: "k3m9xa" }],
     [["read", "12", "--ref", "k3m9xa-14"], "read", { tab, ref: "k3m9xa-14" }],
@@ -227,7 +229,7 @@ test("nobody there: every way ends within five seconds and never as a success", 
   silent.stop(); closing.stop()
 })
 
-const welcome = { v: 3, type: "welcome", session: "abc" }
+const welcome = { v: 4, type: "welcome", session: "abc" }
 const idOf = (m) => JSON.parse(m.body).id
 
 test("a call that loses its connection is unknown, and is not sent again", limit, async () => {
@@ -244,7 +246,7 @@ test("a call that loses its connection is unknown, and is not sent again", limit
 
 test("an ended session is tried once more for reading, and never for anything else", limit, async () => {
   for (const [command, times, code] of [[["list"], 2, 1], [["read", "1"], 2, 1], [["click", "1", "--ref", "e1"], 1, 1], [["submit", "1", "--ref", "e1"], 1, 1], [["open", "https://shop.example/"], 1, 1]]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 3, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
+    const f = await startFalseHost(helper.secret, (m, reply) => reply(m.type === "hello" ? welcome : { v: 4, type: "result", seq: 1, ok: false, error: { code: "session_expired", message: "", sent: false } })), r = await f.cli(command)
     assert.deepEqual([r.code, f.got.filter((m) => m.type === "call").length], [code, times], command[0])
     f.stop()
   }
@@ -252,7 +254,7 @@ test("an ended session is tried once more for reading, and never for anything el
 
 test("a false host gets no signature for a session it made up to mean something else", limit, async () => {
   for (const session of ["", "a\n1\n{}", "a b", "x".repeat(65), 7, null]) {
-    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 3, type: "welcome", session })), r = await f.cli(["list"])
+    const f = await startFalseHost(helper.secret, (m, reply) => reply({ v: 4, type: "welcome", session })), r = await f.cli(["list"])
     assert.deepEqual([r.code, f.got.some((m) => m.type === "call")], [4, false], JSON.stringify(session))
     f.stop()
   }
@@ -263,14 +265,14 @@ test("only an answer to this call counts, and waiting for the user has an end", 
     if (m.type === "hello") return reply(welcome)
     const id = idOf(m)
     if (answers.length === 0) {
-      reply({ v: 3, type: "result", id: "another", ok: true, value: {} })
-      reply({ v: 3, type: "result", ok: true, value: {} })
-      reply({ v: 3, type: "news", id })
-      reply({ v: 3, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
+      reply({ v: 4, type: "result", id: "another", ok: true, value: {} })
+      reply({ v: 4, type: "result", ok: true, value: {} })
+      reply({ v: 4, type: "news", id })
+      reply({ v: 4, type: "waiting", id, reason: "final_word\u001b[2J", expiresInMs: 300_000 })
       answers.push(id)
-      return setTimeout(() => reply({ v: 3, type: "result", id, ok: true, value: { sent: true } }), 300)
+      return setTimeout(() => reply({ v: 4, type: "result", id, ok: true, value: { sent: true } }), 300)
     }
-    const again = setInterval(() => reply({ v: 3, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
+    const again = setInterval(() => reply({ v: 4, type: "waiting", id, reason: "x", expiresInMs: 100 }), 200)
     setTimeout(() => clearInterval(again), 12_000).unref()
   })
   const r = await f.cli(["--json", "click", "1", "--ref", "e1"])
@@ -293,6 +295,16 @@ test("waiting for the user to give a tab back has no limit, and what only the us
   const [given, again, stuck] = await Promise.all([b.cli(["--json", "--timeout", "1", "handoff", "1", "Log in"]), b.cli(["--json", "--timeout", "1", "wait", "2", "--user"]), b.cli(["click", "3", "--ref", "e1"])])
   for (const r of [given, again]) { assert.deepEqual([r.code, r.json().value], [0, { back: true }]); assert.match(r.err, /the user has the tab/) }
   assert.match(stuck.err, /login.*handoff/s)
+  await b.stop()
+})
+
+test("a user who takes long ends the command with a code of its own, and what to do", limit, async () => {
+  const b = await startBrowser({ helper }, async () => ({ waiting: true })), handed = await b.cli(["handoff", "1", "Log in"]), json = await b.cli(["--json", "wait", "1", "--user", "--patience", "1"])
+  assert.equal(handed.code, 7)
+  assert.match(handed.out, /^waiting: true\nThe user has the tab .*no error.*undertab wait.*--user/)
+  assert.deepEqual([json.code, json.json().ok, json.json().value, json.json().fromPage], [7, true, { waiting: true }, []])
+  assert.match(json.json().next, /undertab wait/)
+  for (const args of [["wait", "1", "--patience", "5"], ["wait", "1", "--user", "--patience", "0"], ["handoff", "1", "x", "--patience", "3601"]]) assert.equal((await b.cli(args)).code, 2, args.join(" "))
   await b.stop()
 })
 

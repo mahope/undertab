@@ -7,7 +7,7 @@ import { LEGACY, meta, startServer, until, VERSIONS, words } from "./mcp.mjs"
 
 const limit = { timeout: 30_000 }
 const helper = await key(), other = await key()
-const welcome = { v: 3, type: "welcome", session: "abc" }
+const welcome = { v: 4, type: "welcome", session: "abc" }
 
 after(() => {
   assert.ok(printed.length > 100, "nothing was collected")
@@ -52,7 +52,8 @@ test("there is one tool for each action, with the protocol's fields and honest h
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(FIELDS).sort())
   for (const t of tools) {
     const own = Object.keys(t.inputSchema.properties).filter((f) => !["id", "timeoutMs"].includes(f))
-    assert.deepEqual(own.sort(), Object.keys(FIELDS[t.name]).sort(), t.name)
+    // How long a wait lasts follows from the client, and is not for the model.
+    assert.deepEqual(own.sort(), Object.keys(FIELDS[t.name]).filter((f) => f !== "patienceMs").sort(), t.name)
     assert.equal(t.inputSchema.additionalProperties, false)
     assert.ok(t.description.length > 40 && t.description.length < 500, t.name)
     for (const f of Object.values(t.inputSchema.properties)) assert.ok(f.description, t.name)
@@ -79,7 +80,7 @@ test("every tool sends its call, and the extension takes it as it is", limit, as
     if (name === "screenshot") { assert.equal(result.isError, true); continue }
     assert.equal(result.isError, false, `${name}: ${words(result).text}`)
     if (name === "cancel") { assert.match(words(result).text, /cancelled: false/); continue }
-    const { id, timeoutMs, ...fields } = args
+    const { id, timeoutMs, ...fields } = { ...args, ...((name === "handoff" || args.for === "user") && { patienceMs: 50_000 }) }
     assert.deepEqual([b.seen.at(-1).action, b.seen.at(-1).fields, b.seen.at(-1).agent], [name, fields, "helper"])
   }
   await s.stop(); await b.stop()
@@ -143,8 +144,8 @@ test("a code or a reason that is not one word is not repeated as ours", limit, a
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const id = JSON.parse(m.body).id
-    reply({ v: 3, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
-    reply({ v: 3, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
+    reply({ v: 4, type: "waiting", id, reason: NASTY, expiresInMs: 1000 })
+    reply({ v: 4, type: "result", id, ok: false, error: { code: `denied\n${NASTY}`, message: "", sent: false } })
   })
   const s = startServer(f), { result } = await s.call("list", {}, { _meta: { progressToken: "p" } })
   assert.deepEqual([result.isError, words(result).code], [true, "failed"])
@@ -255,7 +256,7 @@ test("a cancelled call is not tried again when the session has ended", limit, as
   const f = await startFalseHost(helper.secret, (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const { do: action, call } = JSON.parse(m.body)
-    if (action === "cancel") reply({ v: 3, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
+    if (action === "cancel") reply({ v: 4, type: "result", id: call, ok: false, error: { code: "session_expired", message: "", sent: false } })
   })
   const s = startServer(f), slow = s.call("wait", { tab: 1, for: "load" })
   await until(() => f.got.length === 2)
@@ -278,6 +279,16 @@ test("calls that change one tab go in the order they came, and others need not w
   assert.ok(!log.includes("done 0"), "reading waited")
   await Promise.all(fills)
   assert.deepEqual(log.filter((l) => l.startsWith("fill")).map((l) => Number(l.slice(5))), fills.map((_, i) => i))
+  await s.stop(); await b.stop()
+})
+
+test("a client that does not ask to hear of a wait is answered before it gives up, and the model is told to wait again", limit, async () => {
+  const seen = [], b = await startBrowser({ helper }, async (work) => { seen.push(work.fields.patienceMs); return { waiting: true } }), s = startServer(b)
+  const handed = await s.call("handoff", { tab: 1, message: "Log in" })
+  await s.call("wait", { tab: 1, for: "user" }); await s.call("handoff", { tab: 1, message: "Log in" }, { _meta: { progressToken: 1 } }); await s.call("wait", { tab: 1, for: "load" })
+  assert.deepEqual(seen, [50_000, 50_000, undefined, undefined])
+  assert.equal(handed.result.isError, false)
+  assert.match(words(handed.result).text, /waiting: true\n.*no error.*`wait` with `for: "user"`/)
   await s.stop(); await b.stop()
 })
 

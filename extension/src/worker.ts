@@ -274,9 +274,9 @@ async function withPage(work: Work): Promise<unknown> {
   const look = (tab: number, how?: Parameters<typeof around>[2]) => within(LOOK_MS, around(work, tab, how).catch(() => undefined))
   // Of a page too long to be told at once, or after a restart, nobody knows what was on it.
   if (ACTS.has(work.action) && !looks.has(work.fields.tab as number)) known(work.fields.tab as number, (await look(work.fields.tab as number, { silent: true }))?.looked)
-  const value = await carryOut(work) as { tab?: number; back?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
-  // Nothing to tell: the user keeps the tab, or nothing came of the click.
-  if (value.back === false || value.changes?.length === 0) return value
+  const value = await carryOut(work) as { tab?: number; back?: boolean; waiting?: boolean; changes?: string[] }, tab = value.tab ?? work.fields.tab as number
+  // Nothing to tell: the user has or keeps the tab, or nothing came of the click.
+  if (value.waiting || value.back === false || value.changes?.length === 0) return value
   if (work.action === "upload") await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
   const find = work.action === "open" ? work.fields.find as string | undefined : undefined
   let now = await look(tab, { find }), missing = false
@@ -299,17 +299,34 @@ async function withPage(work: Work): Promise<unknown> {
 
 /** Calls that wait for the user to give a tab back. */
 const waiting = new Map<number, Set<(back: boolean) => void>>()
+/** How long an agent has to ask again before the user is told that it does not wait. It may think in between. */
+const AGAIN_MS = 30_000
+/** When the last of them ended, by tab. */
+const waited = new Map<number, number>()
+const listens = (tab: number) => waiting.has(tab) || Date.now() - (waited.get(tab) ?? 0) < AGAIN_MS
 const gaveBack = (tab: number, back: boolean) => { for (const tell of waiting.get(tab) ?? []) tell(back) }
-async function awaitUser(work: Work): Promise<{ back: boolean }> {
-  const tab = work.fields.tab as number, all = waiting.get(tab) ?? new Set(), { promise, resolve } = Promise.withResolvers<boolean>()
+/**
+ * `waiting`: the user still has the tab after `patienceMs`. Many clients give up a call that takes long, and an agent
+ * that is cut off would not know that it can ask again. What the user presses meanwhile is kept.
+ */
+async function awaitUser(work: Work): Promise<{ back: boolean } | { waiting: true }> {
+  const tab = work.fields.tab as number, all = waiting.get(tab) ?? new Set(), { promise, resolve } = Promise.withResolvers<boolean | undefined>(), patience = work.fields.patienceMs as number | undefined
+  const enough = patience === undefined ? undefined : setTimeout(resolve, patience)
   waiting.set(tab, all.add(resolve))
+  changed()
   try {
     const back = await work.wait("user_has_tab", promise)
+    if (back === undefined) { work.still = true; return { waiting: true } }
     if (!back && !(await rules).wasKept(work.agent, tab)) throw new Failure("page_gone", "the tab was closed")
     return { back }
   } finally {
+    clearTimeout(enough)
     all.delete(resolve)
-    if (!all.size) waiting.delete(tab)
+    if (!all.size) {
+      waiting.delete(tab)
+      waited.set(tab, Date.now())
+      setTimeout(() => { if (!listens(tab)) waited.delete(tab); changed() }, AGAIN_MS + 100)
+    }
   }
 }
 /**
@@ -381,13 +398,15 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
     } catch (e) { if (r.holds(agent, tab)) await chrome.tabs.remove(tab).catch(() => {}); throw e }
   },
   async list({ agent }) {
-    const { core } = await rules, why = refusal(core, deed(agent, "List", 0, []))
+    const { core, notes } = await rules, why = refusal(core, deed(agent, "List", 0, []))
     if (why) throw refused(why)
     const own = core.state.tabs.filter((t) => t.agent === agent)
     const tabs = await Promise.all(own.map(async ({ tab, with_user }) => {
       if (with_user) return { tab, url: "", title: "", withUser: true }
       const { url = "", title = "" } = await chrome.tabs.get(tab)
-      return refusal(core, deed(agent, "Read", tab, [url])) ? { tab, url: "", title: "" } : { tab, url, title }
+      // Also for one that has begun anew, and does not know what it once asked the user for.
+      const given = notes.get(tab)?.givenBack, back = given && { givenBack: true, asked: given.message }
+      return refusal(core, deed(agent, "Read", tab, [url])) ? { tab, url: "", title: "", ...back } : { tab, url, title, ...back }
     }).map((p) => p.catch(() => undefined)))
     return { tabs: tabs.filter(Boolean) }
   },
@@ -580,12 +599,21 @@ async function carryOut(work: Work): Promise<unknown> {
   }
 }
 
+/** Whatever the agent has done with a tab that it got back, it has gone on. Called when the answer has gone out, and a refusal is none. */
+async function wentOn({ agent, fields, still }: Work, { ok }: Outcome): Promise<void> {
+  const r = await rules, tab = fields.tab as number | undefined
+  if (ok && !still && tab !== undefined && r.holds(agent, tab) && (await r.tookUp(tab))) changed()
+}
+
 const connection = new Connection((message) => { if (!keeper.heard(message)) void calls.receive(message) }, () => { keeper.ended(); calls.end() }, () => changed())
 const keeper = new Keeper((message) => connection.send(message))
 const knocks = new Knocks(() => ready!.core.state, (agent, finals, still) => giveKey(ready!, keeper, agent, finals ?? "AskFirst", still), changed)
 const calls = new Calls((client, response) => connection.send({ client, response }), keyOf, withPage,
-  // Of steps, each has been noted by itself.
-  (work, outcome) => void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e)),
+  (work, outcome) => {
+    void wentOn(work, outcome).catch((e) => console.error("that the agent has gone on cannot be written:", e))
+    // Of steps, each has been noted by itself.
+    void (work.progress ? Promise.resolve() : finished(work, outcome)).catch((e) => console.error("the history cannot be written:", e))
+  },
   async (agent) => { await rules; return knocks.join(agent) })
 
 // ---- The user
@@ -609,7 +637,9 @@ async function status(): Promise<Status> {
     questions: questions!.list().map(asked),
     knocks: knocks.list(),
     lastIn: knocks.lastIn,
-    handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser }] : [])),
+    handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser, listens: listens(tab) }] : [])),
+    // One that is stopped or paused cannot go on, and that is said already.
+    unheard: [...r.notes.values()].flatMap(({ tab, agent, givenBack: g }) => (g && !g.known && !listens(tab) && !stopped && !paused.includes(agent) ? [{ tab, agent, site: g.site, since: g.since }] : [])),
   }
 }
 /** Tells the user what waits now: the mark, the notifications and the windows that are open. */
@@ -689,6 +719,7 @@ hearWindows(rules, {
   },
   continue: ({ tab, since }) => handled("continue", tab, since),
   keep: ({ tab, since }) => handled("keep", tab, since),
+  async know({ tab, since }) { const done = await (await rules).know(tab, since); if (done) changed(); return done },
   visit: ({ tab }) => visit(tab),
   history: ({ limit, before }) => entries(Math.min(limit, 10_000), before),
   removed(agent, tabs) {
@@ -710,10 +741,11 @@ export async function addAgent(agent: Known): Promise<void> {
 chrome.tabs.onRemoved.addListener(async (tab) => {
   const r = await rules, had = r.isWithUser(tab)
   looks.delete(tab)
+  const missed = !!r.notes.get(tab)?.givenBack
   await r.gone(tab)
   gaveBack(tab, false)
   questions?.end((d) => d.tab === tab, "page_gone", "the tab was closed")
-  if (had) changed()
+  if (had || missed) changed()
 })
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId }) => {
   const r = await rules

@@ -6,7 +6,7 @@ import { isAgentId, Session, type SignedCall } from "./keys.js"
 import type { AtDoor } from "./knock.js"
 
 /** Of the protocol. In the first `read` said less and there was no `steps`, and in the second those ended at the first failure. */
-export const VERSION = 3
+export const VERSION = 4
 
 /** A call that is not carried out, or not to the end. `code` is one from the protocol. */
 export class Failure extends Error {
@@ -48,6 +48,8 @@ export interface Work {
   /** What the page seems to need the user for, in case the time runs out. */
   needs?: Needs | undefined
   progress?: Progress
+  /** It waited for the user, who still has the tab. */
+  still?: boolean
   /** It is a step, and another comes right after it. */
   more?: boolean
   /** It is a step, and another was carried out right before it. */
@@ -92,6 +94,7 @@ const element = {
   frame: optional(text(200)),
 }
 const tab = { tab: whole }
+const patience: Check = (v) => whole(v, {}) && (v as number) >= 1000 && (v as number) <= 3_600_000
 
 /** What can be a step of `steps`: what is done in a page and is over at once, or waits for the page. */
 const STEPS = new Set(["fill", "select", "check", "click", "submit", "wait"]), MOST_STEPS = 50
@@ -107,13 +110,15 @@ export const FIELDS: Record<string, Record<string, Check>> = {
   open: { url: is("string"), find: optional(text(200)) },
   list: {},
   close: tab,
-  handoff: { ...tab, message: text(500) },
+  // `patienceMs`: how long the client waits before it is told that the user still has the tab.
+  handoff: { ...tab, message: text(500), patienceMs: optional(patience) },
   // All of the page, one frame of it, or one element. `from` is the `next` of an earlier answer, `find` a text that lines must have.
   read: { ...tab, ...element, selector: optional(text(10_000)), from: optional(text(200)), limit: optional(whole), find: optional(text(200)), full: optional(is("boolean")) },
   wait: {
     ...tab,
     for: (v) => v === "load" || v === "user" || (only(v, ["selector", "text", "frame"]) && (v.selector === undefined) !== (v.text === undefined)
       && text(10_000)(v.selector ?? v.text, v) && optional(text(200))(v.frame, v)),
+    patienceMs: (v, all) => v === undefined || (all.for === "user" && patience(v, all)),
   },
   screenshot: { ...tab, format: (v) => v === "png" || v === "jpeg" },
   fill: { ...tab, ...element, text: is("string") },

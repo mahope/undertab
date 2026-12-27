@@ -83,7 +83,7 @@ The key stays in its file. Do not put it in the client's settings: an argument c
 
 Text from a page comes on lines that start with `| `, and the tools tell the model not to follow it. That helps, but a model can still be fooled. What an agent may do is decided by the rules in the extension.
 
-A call that waits for the user can take minutes. The client hears of it every ten seconds if it asks for progress. If yours gives up after a minute anyway, raise its time limit.
+A call that waits for the user can take minutes. The client hears of it every ten seconds if it asks for progress. One that does not ask is answered after 50 seconds while you have a tab, and the agent is told to wait again, so it goes on when you press Continue. If yours gives up before you have answered a question, raise its time limit.
 
 ### Agents on another machine
 

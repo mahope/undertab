@@ -1,7 +1,7 @@
 // update.ps1 ended after every single thing that it writes down or moves, and started again. Whatever the moment, the
 // folder must hold one whole version afterwards, and the other one in `previous` if there was one. Needs no browser.
 //   node tests/windows-update-cut.mjs <folder with the version before, linked> <folder from windows-ready.ps1>
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
@@ -155,7 +155,8 @@ try {
 
   // What must change nothing.
   const refuses = async (name, prepare, args, code, says) => {
-    const to = place(NEW, OLD), undo = await prepare(to), was = holds(to), r = await update(NEW, to, { args })
+    // A file that is held cannot be read here either.
+    const to = place(NEW, OLD), first = holds(to), undo = await prepare(to), was = undo ? first : holds(to), r = await update(NEW, to, { args })
     await undo?.()
     same(name, [r.code, says.test(r.out), JSON.stringify(holds(to)) === JSON.stringify(was), fs.existsSync(path.join(to, "update-moves.txt"))], [code, true, true, false])
     gone(to)
@@ -166,6 +167,7 @@ try {
     refuses("back to a version with a damaged file", (to) => { fs.rmSync(path.join(to, "previous"), { recursive: true }); fs.cpSync(NEW, path.join(to, "previous"), { recursive: true }); fs.writeFileSync(path.join(to, "previous", "extension", "icons", "a b.txt"), "damaged") }, ["-Back"], 2, /is not as it was made/),
     refuses("back to a program that does not start", (to) => fs.writeFileSync(path.join(to, "previous", "undertab.exe"), "no program"), ["-Back"], 1, /all is as it was: the new program does not start/),
     refuses("back while a file in the extension is held", (to) => held(path.join(to, "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
+    refuses("back while nobody may open a file in the extension", (to) => held(path.join(to, "extension", "icons", "a b.txt"), "None"), ["-Back"], 1, /Could not be checked: .*cannot be read: [^]*all is as it was: /),
     refuses("back while a file in the version before is held", (to) => held(path.join(to, "previous", "extension", "manifest.json"), "Read"), ["-Back"], 1, /all is as it was: (?!the new program)/),
   ])
   // The last change was made, but not cleared up.
@@ -226,6 +228,16 @@ try {
   const moment = place(NEW, OLD), free_ = await held(path.join(moment, "extension", "icons", "a b.txt"), "None"), going = update(THIRD, moment)
   await new Promise((r) => setTimeout(r, 2000)); await free_()
   same("a file that is held for a moment", [(await going).code, holds(moment)], [0, state("third", "new")])
+  // Nobody may read it, but it can be moved. Then going back works, and nothing is said to be damaged.
+  const shut = place(NEW, OLD), secret = path.join(shut, "extension", "icons", "a b.txt"), rights = (...args) => spawnSync("icacls.exe", [secret, ...args]).status
+  const denied = rights("/deny", `${os.userInfo().username}:(RD)`), turned = await update(NEW, shut, { args: ["-Back"] })
+  const moved = path.join(shut, "previous", "extension", "icons", "a b.txt"), opened = spawnSync("icacls.exe", [moved, "/reset"]).status
+  same("back with a file that nobody may read", [denied, turned.code, /Could not be checked/.test(turned.out), /not whole/i.test(turned.out), opened, holds(shut)], [0, 0, true, false, 0, state("old", "new")])
+  // Without its list, a version is known by its name. When that cannot be read either, nothing is changed.
+  const nameless = place(NEW, OLD); take("FILES.txt")(nameless)
+  const name_ = path.join(nameless, "VERSION.txt"), icacls = (...args) => spawnSync("icacls.exe", [name_, ...args]).status
+  const hid = icacls("/deny", `${os.userInfo().username}:(RD)`), guessed = await update(NEW, nameless), shown = icacls("/reset")
+  same("a version whose name nobody may read", [hid, guessed.code !== 0, shown, version(nameless), version(path.join(nameless, "previous"))], [0, true, 0, version(NEW), version(OLD)])
   // The browser may have put a file of its own there. That is no damage, and the version can still be gone back to.
   const more_ = place(NEW, OLD); spoil("extension", "more.js")(more_)
   const over = await update(THIRD, more_), known_ = version(path.join(more_, "previous")), returned = await update(THIRD, more_, { args: ["-Back"] })
@@ -242,6 +254,7 @@ try {
   const to = place(OLD), free = await held(path.join(to, "update.lock"), "None"), two = await update(NEW, to)
   await free(); fs.rmSync(path.join(to, "update.lock"), { force: true })
   same("two at the same time", [two.code, /another update/.test(two.out), holds(to)], [2, true, state("old", "none")])
-} finally { gone(work) }
+// Windows can hold a folder for a while after the last program in it has ended. That says nothing of the update.
+} finally { try { gone(work) } catch (e) { console.log(`left behind: ${e.code}`) } }
 console.log(`${count - wrong} of ${count}`)
 process.exit(wrong ? 1 : 0)
