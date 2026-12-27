@@ -84,7 +84,7 @@ The share of the 28 elements from phase 0 is **19 in both browsers** for a click
 | `window.open` | Not solved. The browser blocks a new window that no user asked for. Allowing it takes a permission to change the user's settings for a site, which is too much for this |
 | Menu that a style shows on `:hover` | Not solved. No event makes a style believe that the pointer is there |
 
-Of the last five the answer says that nothing was seen to change.
+Of the last five the answer says that nothing was seen to change. The nine stand by name in `tests/browser/clicks-known.mjs`, and the test goes red if any other click fails.
 
 **A call that has ended clicks nothing.** A busy page runs a script when it has time, and by then the call may have been cancelled or have run out. So the script asks the extension right before it acts. The answer is good for 200 ms, and then it asks again. Without that limit a page that was busy just after the yes was clicked after the client had been told `timeout`.
 
