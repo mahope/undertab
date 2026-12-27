@@ -40,19 +40,22 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // press does nothing, and the user presses again. Nothing else may keep a press from being a yes.
     const lost = []
     const yes = async (page, selector, answer) => {
+      const before = await agents()
       for (let tries = 1; ; tries++) {
         await page.until(`document.querySelector(${JSON.stringify(selector)}+':not(:disabled)')`, "a yes that can be pressed")
         await page.run(`window.seen=[];if(!window.hears){window.hears=1;addEventListener('focus',(e)=>{if(e.target===window)seen.push('focus')},true)}const b=document.querySelector(${JSON.stringify(selector)});new MutationObserver(()=>seen.push(b.disabled?'not yet':'ready')).observe(b,{attributeFilter:['disabled']});b.addEventListener('click',()=>seen.push('click'))`)
         await page.tap(selector)
         if (await Promise.race([answer.then(() => true), sleep(4000)])) return
-        const seen = await page.run("return window.seen"), had = (await agents()).length
-        lost.push({ seen, had })
-        if (tries === 3 || seen.includes("click") || !seen.includes("focus")) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
+        const seen = await page.run("return window.seen")
+        if (seen.includes("click")) return // It was heard, and the answer is only slow.
+        const had = await agents()
+        lost.push({ seen, letIn: JSON.stringify(had) !== JSON.stringify(before) })
+        if (tries === 3 || lost.at(-1).letIn || !seen.includes("focus")) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
       }
     }
     await yes(panel, ".knock .allow.main", call)
     const opened = await call
-    same("one press, and the page is open", [opened.error, new URL(opened.url ?? "x:").pathname, (await nova.cli("read", String(opened.tab))).error], [undefined, "/shop", undefined])
+    same("a yes, and the page is open", [opened.error, new URL(opened.url ?? "x:").pathname, (await nova.cli("read", String(opened.tab))).error], [undefined, "/shop", undefined])
     same("the agent has what the user pressed, and the key is for this user alone", [(await status()).agents.map((a) => [a.id, a.finals]), files(), fs.statSync(keyFile("nova")).mode & 0o777], [[["nova", "AskFirst"]], ["nova.key"], 0o600])
     await panel.until("!document.querySelector('.knock')")
 
@@ -81,7 +84,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("a press that comes with the focus is no yes: nobody is let in, and the question stays", [await agents(), files(), (await status()).knocks.map((k) => k.agent)], [asked, ["nova.key"], ["orion"]])
     await yes(welcome, "#door .knock .allow.main", over)
     same("the call over MCP goes on too", (await over).error, undefined)
-    same("every press that was lost came with the focus and let nobody in", lost.every((l) => !l.seen.includes("click")), true)
+    same("every press that was lost came with the focus and let nobody in", lost.filter((l) => l.letIn || !l.seen.includes("focus")), [])
     if (lost.length) console.error(`presses lost to the focus: ${JSON.stringify(lost)}`)
     await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
     same("and the next call asks nobody", [(await orion.tool("list")).error, (await status()).knocks], [undefined, []])

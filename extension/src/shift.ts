@@ -20,12 +20,16 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
 let last: Promise<unknown> = Promise.resolve()
 /**
  * Comes when the tab is back. One at a time, or two that change places could leave a tab of the user's between them.
- * If the call ends while it waits for its turn, the tab stays. Once it has been moved it comes back whatever happens.
+ * Who has given up waiting for a turn, or whose call has ended, has nothing moved. Once a tab has been moved it is
+ * brought back also after the call has ended. Only the end of the browser or of the extension can come between.
  */
-export function shift(tab: number, signal?: AbortSignal): Promise<void> {
-  const mine = last.then(() => { if (!signal?.aborted) return step(tab) }).catch(() => {}) // It is gone, or the user is moving tabs.
+export async function shift(tab: number, signal?: AbortSignal): Promise<void> {
+  let over = false
+  const mine = last.then(() => { if (!over && !signal?.aborted) return step(tab) }).catch(() => {}) // It is gone, or the user is moving tabs.
   last = mine
-  return within(PATIENCE_MS, mine).catch(() => {})
+  const ended = new Promise<void>((ok) => { if (signal?.aborted) ok(); signal?.addEventListener("abort", () => ok(), { once: true }) })
+  await within(PATIENCE_MS, Promise.race([mine, ended])).catch(() => {})
+  over = true
 }
 
 const rowOf = async (windowId: number) => (await within(ANSWER_MS, chrome.tabs.query({ windowId }))).sort((a, b) => a.index - b.index)
@@ -36,9 +40,13 @@ async function step(tab: number): Promise<void> {
   const beside = it && [it.index + 1, it.index - 1].map((at) => row.find((t) => t.index === at)).find((t) => t && !t.active && t.groupId === it.groupId && t.pinned === it.pinned)
   if (!it || it.active || !beside) return
   const before = new Set(row.slice(0, row.indexOf(it)).map((t) => t.id)), after = new Set(row.slice(row.indexOf(it) + 1).map((t) => t.id))
-  let ours = true, theirs = false
-  // The browser may tell of our own move after it has answered, so one to that place is not the user's.
-  const heard = (id: number, { toIndex }: { toIndex: number }) => { if (id === tab && !ours && toIndex !== beside.index) theirs = true }
+  let ours = true, theirs = false, untold = true
+  // The browser may tell of our own move after it has answered, so the first one to that place is not the user's.
+  const heard = (id: number, { toIndex }: { toIndex: number }) => {
+    if (id !== tab) return
+    if (untold && toIndex === beside.index) untold = false
+    else if (!ours) theirs = true
+  }
   chrome.tabs.onMoved.addListener(heard)
   try {
     // No answer in time is no proof that it was not moved, so what follows looks for itself.
@@ -49,7 +57,7 @@ async function step(tab: number): Promise<void> {
       const now = await rowOf(windowId)
       // It was closed or taken to another window, or the user has given it another place.
       if (theirs || !now.some((t) => t.id === tab)) return
-      const index = placeIn(now.map((t) => t.id).filter((id) => id !== tab), before, after)
+      const index = placeIn(now.filter((t) => t.id !== tab), before, after, it.groupId)
       if (now[index]?.id === tab) return
       ours = true
       await within(ANSWER_MS, chrome.tabs.move(tab, { index }))
@@ -58,12 +66,16 @@ async function step(tab: number): Promise<void> {
   } finally { chrome.tabs.onMoved.removeListener(heard) }
 }
 
-/** Where the fewest of the others are on the wrong side of it, whatever has come, gone or been moved meanwhile. */
-function placeIn(others: (number | undefined)[], before: Set<number | undefined>, after: Set<number | undefined>): number {
-  let wrong = others.filter((id) => before.has(id)).length, least = wrong, place = 0
-  others.forEach((id, i) => {
-    wrong += before.has(id) ? -1 : after.has(id) ? 1 : 0
-    if (wrong < least) { least = wrong; place = i + 1 }
+/**
+ * Where the fewest of the others are on the wrong side of it, whatever has come, gone or been moved meanwhile. Of places
+ * that are as good, not one between two tabs of a group that is not its own.
+ */
+function placeIn(others: chrome.tabs.Tab[], before: Set<number | undefined>, after: Set<number | undefined>, group: number): number {
+  const inside = (i: number) => i > 0 && i < others.length && others[i]!.groupId >= 0 && others[i]!.groupId !== group && others[i]!.groupId === others[i - 1]!.groupId ? 0.5 : 0
+  let wrong = others.filter((t) => before.has(t.id)).length, least = wrong, place = 0
+  others.forEach((t, i) => {
+    wrong += before.has(t.id) ? -1 : after.has(t.id) ? 1 : 0
+    if (wrong + inside(i + 1) < least) { least = wrong + inside(i + 1); place = i + 1 }
   })
   return place
 }

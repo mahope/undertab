@@ -94,19 +94,26 @@ test("many at once go one by one, and all come back", async () => {
   assert.ok(ms > 1700 && ms < 3000, `${ms} ms for six`)
 })
 
-test("a browser that never answers holds no call for longer than six seconds", async () => {
-  const b = browser({ 1: [1, 2, 9, 3] }), shift = await fresh(), from = Date.now()
+test("a browser that never answers holds no call for longer than six seconds, and what gave up waiting is not moved later", async () => {
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8, 9], b = browser({ 1: [...ids] }), shift = await fresh(), from = Date.now()
   b.hang = true
-  await Promise.all([shift(9), shift(2)])
-  assert.ok(Date.now() - from < 7000, `${Date.now() - from} ms`)
+  const waits = await Promise.all([9, 2, 4, 6, 8].map(async (id) => { await shift(id); return Date.now() - from }))
+  assert.ok(Math.max(...waits) > 5900 && Math.max(...waits) < 6500, String(waits))
+  b.hang = false
+  await sleep(4000)
+  assert.deepEqual(b.rows[1], ids)
+  assert.ok(!b.moves.some(([id]) => id === 8), JSON.stringify(b.moves))
 })
 
 test("a call that ends while it waits for its turn moves nothing, and one that has begun brings its tab back", async () => {
   const b = browser({ 1: [1, 9, 2, 11, 3] }), shift = await fresh(), first = new AbortController(), second = new AbortController()
   const both = [shift(9, first.signal), shift(11, second.signal)]
   await sleep(100)
+  const from = Date.now()
   first.abort(); second.abort()
   await Promise.all(both)
+  assert.ok(Date.now() - from < 50, "nobody waits for a call that has ended")
+  await sleep(800)
   assert.deepEqual(b.rows[1], [1, 9, 2, 11, 3])
   assert.ok(b.moves.length === 2 && b.moves.every(([id]) => id === 9))
 })
@@ -117,4 +124,14 @@ test("moved by a browser that does not say so in time, it comes back all the sam
   await shift(9)
   assert.deepEqual(b.rows[1], [1, 9, 2])
   assert.deepEqual(b.moves, [[9, 2], [9, 1]])
+})
+
+test("it does not come back between two tabs of a group of the user's", async () => {
+  const facts = { 1: { groupId: 5 }, 7: { groupId: 5 } }
+  // The user opens a link from the last tab of the group, and the new tab comes right after it.
+  assert.deepEqual((await trial({ 1: [1, 9, 2] }, facts, (b) => b.rows[1].splice(1, 0, 7))).rows[1], [1, 7, 9, 2])
+})
+
+test("the user moves it to where we had just put it, after a tab before it was closed", async () => {
+  assert.deepEqual((await trial({ 1: [1, 2, 9, 3, 4, 5] }, {}, (b) => { b.close(1); b.move(9, 3) })).rows[1], [2, 3, 4, 9, 5])
 })
