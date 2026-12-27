@@ -19,6 +19,14 @@ if [ "$1" = node ]; then
   node tests/browser/broken.mjs applied || f=1
   exit $f
 fi
+if [ "$1" = quick ]; then
+  mkdir -p build/results
+  for i in $(seq 4); do for k in vivaldi chrome; do
+    node tests/browser/redraw.mjs $k >out/$k-$i.json 2>out/$k-$i.err; echo "$k $i exit $?"
+    jq -c '.user, (.cases|to_entries[]|select(.value.pass==false)|[.key,.value])' out/$k-$i.json 2>/dev/null | cut -c1-1500; tail -6 out/$k-$i.err | cut -c1-500
+  done; done
+  exit 0
+fi
 if [ "$1" = broken ]; then
   for n in "nothing is done for a tab that is not drawn" "the empty tab is left" "the empty tab comes in front" "an empty tab for a minimized window" "a window that is not drawn gets no picture" "a secret left in a picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
   exit $f
