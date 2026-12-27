@@ -20,7 +20,7 @@ The debugger is on the tab for the picture and no longer. `Emulation.setFocusEmu
 
 **What the user sees.** Chrome shows a bar that the extension is debugging the browser, and it pushes the page down while it is there.
 
-**Not solved: Vivaldi sometimes does not draw.** Now and then it gives no picture of a page with frames in frames, and asking again on the same page does not help. In one run it was 4 of 45, and in about 700 later tries it was none. We have not found the cause. The call ends with `failed` after about five seconds and tells the agent to open the address again. It has also happened twice in a row, so a third try can be needed. `picture.mjs` tries up to three times in Vivaldi and once in Chrome, lists every time as `undrawn`, and fails if it is more than three in a run, or any in Chrome.
+**Not solved: Vivaldi sometimes does not draw.** Now and then it gives no picture of a page, most often one with frames in frames, and asking again on the same page does not help. In one run it was 4 of 45, and in about 700 later tries it was none. We have not found the cause. The call ends with `failed` after about five seconds and tells the agent to open the address again. It has also happened twice in a row, so a third try can be needed. `picture.mjs` opens most of its pages up to three times in Vivaldi and once in Chrome, and lists every time one of those was not drawn as `undrawn`. It fails if that is more than three in a run, or any in Chrome.
 
 ## Files to the disk
 
