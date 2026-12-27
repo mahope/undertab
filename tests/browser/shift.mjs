@@ -61,7 +61,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     cases["groups keep their tabs, and ours gets into none"] = { pass: same(groups, await row()) && new Set(groups.map((t) => t[4])).size === 3, groups: [g1, g2], moved: !same(got.before, got.away) }
   }
 
-  // Many agents at once. More than the queue can take in six seconds: the last ones give up, and theirs stay.
+  // Many agents at once. More than the queue can take in six seconds, so that the last ones give up.
   const many = []
   for (let i = 0; i < 8; i++) many.push(await mine())
   await sleep(1000)

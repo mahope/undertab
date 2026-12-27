@@ -157,7 +157,7 @@ const M = [
   ["fields in closed parts of a page forgotten", "picture", [], "page-click.js", /Page\.every\("input,textarea,select/, 'Page.all(document, "input,textarea,select'],
   ["a picture with a refused frame on it", "picture", [], "tabs.js", /const why = refusal\(frames\) \?\?/, "const why ="],
   ["a window that is not drawn gets no picture", "away", [], "debugging.js", /await send\("Page\.startScreencast"[^\n]*/, ""],
-  ["a tab that is not drawn stays where it is", "many", ["vivaldi"], "shift.js", /await within\(ANSWER_MS, chrome\.tabs\.move\(tab, \{ index: beside\.index \}\)\)\.catch\(\(\) => \{\s*\}\);/, ""],
+  ["a tab that is not drawn stays where it is", "many", ["vivaldi"], "shift.js", /await within\(ANSWER_MS, chrome\.tabs\.move\(tab, \{ index: beside\.index \}\)\)\.catch\(\(e\) => \{[^}]*\}\);/, ""],
   ["a tab is not moved back", "shift", [], "shift.js", /await within\(ANSWER_MS, chrome\.tabs\.move\(tab, \{ index \}\)\);/, ""],
   ["a picture not looked at again", "picture", [], "picture.js", /const after = await cover\(target\);\s*if \(moved \|\| [^\n]*/, "if (false) {"],
   ["frameworks do not hear of a file", "upload", [], "page-files.js", /field\.dispatchEvent\(new Event\("change"[^\n]*/, ""],

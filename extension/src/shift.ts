@@ -12,9 +12,10 @@ const RETURN_MS = 60_000, AGAIN_MS = 100
 const PATIENCE_MS = 6000, ANSWER_MS = 2000
 
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
+class Late extends Error {}
 async function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  try { return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("no answer in time")), ms) })]) } finally { clearTimeout(timer) }
+  try { return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Late("no answer in time")), ms) })]) } finally { clearTimeout(timer) }
 }
 
 let last: Promise<unknown> = Promise.resolve()
@@ -25,7 +26,7 @@ let last: Promise<unknown> = Promise.resolve()
  */
 export async function shift(tab: number, signal?: AbortSignal): Promise<void> {
   let over = false
-  const mine = last.then(() => { if (!over && !signal?.aborted) return step(tab) }).catch(() => {}) // It is gone, or the user is moving tabs.
+  const mine = last.then(() => { if (!over) return step(tab, () => over || !!signal?.aborted) }).catch(() => {}) // It is gone, or the user is moving tabs.
   last = mine
   const ended = new Promise<void>((ok) => { if (signal?.aborted) ok(); signal?.addEventListener("abort", () => ok(), { once: true }) })
   await within(PATIENCE_MS, Promise.race([mine, ended])).catch(() => {})
@@ -34,11 +35,11 @@ export async function shift(tab: number, signal?: AbortSignal): Promise<void> {
 
 const rowOf = async (windowId: number) => (await within(ANSWER_MS, chrome.tabs.query({ windowId }))).sort((a, b) => a.index - b.index)
 
-async function step(tab: number): Promise<void> {
+async function step(tab: number, over: () => boolean): Promise<void> {
   const { windowId } = await within(ANSWER_MS, chrome.tabs.get(tab)), row = await rowOf(windowId), it = row.find((t) => t.id === tab)
   // The other must be in the same group, or the tab could leave its own. Neither may be the one the user looks at.
   const beside = it && [it.index + 1, it.index - 1].map((at) => row.find((t) => t.index === at)).find((t) => t && !t.active && t.groupId === it.groupId && t.pinned === it.pinned)
-  if (!it || it.active || !beside) return
+  if (!it || it.active || !beside || over()) return
   const before = new Set(row.slice(0, row.indexOf(it)).map((t) => t.id)), after = new Set(row.slice(row.indexOf(it) + 1).map((t) => t.id))
   let ours = true, theirs = false, untold = true
   // The browser may tell of our own move after it has answered, so the first one to that place is not the user's.
@@ -49,8 +50,8 @@ async function step(tab: number): Promise<void> {
   }
   chrome.tabs.onMoved.addListener(heard)
   try {
-    // No answer in time is no proof that it was not moved, so what follows looks for itself.
-    await within(ANSWER_MS, chrome.tabs.move(tab, { index: beside.index })).catch(() => {})
+    // If the browser refuses, nothing was moved. No answer in time is no proof of that, so what follows looks for itself.
+    await within(ANSWER_MS, chrome.tabs.move(tab, { index: beside.index })).catch((e: unknown) => { if (!(e instanceof Late)) throw e })
     ours = false
     await pause(STAY_MS)
     for (const from = Date.now(); Date.now() - from < RETURN_MS; await pause(AGAIN_MS)) try {

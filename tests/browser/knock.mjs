@@ -38,7 +38,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("before the press there is no agent and no key", [await agents(), files()], [[], []])
     // A window that gets the focus takes no yes for a second, and a press can be what gives it the focus. So such a
     // press does nothing, and the user presses again. Nothing else may keep a press from being a yes.
-    const lost = []
+    const lost = [], byFocus = (seen) => seen.includes("focus") && seen.lastIndexOf("not yet") > seen.indexOf("focus")
     const yes = async (page, selector, answer) => {
       const before = await agents()
       for (let tries = 1; ; tries++) {
@@ -50,7 +50,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
         if (seen.includes("click")) return // It was heard, and the answer is only slow.
         const had = await agents()
         lost.push({ seen, letIn: JSON.stringify(had) !== JSON.stringify(before) })
-        if (tries === 3 || lost.at(-1).letIn || !seen.includes("focus")) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
+        if (tries === 3 || lost.at(-1).letIn || !byFocus(seen)) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
       }
     }
     await yes(panel, ".knock .allow.main", call)
@@ -84,7 +84,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("a press that comes with the focus is no yes: nobody is let in, and the question stays", [await agents(), files(), (await status()).knocks.map((k) => k.agent)], [asked, ["nova.key"], ["orion"]])
     await yes(welcome, "#door .knock .allow.main", over)
     same("the call over MCP goes on too", (await over).error, undefined)
-    same("every press that was lost came with the focus and let nobody in", lost.filter((l) => l.letIn || !l.seen.includes("focus")), [])
+    same("every press that was lost came with the focus and let nobody in", lost.filter((l) => l.letIn || !byFocus(l.seen)), [])
     if (lost.length) console.error(`presses lost to the focus: ${JSON.stringify(lost)}`)
     await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
     same("and the next call asks nobody", [(await orion.tool("list")).error, (await status()).knocks], [undefined, []])
