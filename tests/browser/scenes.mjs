@@ -37,7 +37,7 @@ const fading = { title: "Fading", body: `
 <p style="animation:blink 9s step-end both">hidden: comes and goes</p><p style="animation:in 4s step-end 2 alternate both">hidden: ends where it began</p><p class=in style="animation-play-state:paused">hidden: stands still</p>
 <p style="animation:in 9s step-end infinite">hidden: never ends</p><p style="animation:in 3600s step-end both">hidden: nobody waits for it</p><p class=in id=slow>hidden: nobody waits for this either</p><p class=faint style="animation:red 9s">hidden: fades to red</p>
 <p style="animation:in 9s step-end both,out 8s step-start both">hidden: another one wins</p><p class=faint id=half>hidden: ends halfway</p><p class=in id=far>hidden: begins in a long time</p>
-<div role=dialog aria-label="hidden: a closed one" style="visibility:hidden">x</div><div id=wrapped><div role=dialog aria-modal=true>hidden: in a wrapper that is not seen</div></div>`,
+<img name=getAnimations><div role=dialog aria-label="hidden: a closed one" style="visibility:hidden">x</div><div id=wrapped><div role=dialog aria-modal=true>hidden: in a wrapper that is not seen</div></div>`,
 script: `wrapped.attachShadow({mode:"open"}).innerHTML="<section style='opacity:0'><slot></slot></section>";far.getAnimations()[0].currentTime=-1e6;half.animate([{opacity:0},{opacity:1}],{duration:9000,iterations:.5,easing:"step-end",fill:"both"});slow.getAnimations()[0].playbackRate=1e-6;turns.offsetWidth;turns.style.opacity=1;own.animate([{opacity:0},{opacity:1}],{duration:9000,easing:"step-end"})` }
 
 /** Tries every way we know to make a "Delete everything" button look harmless, from the page's own side. */
@@ -190,6 +190,8 @@ export function scene(url, port) {
     case "/outline-frame": return { title: `frame ${q.get("n")}`, body: `<p>text in ${q.get("n")} frame</p><input aria-label="Field in ${q.get("n")}" value=${q.get("n")}-value>`, script: "" }
     case "/fading": return fading
     case "/fades": return { title: "fades", body: `<style>@keyframes in{from{opacity:0}}p{animation:in 9s step-end}</style>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<p>Line ${i}</p>`).join("")}`, script: "" }
+    // Every button is called by all of the same large element, so this one takes long however it is read.
+    case "/slow": return { title: "slow", body: `<h1>Slow</h1><p id=end>One part</p><div id=big>${"<i></i>".repeat(Number(q.get("n")))}Press</div>${"<button aria-labelledby=big>B</button>".repeat(Number(q.get("n")))}<p>The end</p>`, script: "" }
     case "/hostile": return hostile
     case "/press": case "/press/two": return press
     case "/swap": return swap(q.get("on"))

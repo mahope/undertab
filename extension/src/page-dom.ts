@@ -82,6 +82,35 @@ namespace Page {
     const parent = get.parent(node)
     return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
   }
+  /** All that move in a tree. A page can name an element like the function, see above. */
+  export const movingIn = (root: Document | ShadowRoot): Animation[] => (root instanceof Document ? Document : ShadowRoot).prototype.getAnimations.call(root)
+  /** The animations in each tree by the element they are on, while `still` runs. */
+  let moving: Map<Node, Map<Element, Animation[]>> | null = null
+  /**
+   * For work that looks at many elements and changes nothing on the page. The browser goes through every animation there is
+   * each time an element is asked for its own, so here they are all asked for once.
+   */
+  export function still<T>(work: () => T): T {
+    if (moving) return work()
+    moving = new Map()
+    try { return work() } finally { moving = null }
+  }
+  function animationsOf(el: Element): Animation[] {
+    if (!moving) return Element.prototype.getAnimations.call(el)
+    const root = rootOf(el)
+    let known = moving.get(root)
+    if (!known) {
+      moving.set(root, known = new Map())
+      if (root instanceof Document || root instanceof ShadowRoot) for (const a of movingIn(root)) {
+        const { target, pseudoElement } = (a.effect ?? {}) as Partial<KeyframeEffect>
+        if (!target || pseudoElement) continue
+        const of = known.get(target)
+        if (of) of.push(a); else known.set(target, [a])
+      }
+    }
+    // The browser may not have looked at the style of what is far outside the window until it is asked, and then it begins.
+    return known.get(el) ?? (getComputedStyle(el).animationName === "none" ? [] : Element.prototype.getAnimations.call(el))
+  }
   /**
    * It is unseen now, and an animation of its own that runs ends with it seen. A tab that has never been in front draws no
    * frames, so there that animation stands at its start for as long as an agent works. We judge by the last keyframe also
@@ -90,7 +119,7 @@ namespace Page {
   export const fadesIn = (el: Element): boolean => {
     let seen = false
     // The last of those that have a say now is the one that counts. One that has not begun can only add.
-    for (const { effect, playState, playbackRate, currentTime } of Element.prototype.getAnimations.call(el)) {
+    for (const { effect, playState, playbackRate, currentTime } of animationsOf(el)) {
       const time = effect?.getComputedTiming(), frames = (effect as KeyframeEffect | null)?.getKeyframes().filter((f) => f.opacity !== undefined)
       if (!time || !frames?.length) continue
       const { delay = 0, activeDuration, iterationStart = 0, iterations = 1, direction } = time, rounds = iterationStart + iterations
@@ -420,7 +449,8 @@ namespace Page {
   }
   const TELLS = no("not_supported", "this page has a field whose content is hidden from you, so a selector here may not ask what a field holds or which choice is made. Name the element in another way, or read the page and use the handle it gives")
 
-  export function find(ask: { ref?: string; selector?: string }): Element | Problem {
+  export const find = (ask: { ref?: string; selector?: string }): Element | Problem => still(() => sought(ask))
+  function sought(ask: { ref?: string; selector?: string }): Element | Problem {
     if (ask.ref) {
       const known = state.refs.get(ask.ref), el = known?.el.deref()
       return el && get.connected(el) && print(el) === known!.print ? el : STALE
@@ -579,7 +609,8 @@ namespace Page {
     return `${type === null ? (attr(target, "download") !== null ? "download link" : "link") : type === "reset" ? "reset button" : "submit button"}${called ? ` "${clean(called, 80).replaceAll('"', "'")}"` : ""}${address}`
   }
   /** `sent`: the form that is sent as it is, because it has no button for that. */
-  export function facts(el: Element, sent?: HTMLFormElement): Facts {
+  export const facts = (el: Element, sent?: HTMLFormElement): Facts => still(() => factsOf(el, sent))
+  function factsOf(el: Element, sent?: HTMLFormElement): Facts {
     const on = sent ?? pressed(el), { all: labels, images } = sent ? { all: [spoken(sent)].filter(Boolean), images: [] as string[] } : names(on)
     const { targets, controls, buttons } = sent ? { targets: [], controls: [], buttons: [] } : reach(el), does = targets[0]
     const own = on === el ? "" : textOf(el, images)

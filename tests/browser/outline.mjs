@@ -52,7 +52,7 @@ const out = await withLab(kind, {}, async (lab) => {
   const { site } = lab, a = await lab.agent(), { cases, check, user } = await suite(lab, a), cost = {}
   const open = async (path) => (await a.must({ do: "open", url: site.url + path })).tab
   const bare = (text) => text.replace(/\[[a-z0-9]{6}-\d+\]/g, "[*]")
-  const same = (name, got, want) => { cases[name] = { pass: got === want, ...(got !== want && { got, want }) } }
+  const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[name] = { pass, ...(!pass && { got, want }) } }
   /** The page's own text, and that of each frame, which begins with the frame's handle. */
   const split = ({ outline }) => outline.split(/\n(?=\[[a-z0-9]{6}\] frame )/)
   const refOf = (text, what) => text.match(new RegExp(`\\[([a-z0-9]{6}-\\d+)\\] ${what}`))?.[1]
@@ -85,7 +85,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await check("a made-up number", tab, { do: "click", ref: `${pw.split("-")[0]}-9999` }, "not_found: the page has changed since this reference was read; read it again", [])
 
   tab = await open("/fading")
-  same("what fades in is told, and what stays unseen is not", bare((await a.must({ do: "read", tab })).outline), FADING)
+  same("what fades in is told, and what stays unseen is not", bare((await a.ask({ do: "read", tab })).outline ?? ""), FADING)
 
   tab = await open("/rows?n=300")
   const measure = async (name, request) => {
@@ -106,13 +106,28 @@ const out = await withLab(kind, {}, async (lab) => {
   await a.must({ do: "select", tab, selector: "select", options: ["Open"] })
   same("a page that changed between two parts says so", (await a.must({ do: "read", tab, limit: 3000, from: first.next })).changed, true)
 
+  // A page that is too much is a wrong answer here, so that the cases after it are still told.
   tab = await open("/fades?n=5000")
-  same("5000 lines that fade in are all told", (await measure("5000 lines that fade in", { limit: 1e6 })).outline.split("\n").length, 5000)
+  let from = performance.now(), r = await a.ask({ do: "read", tab, limit: 1e6 })
+  cost["5000 lines that fade in"] = { firstMs: Math.round(performance.now() - from), ...(r.error && { error: r.error }) }
+  same("5000 lines that fade in are all told", [r.outline?.split("\n").length, r.unfinished], [5000, undefined])
+  await a.ask({ do: "close", tab })
 
   tab = await open("/heavy")
   await measure("heavy page, first part", {})
   await measure("heavy page, all of it", { limit: 1e6 })
   await a.must({ do: "close", tab })
+
+  tab = await open("/slow?n=5000")
+  from = performance.now(); r = await a.ask({ do: "read", tab, limit: 1e6 })
+  cost["a page that takes too long"] = { firstMs: Math.round(performance.now() - from), lines: r.outline?.split("\n").length, ...(r.error && { error: r.error }) }
+  same("a page that takes too long is told as far as it was read, and the answer says so", [r.unfinished, r.outline?.startsWith("# Slow"), r.outline?.includes("The end"), r.next], [true, true, false, undefined])
+  // One that is still at it would only hold this up.
+  if (!r.error) r = await a.ask({ do: "read", tab, selector: "#end" })
+  same("and one part of it can be read", [bare(r.outline ?? ""), r.unfinished], ["One part", undefined])
+  await a.ask({ do: "close", tab })
+  r = await a.ask({ do: "open", url: `${site.url}/slow?n=5000`, find: "The end" })
+  same("a text on a page that takes too long is not said to be missing", [r.missing, r.unfinished, r.outline?.startsWith("# Slow")], [undefined, true, true])
   return { kind, version: lab.version, load: load(), user: await user(), cost, cases }
 })
 /** Spaces between the parts of a line do not matter. */

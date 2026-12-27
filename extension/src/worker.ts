@@ -280,20 +280,20 @@ async function withPage(work: Work): Promise<unknown> {
   if (value.waiting || value.back === false || value.changes?.length === 0) return value
   if (work.action === "upload") await quiet(tab, work.signal, REST_MS, RESTLESS_MS)
   const find = work.action === "open" ? work.fields.find as string | undefined : undefined
-  let now = await look(tab, { find }), missing = false
+  let now = await look(tab, { find }), missing = false, unsure = false
   // A page that is drawn by a script can have nothing on it when it has loaded.
   if (now && work.action === "open" && !(find ? now.news.outline : now.news.outline?.includes("\n"))) {
     await quiet(tab, work.signal, 500, 2000)
     now = await look(tab, { find })
     // Nothing has the text, so the agent gets the page as if it had not asked.
-    if (find && now && !now.news.outline) { now = await look(tab); missing = true }
+    if (find && now && !now.news.outline) { unsure = !!now.news.unfinished; missing = !unsure; now = await look(tab) }
   }
   if (!now) return value
   const { news, looked, site } = now
   // The history says of every site what was read there, also when a click led to it.
   if (site && site !== work.note.site) void keep(asEntry({ ...work, action: "read", note: { site } }, { ok: true })).catch(() => {})
   work.told = () => known(tab, looked)
-  return { ...value, ...(missing && { missing }), ...news }
+  return { ...value, ...(missing && { missing }), ...news, ...(unsure && { unfinished: true }) }
 }
 
 // ---- Tabs that the user has
