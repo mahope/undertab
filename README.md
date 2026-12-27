@@ -105,7 +105,22 @@ restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 A
 
 To stop that machine, remove the line, and the agent in the extension. A connection that is already open lasts until it is closed, but the extension refuses its calls once the agent is removed.
 
-`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines, or with `sshd` on Windows.
+`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines.
+
+On Windows, `scripts/windows-ssh.ps1` writes that line for you, once the ssh server of Windows is installed and started. It installs nothing, opens no port and changes no setting. If you are an administrator, open PowerShell as administrator:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows-ssh.ps1 -Agent build-server -Key "ssh-ed25519 AAAA…"
+powershell -ExecutionPolicy Bypass -File scripts\windows-ssh.ps1 -Agent build-server -Remove
+```
+
+It refuses a key that somebody else's line in the list has already, a shell other than the `cmd.exe` of Windows, and settings that keep the keys somewhere else or start something else. The line it writes, in `C:\ProgramData\ssh\administrators_authorized_keys` for an administrator and otherwise in `.ssh\authorized_keys` in your own folder:
+
+```
+restrict,command="\"C:\Users\Your name\AppData\Local\Undertab\undertab-windows\undertab.exe\" --agent build-server mcp" ssh-ed25519 AAAA… undertab-build-server
+```
+
+Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked first, and both removing the agent and removing the line shut it out.
 
 ## Build and test
 
