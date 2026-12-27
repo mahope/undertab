@@ -1,4 +1,4 @@
-// Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail.
+// Breaks one rule at a time in a copy of the built extension. The test for that rule must then fail, and be green without it.
 // node broken.mjs <0 to 19>: a part of them each, about a minute and a half, so that they can run side by side.
 // Or words from a name, to run that one alone.
 import { spawnSync } from "node:child_process"
@@ -21,6 +21,21 @@ const M = [
   ["attributes read the usual way", "hostile", [], "page-dom.js", /Page\.attr = \(el, name\) => [^\n]*/, "Page.attr = (el, name) => el.getAttribute(name);"],
   ["secrets shown", "outline", [], "page-read.js", /secret\(el\)|Page\.secret\(el\)/g, "false"],
   ["blocked frames read", "outline", [], "page-access.js", /!f\.why/g, "true"],
+  ["what fades in is left out", "outline", [], "page-dom.js", /seen = ends \|\|/, "seen = false && ends ||"],
+  ["a fade that nobody waits for is told", "outline", [], "page-dom.js", /<= SOON/, "<= Infinity"],
+  ["a fade judged by the wrong end", "outline", [], "page-dom.js", /at\(turned \? 0 : 1\)/, "at(1)"],
+  ["a fade that ends halfway is told", "outline", [], "page-dom.js", / && Number\.isInteger\(rounds\)/, ""],
+  ["the first of two fades wins", "outline", [], "page-dom.js", /seen && time\.progress === null/, "seen"],
+  ["a fade out that comes later hides what is there now", "outline", [], "page-dom.js", / \|\| \(seen && time\.progress === null\)/, ""],
+  ["the name of a dialog that is not seen is told", "outline", [], "page-read.js", /quiet < 2 && \(tag === "dialog"/, "(tag === \"dialog\""],
+  ["the name of a closed dialog is told", "outline", [], "page-read.js", /seen && quiet < 2 && \(tag === "dialog"/, "quiet < 2 && (tag === \"dialog\""],
+  ["what is around a slot does not count", "cookies", [], "page-dom.js", /(function shows[^]*?)at = Page\.over\(at\)/, (_, before) => `${before}at = Page.up(at)`],
+  ["a box in what is not seen is answered", "cookies", [], "page-dom.js", /if \(!Page\.fadesIn\(at\)\)\s*return false;/, ""],
+  ["a box about cookies that fades in is not seen", "cookies", [], "page-cookies.js", /if \(!Page\.shows\(el\)\)/, "if (!Element.prototype.checkVisibility.call(el, { opacityProperty: true }))"],
+  ["every element is asked for its animations", "outline", [], "page-dom.js", /if \(!\(root instanceof Document \|\| root instanceof ShadowRoot\)\)/, "if (true)"],
+  ["a text that nobody could look for is said to be missing", "outline", [], "worker.js", /unsure = !!now\.news\.unfinished/, "unsure = false"],
+  ["reading has no end", "outline", [], "page-read.js", /READ_MS = 5000/, "READ_MS = Infinity"],
+  ["a page that was not read to its end looks as if it was", "outline", [], "page-access.js", /if \(unfinished\)\s*out\.unfinished = true;/, ""],
   ["unseen text shown", "outline", [], "page-read.js", /if \(unseen\(node, style, position\)\)/, "if (false)"],
   ["no input event", "fill", [], "page-fill.js", /el\.dispatchEvent\(new InputEvent\("input"/, 'el.dispatchEvent(new InputEvent("other"'],
   ["no blur for the page", "fill", [], "page-fill.js", /tell\(before, reached, \["blur", "focusout"\]\);/, ""],
@@ -198,8 +213,8 @@ const M = [
   ["a button that stays in place is another box", "cookies", [], "page-cookies.js", / && !(?:Page\.)?matches\(el, `\$\{PRESSED\},a`\)/, ""],
   ["an app that holds a box about cookies is taken for one", "cookies", [], "page-cookies.js", / && !any\("\*", other\)/, ""],
   ["a row of buttons that stays in place is a box of its own", "cookies", [], "page-cookies.js", /position === "sticky" \? COOKIE : WORDS/, 'position === "sticky" ? WORDS : WORDS'],
-  ["a hidden field keeps a box about cookies from being answered", "cookies", [], "page-cookies.js", /any\(WRITTEN, shows\)/, "any(WRITTEN, () => true)"],
-  ["a box about cookies with a field to write in is answered", "cookies", [], "page-cookies.js", / && !any\(WRITTEN, shows\)/, ""],
+  ["a hidden field keeps a box about cookies from being answered", "cookies", [], "page-cookies.js", /any\(WRITTEN, visible\)/, "any(WRITTEN, () => true)"],
+  ["a box about cookies with a field to write in is answered", "cookies", [], "page-cookies.js", / && !any\(WRITTEN, visible\)/, ""],
   ["a box about cookies that fades out is answered again", "cookies", [], "worker.js", /last && last\.ref === ref/, "false"],
   ["a long box about cookies is judged by its beginning", "cookies", [], "page-cookies.js", /sure: whole && /, "sure: "],
   ["a button that did nothing is called an answer", "cookies", [], "worker.js", /changed \? "necessary" : "left"/, '"necessary"'],
@@ -220,7 +235,7 @@ const M = [
   ["rows kept when a rule is added", "steps", [], "page-read.js", /sheet\.disabled \? "-" : sheet\.cssRules\.length/, "0"],
   ["a sign that the page took out of a number", "fill", [], "page-fill.js", /return at === signs\.length && /, "return "],
   ["a press without a click is not told", "steps", [], "worker.js", /\.\.\.\(click\.unclicked && \{ unclicked: true \}\), /, ""],
-  ["rows kept while something fades in", "steps", [], "page-read.js", /document\.getAnimations\(\)\.length \? "" : now/, "now"],
+  ["rows kept while something fades in", "steps", [], "page-read.js", /Page\.anyMove\(\) \? "" : now/, "now"],
   ["rows kept when a class changes", "steps", [], "page-read.js", /type === "attributes" \|\| /, ""],
   ["rows kept when a style takes the place of another", "steps", [], "page-read.js", / \|\| \[\.\.\.addedNodes, \.\.\.removedNodes\]\.some\(styles\)/, ""],
   ["rows kept when a checkbox changes", "steps", [], "page-read.js", /if \(now !== keptIn\)/, "if (false)"],
@@ -316,9 +331,30 @@ const M = [
   ["the key in the console", "knock", ["host"], "knock.js", /this\.waiting\.set\(id, \{/, "console.log(secret); this.waiting.set(id, {"],
   ["the key in the storage", "knock", ["host"], "windows.js", /await saveAgent\(\{ rights, key \}\);/, "await saveAgent({ rights, key, secret });"],
 ]
+// The case that must be among those that fail. The others above have none yet, and count when any case does.
+const FADING = "what fades in is told, and what stays unseen is not"
+const FAILS = {
+  "what fades in is left out": FADING, "a fade that nobody waits for is told": FADING, "a fade judged by the wrong end": FADING,
+  "a fade that ends halfway is told": FADING, "the first of two fades wins": FADING, "a fade out that comes later hides what is there now": FADING,
+  "the name of a dialog that is not seen is told": FADING, "the name of a closed dialog is told": FADING,
+  "what is around a slot does not count": "only the necessary ones in a slot that fades in",
+  "a box in what is not seen is answered": "a box in a slot that is not seen is not touched",
+  "a box about cookies that fades in is not seen": "only the necessary ones in a box that fades in",
+  "rows kept while something fades in": "what has faded in since the last answer",
+  "unseen text shown": "no secret anywhere",
+  "every element is asked for its animations": "5000 lines that fade in are all told",
+  "a text that nobody could look for is said to be missing": "a text on a page that takes too long is not said to be missing",
+  "reading has no end": "a page that takes too long is told as far as it was read, and the answer says so",
+  "a page that was not read to its end looks as if it was": "a page that takes too long is told as far as it was read, and the answer says so",
+}
 const PARTS = 20
+for (const name of Object.keys(FAILS)) if (!M.some(([n]) => n === name)) throw new Error(`nothing is called ${name}`)
 if (process.argv[2] === "applied") {
   // Without a browser: does every one still fit the code?
+  // A `$1` in a text is put in as it stands, and then the whole file is broken and not the one rule.
+  const literal = M.filter(([, , , , , to]) => typeof to === "string" && /\$[1-9&]/.test(to))
+  for (const [name] of literal) console.log(`A TEXT WITH $: ${name}`)
+  if (literal.length) process.exit(1)
   const past = M.filter(([, , , file, from, to]) => { const was = fs.readFileSync(path.resolve(import.meta.dirname, "../../extension/dist", file), "utf8"); return was.replace(from, typeof to === "function" ? to : () => to) === was })
   for (const [name] of past) console.log(`NOT APPLIED: ${name}`)
   console.log(`${M.length - past.length} of ${M.length} fit the code`)
@@ -327,24 +363,31 @@ if (process.argv[2] === "applied") {
 const root = path.resolve(import.meta.dirname, "../.."), which = process.argv[2] ?? "", part = Number(which || NaN)
 const chosen = M.filter(([name], i) => (Number.isNaN(part) ? which && name.includes(which) : i % PARTS === part))
 if (!chosen.length) throw new Error("which part? 0 to 19, or words from a name")
+const run = (dir, test, args) => spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(/^(vivaldi|chrome)$/.test(args[0]) ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
+/** A test that is red without anything broken proves nothing. Each is tried once. */
+const whole = new Map(), isGreen = (test, args) => { const key = [test, ...args].join(" "); if (!whole.has(key)) whole.set(key, run(root, test, args).status === 0); return whole.get(key) }
 for (const [name, test, args, file, from, to, vain] of chosen) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "broken-"))
   for (const d of ["tests/browser", "tests/host.mjs", "tests/client.mjs", "tests/core.mjs", "tests/buttons", "core/blocked-sites.json", "build/policy.wasm", "cli", "extension/src", "extension/dist", "build/undertab"]) fs.cpSync(`${root}/${d}`, `${dir}/${d}`, { recursive: true })
   fs.symlinkSync(`${root}/tests/node_modules`, `${dir}/tests/node_modules`)
   const target = `${dir}/extension/dist/${file}`, was = fs.readFileSync(target, "utf8"), now = was.replace(from, typeof to === "function" ? to : () => to)
   let verdict = "NOT APPLIED, the code looks different now", wrong = []
-  if (now !== was) {
+  if (now !== was && !isGreen(test, args)) verdict = `NO RESULT, ${test} is red without anything broken`
+  else if (now !== was) {
     fs.writeFileSync(target, now)
-    const r = spawnSync(process.execPath, [`${dir}/tests/browser/${test}.mjs`, ...(/^(vivaldi|chrome)$/.test(args[0]) ? args : ["chrome", ...args])], { encoding: "utf8", maxBuffer: 1e9 })
+    const r = run(dir, test, args), must = FAILS[name]
     try {
       const out = JSON.parse(r.stdout)
       wrong = Object.entries(out.cases).filter(([, c]) => !c.pass).map(([k]) => k)
       if (out.user?.untouched === false) wrong.push("the user's tab was touched")
-      verdict = r.status ? "caught" : "NOT CAUGHT"
+      verdict = !r.status ? "NOT CAUGHT" : must && !wrong.includes(must) ? `NOT CAUGHT by "${must}"` : "caught"
     } catch {
-      // An answer from the extension that stops the test counts. Trouble with the machine does not.
+      // An answer from the extension that stops the test counts, if no case is named. Trouble with the machine does not, nor
+      // does a call that ran out of time, unless that is what was to come.
       wrong = [r.stderr.match(/Error: .*/)?.[0] ?? (r.stderr.trim().split("\n").at(-1) || "no result")]
-      verdict = /^Error: [a-z_]+: /.test(wrong[0]) || (vain && wrong[0] === `Error: timed out waiting for ${vain}`) ? "caught" : "NO RESULT"
+      const last = r.stderr.match(/^after: .*/m)?.[0]
+      verdict = (!must && /^Error: [a-z_]+: (?!timeout)/.test(wrong[0])) || (vain && wrong[0] === `Error: timed out waiting for ${vain}`) ? "caught" : "NO RESULT"
+      if (last) wrong.push(last)
     }
   }
   if (verdict !== "caught") process.exitCode = 1

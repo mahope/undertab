@@ -284,6 +284,8 @@ export interface Outline {
   next?: string
   /** The page has changed since the part before this one. */
   changed?: true
+  /** Reading took too long, so not all of the page was looked at, and there is no way to read on from here. */
+  unfinished?: true
 }
 /** What a call that was not a `read` says of the page after it. */
 export interface News extends Partial<Omit<Outline, "changed">> {
@@ -310,6 +312,8 @@ async function readable(target: Target, frames: (Frame & { why: string | undefin
 /** The same form as an element's line, so that a frame's handle is found where its text is. */
 const headOf = (frame: Frame, title: string) => (frame.path === "" ? "" : `[${frame.nonce}] frame ${frame.path ?? ""} "${title.replaceAll('"', "'")}"\n`)
 
+/** Less than `LOOK_MS`, after which nobody waits for it any more. */
+const NEWS_MS = 2500
 /**
  * What to say of a page after something was done: all of it when it is another than in `before`, up to `limit`
  * characters, otherwise what is new. `silent`: nothing is said, and it only counts as seen. `find`: of all of it only the
@@ -318,12 +322,13 @@ const headOf = (frame: Frame, title: string) => (frame.path === "" ? "" : `[${fr
 export async function readNews(target: Target, frames: (Frame & { why: string | undefined })[], before: Looked | undefined, limit: number, { silent = false, find }: { silent?: boolean | undefined; find?: string | undefined } = {}): Promise<{ news: News; looked: Looked | undefined }> {
   const { open, told } = await readable(target, frames), page = frames[0]!, numbers = new Map<string, number>(), gone: string[] = []
   const known = before?.page === page.document ? before : undefined
-  let title = "", text = "", more = 0, left = limit, next: string | undefined, compared = false, unseen = false
+  let title = "", text = "", more = 0, left = limit, next: string | undefined, compared = false, unseen = false, unfinished = false
   for (const frame of open) {
     if (frame.path !== "" && left < 200) { if (!compared) next ??= `${frame.nonce}.0`; unseen = true; break }
     const since: number | undefined = known && (compared || frame.path === "") ? known.numbers.get(frame.nonce!) : undefined
-    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, ...(silent && { silent }), ...(find && { find }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
+    const part: Page.Part | undefined = (await mustAsk(target, frame, { do: "read", limit: left, within: NEWS_MS, ...(silent && { silent }), ...(find && { find }), ...(since !== undefined && { since }) }).catch(skip(frame)))?.part
     if (!part) continue
+    if (part.unfinished) unfinished = true
     if (part.look === undefined) unseen = true
     else numbers.set(frame.nonce!, part.look)
     if (frame.path === "") { ({ title } = part); compared = !!part.news }
@@ -336,8 +341,8 @@ export async function readNews(target: Target, frames: (Frame & { why: string | 
   }
   // Not all of the page was looked through, so next time nobody can say what is new.
   const looked = unseen ? undefined : { page: page.document, url: page.address, numbers }
-  if (!compared) return { looked, news: { url: page.address, title, outline: text, ...(next && { next }), ...(told.length > 1 && { frames: told }) } }
-  return { looked, news: { ...(known!.url !== page.address && { url: page.address, title }), ...(text && { now: text }), ...(gone.length && { gone }), ...(more && { more }) } }
+  if (!compared) return { looked, news: { url: page.address, title, outline: text, ...(next && { next }), ...(unfinished && { unfinished }), ...(told.length > 1 && { frames: told }) } }
+  return { looked, news: { ...(known!.url !== page.address && { url: page.address, title }), ...(text && { now: text }), ...(gone.length && { gone }), ...(more && { more }), ...(unfinished && { unfinished }) } }
 }
 
 /**
@@ -355,12 +360,13 @@ export async function readPage(target: Target, frames: (Frame & { why: string | 
     if (i > start && left < 200) { out.next = `${frame.nonce}.0`; break }
     const answer = await mustAsk(target, frame, { do: "read", limit: left, ...how, ...(i === start && from && { from }) }).catch(skip(frame))
     if (!answer?.part) { looks?.clear(); continue }
-    const { title, text, next, changed, look } = answer.part
+    const { title, text, next, changed, look, unfinished } = answer.part
     if (frame.path === "" || only) out.title = title
     if (look !== undefined) looks?.set(frame.nonce!, look)
     const head = text && `${out.outline && "\n"}${headOf(frame, title)}`
     out.outline += head + text
     if (changed) out.changed = true
+    if (unfinished) out.unfinished = true
     left -= head.length + text.length
     if (next) { out.next = next; break }
   }

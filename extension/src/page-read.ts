@@ -7,6 +7,8 @@ namespace Page {
     next?: string
     /** What the earlier part said has changed since, so lines may be missing or repeated. */
     changed?: boolean
+    /** It took too long, so what comes after the last line was not looked at. */
+    unfinished?: true
     /** The number of this look, for `since` in a later one. Only when all of the page was looked through. */
     look?: number
     /** With `since`, in place of `text`: the lines that are new or different, some of those that are gone, and how many more there are. */
@@ -17,6 +19,8 @@ namespace Page {
   const SHORT_TEXT = 500
   /** Characters of a page that are looked through for what is new, and what is told of the lines that are gone. */
   const LOOKED = 200_000, GONE = 10, GONE_LENGTH = 80
+  /** Milliseconds after which a page is not gone through any further. Whoever asked gives up after eight seconds. */
+  const READ_MS = 5000
   const LONGEST_LINE = 1000, LONGEST_VALUE = 500, LONGEST_NAME = 150, OPTIONS = 20
   const quote = (text: string, limit = LONGEST_NAME) => `"${clean(text, limit).replaceAll('"', "'")}"`
   const long = (text: string) => quote(text, LONGEST_VALUE) + (text.length > LONGEST_VALUE ? ` (${text.length} characters)` : "")
@@ -71,7 +75,7 @@ namespace Page {
   /** Takes its room but shows nothing: the usual ways to hide text from the eye alone. */
   function unseen(el: Element, style: CSSStyleDeclaration, position: string): boolean {
     const { opacity, clipPath, transform, scale } = style
-    if ((opacity !== "1" && Number(opacity) < 0.05) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
+    if ((opacity !== "1" && Number(opacity) < FAINT && !fadesIn(el)) || (clipPath !== "none" && /^(inset\((50|100)%|(circle|ellipse)\(0(px|%))/.test(clipPath))) return true
     if ((transform !== "none" || scale !== "none") && el instanceof HTMLElement && get.width(el) > 0 && Math.min(box(el).width, box(el).height) < 0.5) return true
     if (!loose(position)) return false
     const at = box(el)
@@ -114,7 +118,7 @@ namespace Page {
     const now = surroundings(), active = activeElement()
     if (now !== keptIn) kept = new WeakMap()
     // While something moves or fades its look is another the next time, and nobody is told when it ends.
-    keptIn = document.getAnimations().length ? "" : now
+    keptIn = anyMove() ? "" : now
     if (active !== focused) { dropAround(active); dropAround(focused); focused = active }
     if (!listening) { kept = new WeakMap(); listener.observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); listening = true }
   }
@@ -124,7 +128,7 @@ namespace Page {
    * do not say where they lead. `find`: only lines with this text, whole, and the heading each one stands under. `since`:
    * the number of an earlier look, to be told only what is new if that is shorter. `silent`: only looks.
    */
-  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean }): Part | Problem {
+  export function read(ask: { ref?: string; selector?: string; from?: string; limit?: number; find?: string; full?: boolean; since?: number; silent?: boolean; within?: number }): Part | Problem {
     forget()
     for (const root of inner.roots) if (!root.isConnected) inner.roots.delete(root)
     const only = ask.ref || ask.selector ? find(ask) : null
@@ -141,6 +145,8 @@ namespace Page {
     const named = new Map<string, string>()
     /** The row that is gone through now, if it can be kept. */
     let keeping: { plain: boolean; links: Kept["links"] } | null = null
+    const until = performance.now() + (ask.within ?? READ_MS)
+    let late = false as boolean
     heedRows()
 
     const tell = (line: string) => {
@@ -152,7 +158,7 @@ namespace Page {
       lines.push(line)
     }
     /** Whether there is a reason to go on. */
-    const enough = () => (before || ask.silent ? looked > LOOKED : full)
+    const enough = () => late || (before || ask.silent ? looked > LOOKED : full)
     const tidy = (line: string) => line.replace(/\s+/g, " ").replace(/( \|)* *$/, "").trim()
     const flush = () => {
       if (enough()) return
@@ -208,6 +214,7 @@ namespace Page {
     interface Fold { el: Element; quiet: Quiet; fold: Fold | null }
     // `quiet`: 1 leaves out text, because a field already said it. 2 is where a user sees nothing.
     const visit = (node: Node, quiet: Quiet, pointer: boolean, fold: Fold | null = null): void => {
+      if (performance.now() > until) late = true
       if (enough()) return
       if (node instanceof Text) { if (!quiet) say(node.data.replace(/\s+/g, " ")); return }
       if (!(node instanceof Element) || node === modal) return
@@ -253,7 +260,7 @@ namespace Page {
       if (/^h[1-6]$/.test(tag) || role === "heading") { edge(); if (!inRow) prefix = `${"#".repeat(tag.length === 2 && tag !== "hr" ? Number(tag[1]) : Math.min(6, Number(attr(node, "aria-level")) || 2))} ` }
       if ((tag === "li" || role === "listitem") && !inRow) { flush(); prefix = `${"  ".repeat(Math.min(4, Math.max(0, depth - 1)))}- ` }
       if (tag === "td" || tag === "th" || role === "cell" || role === "gridcell" || role === "columnheader") { if (inRow && text.trim()) add(" | ") }
-      if (tag === "dialog" || role === "dialog" || role === "alertdialog") { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
+      if (seen && quiet < 2 && (tag === "dialog" || role === "dialog" || role === "alertdialog")) { flush(); add(`dialog ${quote(names(node).all[0]?.slice(0, 80) ?? "")}`); flush() }
       if (list) depth++
       const alone = row && !inRow && !quiet && !fold && seen && !text && !prefix && rootOf(node) === document
       if (alone) {
@@ -297,27 +304,28 @@ namespace Page {
       else { visit(only, 0, false); flush() }
     } else {
       // A modal dialog is what a user has to deal with first.
-      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter((d) => d.checkVisibility({ visibilityProperty: true, opacityProperty: true })).at(-1)
+      const front = [...all(document, "dialog:modal,[aria-modal=true]")].filter(shows).at(-1)
       if (front) { visit(front, 0, false); flush(); modal = front; add("behind the dialog:"); flush() }
       const body = all(document, "body,frameset")[0]
       if (body) visit(body, 0, false)
       flush()
     }
-    const title = clean(get.title(document)), over = looked <= LOOKED && !only && !skip
+    const title = clean(get.title(document)), over = looked <= LOOKED && !late && !only && !skip, stopped = late && { unfinished: true as const }
     const look = over && (!full || before || ask.silent) ? { look: remember(short) } : {}
-    if (ask.silent) return { title, text: "", ...look }
+    if (ask.silent) return { title, text: "", ...look, ...stopped }
     if (before) {
-      const { now, gone } = over ? difference(before, short) : { now: [], gone: [] }
+      // What was not looked at is not gone.
+      const { now, gone } = over ? difference(before, short) : { now: late ? difference(before, short).now : [], gone: [] }
       let room = limit
       const some = now.filter((l) => (room -= l.length + 1) >= 0), cut = gone.slice(0, GONE).map((l) => (l.length > GONE_LENGTH ? `${l.slice(0, GONE_LENGTH)}…` : l))
       const news = { now: some.join("\n"), gone: cut, more: now.length - some.length + gone.length - cut.length }, whole = short.join("\n")
-      return news.now.length + cut.join("").length < whole.length || whole.length > limit ? { title, text: "", news, ...look } : { title, text: whole, ...look }
+      return news.now.length + cut.join("").length < whole.length || whole.length > limit ? { title, text: "", news, ...look, ...stopped } : { title, text: whole, ...look, ...stopped }
     }
     const unref = (upTo: number) => hash(lines.slice(0, upTo).join("\n").replaceAll(/\[\w+-\d+\]/g, ""))
     return {
-      title, text: lines.slice(skip).join("\n"), ...look,
+      title, text: lines.slice(skip).join("\n"), ...look, ...stopped,
       ...(full && { next: `${state.nonce}.${lines.length}.${unref(lines.length)}` }),
-      ...(earlier !== undefined && earlier !== unref(skip) && { changed: true }),
+      ...(earlier !== undefined && !(late && lines.length < skip) && earlier !== unref(skip) && { changed: true }),
     }
   }
 }
