@@ -118,7 +118,7 @@ namespace Page {
     const now = surroundings(), active = activeElement()
     if (now !== keptIn) kept = new WeakMap()
     // While something moves or fades its look is another the next time, and nobody is told when it ends.
-    keptIn = movingIn(document).length ? "" : now
+    keptIn = anyMove() ? "" : now
     if (active !== focused) { dropAround(active); dropAround(focused); focused = active }
     if (!listening) { kept = new WeakMap(); listener.observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); listening = true }
   }
