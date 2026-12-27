@@ -1,4 +1,5 @@
 // Do Vivaldi's tab stacks and workspaces survive that a tab beside them changes places? node stack.mjs vivaldi
+import { execFileSync } from "node:child_process"
 import { sleep, suite, withLab } from "./lab.mjs"
 import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
@@ -6,7 +7,8 @@ const site = await serve({ "/one": () => "<title>one</title><h1>One</h1>", "/sho
 const say = (name, x) => console.log(`STACK ${name}: ${JSON.stringify(x).slice(0, 1800)}`)
 await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab)
-  await suite(lab, a)
+  const x = (...args) => execFileSync("xdotool", args.map(String), { env: lab.env, encoding: "utf8" })
+  const shot = (name) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1440x960", "-i", lab.env.DISPLAY, "-frames:v", "1", `out/${name}.png`], { env: lab.env })
   const all = await us.targets()
   say("targets", all.map((t) => [t.type, t.url.slice(0, 90)]))
   const made = await us.inHidden(`const m=[];for(let i=0;i<6;i++)m.push((await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})).id);await new Promise(r=>setTimeout(r,1500));return (await chrome.tabs.query({})).filter(t=>t.url.endsWith("/one")).sort((a,b)=>a.index-b.index).map(t=>t.id)`)
@@ -18,19 +20,23 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
   const strip = () => ui.run(`return [...document.querySelectorAll('#tabs-container .tab-position, #tabs-tabbar-container .tab-position, .tab-strip .tab-position')].map(e=>[e.className.replace(/\\s+/g,' ').slice(0,80),e.querySelector('[data-id],[id]')?.id,e.querySelectorAll('.tab').length,(e.style.cssText.match(/PositionX:[^;]*|PositionY:[^;]*/g)||[]).join()])`)
 
   // As a user does it: hold Ctrl and press three tabs, then Ctrl+G. If that makes no stack, the menu's command is looked for.
-  const at = (id) => ui.run(`const e=document.getElementById("tab-${id}");const r=e.getBoundingClientRect();return {x:r.x+r.width/3,y:r.y+r.height/2}`)
-  const press = async (id, modifiers) => { const p = await at(id); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await ui.send("Input.dispatchMouseEvent", { type, ...p, modifiers, ...(type !== "mouseMoved" && { button: "left", clickCount: 1 }) }); await sleep(60) } }
+  const at = (id) => ui.run(`const e=document.getElementById("tab-${id}");const r=e.getBoundingClientRect();return {x:Math.round(screenX+r.width*0.6+r.x),y:Math.round(screenY+r.y+r.height/2)}`)
   const look = () => ui.run(`return [...document.querySelectorAll('.tab-position')].map(e=>[e.className,[...e.querySelectorAll('[id^=tab-]')].map(x=>x.id+" "+x.className).join("|").slice(0,300)])`)
-  for (const id of made.slice(2, 5)) { await press(id, 2); await sleep(300) }
-  say("selected", await look())
-  const key = async (type) => ui.send("Input.dispatchKeyEvent", { type, modifiers: 2, key: "g", code: "KeyG", windowsVirtualKeyCode: 71, nativeVirtualKeyCode: 71 })
-  await key("rawKeyDown"); await key("keyUp")
+  say("window", [await ui.run("return [screenX,screenY,innerWidth,innerHeight,devicePixelRatio]"), await at(made[2])])
+  // The first is brought to the front, and the two after it are chosen beside it.
+  const [p, q, s] = [await at(made[2]), await at(made[3]), await at(made[4])]
+  x("mousemove", p.x, p.y, "click", 1); await sleep(800)
+  x("keydown", "ctrl"); x("mousemove", q.x, q.y, "click", 1); await sleep(300); x("mousemove", s.x, s.y, "click", 1); await sleep(300); x("keyup", "ctrl"); await sleep(300)
+  shot("selected"); say("selected", await look())
+  x("key", "ctrl+g")
   await sleep(1500)
-  say("after Ctrl+G", await look())
+  say("after Ctrl+G", await look()); shot("stacked")
   say("facts of all, whole", await ui.run(`return (await chrome.tabs.query({})).map(t=>[t.id,t.index,t.groupId,t.vivExtData])`))
   const stacked = await ui.run(`return document.querySelectorAll('.tab-position').length`) < (await facts()).length
   say("IS THERE A STACK", stacked)
   say("an extension sees of a stacked tab", await us.inHidden(`const t=await chrome.tabs.get(${made[3]});return [t.vivExtData,t.groupId]`))
+  if (!stacked) return {}
+  await us.inHidden(`await chrome.tabs.update(${made[0]},{active:true})`); await sleep(800)
   const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/shop") })
   await sleep(600)
   const index = (id) => us.inHidden(`return (await chrome.tabs.get(${id})).index`), put = (id, i) => us.inHidden(`await chrome.tabs.move(${id},{index:${i}})`)
@@ -47,6 +53,7 @@ await withLab("vivaldi", { args: DEVTOOLS, limitMs: 200_000 }, async (lab) => {
     }
     say(`${name}, facts`, was[0]); say(`${name}, [place while away, facts the same, strip the same]`, ok)
   }
+  shot("at-last")
   return {}
 })
 site.close()
