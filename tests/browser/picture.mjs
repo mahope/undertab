@@ -52,20 +52,8 @@ const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-f
     const p = await shoot(tab, format), rgb = p.error ? Buffer.alloc(0) : dots(p), green = count(rgb, (r, g, b) => r < 20 && g > 180 && b < 20)
     cases[`a picture as ${format}`] = { pass: p.mime === `image/${format}` && rgb.length === p.width * p.height * 3 && green > rgb.length / 3 * 0.9, answer: p.error ?? `${p.width} x ${p.height}`, kilobytes: Math.round((p.data?.length ?? 0) * 0.75 / 1024) }
   }
-  // Vivaldi now and then never draws a tab with frames in frames. Then an agent opens the address again, as it is told.
-  // It has been seen twice in a row there, so it gets two tries more. In Chrome it has not been seen, and it gets none.
-  // `undrawn` has every time that it happened, and more than a few turn the test red.
-  const undrawn = []
-  const drawn = async (name, path) => {
-    for (let more = kind === "vivaldi" ? 2 : 0; ; more--) {
-      const p = await shoot(await open("shop.test", path))
-      if (!/does not draw/.test(p.message)) return p
-      undrawn.push(name)
-      if (!more) return p
-    }
-  }
   const covered = async (name, place, { seen = false } = {}) => {
-    const p = typeof place === "string" ? await drawn(name, place) : await shoot(place)
+    const p = await shoot(typeof place === "string" ? await open("shop.test", place) : place) // No second try: see many.mjs.
     const rgb = p.error ? Buffer.alloc(0) : dots(p), left = count(rgb, pink)
     cases[name] = { pass: !p.error && (seen ? left > 100 : left === 0 && count(rgb, black) > 300), answer: p.message ?? "ok", readable: left, covered: count(rgb, black) }
     if (!cases[name].pass && p.data) fs.mkdirSync("build/results", { recursive: true }), fs.writeFileSync(`build/results/${kind}-picture-${name.replace(/\W+/g, "-")}.png`, Buffer.from(p.data, "base64"))
@@ -85,7 +73,7 @@ const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-f
   // Gone again before the second look. It is on no picture, whether there is one or not.
   for (const ms of [30, 60, 90]) {
     const name = `a refused frame that is there for ${ms} ms as the picture is taken`
-    const p = await drawn(name, `/late?ms=${ms}`), left = p.error ? 0 : count(dots(p), pink)
+    const p = await shoot(await open("shop.test", `/late?ms=${ms}`)), left = p.error ? 0 : count(dots(p), pink)
     cases[name] = { pass: left === 0 && (["blocked_site", undefined].includes(p.error) || p.message === RESTLESS), answer: p.message ?? "ok", readable: left }
   }
   await check("a secret that will not hold still", await open("shop.test", "/restless"), { do: "screenshot", format: "png" }, `failed: ${RESTLESS}`, [])
@@ -94,11 +82,10 @@ const out = await withLab(kind, { beside, args: scale ? [`--force-device-scale-f
   if (!lab.shared) await check("reading beside a frame of another extension", others, { do: "read" }, "ok", [])
   await check("a format that is not known", tab, { do: "screenshot", format: "gif" }, "bad_request", [])
   await check("the browser's own tabs", 1, { do: "screenshot", format: "png" }, "foreign_tab", [])
-  cases["few pages were not drawn"] = { pass: undrawn.length <= (kind === "vivaldi" ? 3 : 0), undrawn }
   const { tabs } = await a.must({ do: "list" })
   const told = await user()
   ms.sort((x, y) => x - y)
-  return { browser: lab.version, tabs: tabs.length, user: told, undrawn, ms: { median: ms[ms.length >> 1], longest: ms.at(-1), of: ms.length }, cases }
+  return { browser: lab.version, tabs: tabs.length, user: told, ms: { median: ms[ms.length >> 1], longest: ms.at(-1), of: ms.length }, cases }
 })
 report(out)
 site.close()
