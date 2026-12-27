@@ -187,7 +187,7 @@ try {
     fs.appendFileSync(list, `restrict,command="${program} --agent ${AGENT} mcp" ${publicKey.split(" ").slice(0, 2).join(" ")} undertab-${AGENT}\n`)
     const half = await keys("-Remove")
     same(`${place}: it does not say that a key is shut out when another line still lets it in`, [half.code, half.out.includes("can still open this computer"), fs.readFileSync(list, "utf8").includes("restrict,")], [1, true, false])
-    fs.rmSync(list)
+    for (const name of [list, `${list}.before-undertab`, `${list}.last-undertab`]) fs.rmSync(name, { force: true })
   }
   report({ kind, version: fs.readFileSync(path.join(root, "VERSION.txt"), "utf8").trim(), sshd: must(SSH, ["-V"]), cases })
 } catch (e) { console.error(`after: ${last}`); console.error(e); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
