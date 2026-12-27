@@ -47,15 +47,12 @@ const update = (from, to, { after, args = [] } = {}) => new Promise((ok) => {
 })
 /** What a folder holds: which version is in, which is in `previous`, and what else lies there. */
 const PARTS = [...NAMES, "extension", "FILES.txt", "update.ps1"]
-const pause = new Int32Array(new SharedArrayBuffer(4))
-/** Windows, or what looks for viruses in it, can hold a file for a moment after a program that had it open has ended. */
-const bytes = (file) => { for (let tries = 50; ; tries--) try { return fs.readFileSync(file) } catch (e) { if (!tries || !["EBUSY", "EPERM", "EACCES"].includes(e.code)) throw e; Atomics.wait(pause, 0, 0, 100) } }
 const parts = (folder) => {
   const all = {}
   for (const part of PARTS) {
     const at = path.join(folder, part)
     if (!fs.existsSync(at)) continue
-    if (fs.statSync(at).isFile()) { if (part !== "FILES.txt" && part !== "update.ps1") all[part] = sum(bytes(at)); else all[part] = "there" } else for (const f of fs.readdirSync(at, { recursive: true, withFileTypes: true })) if (f.isFile()) all[path.relative(folder, path.join(f.parentPath, f.name))] = sum(bytes(path.join(f.parentPath, f.name)))
+    if (fs.statSync(at).isFile()) { if (part !== "FILES.txt" && part !== "update.ps1") all[part] = sum(fs.readFileSync(at)); else all[part] = "there" } else for (const f of fs.readdirSync(at, { recursive: true, withFileTypes: true })) if (f.isFile()) all[path.relative(folder, path.join(f.parentPath, f.name))] = sum(fs.readFileSync(path.join(f.parentPath, f.name)))
   }
   return JSON.stringify(Object.entries(all).sort())
 }
@@ -158,7 +155,8 @@ try {
 
   // What must change nothing.
   const refuses = async (name, prepare, args, code, says) => {
-    const to = place(NEW, OLD), undo = await prepare(to), was = holds(to), r = await update(NEW, to, { args })
+    // A file that is held cannot be read here either.
+    const to = place(NEW, OLD), first = holds(to), undo = await prepare(to), was = undo ? first : holds(to), r = await update(NEW, to, { args })
     await undo?.()
     same(name, [r.code, says.test(r.out), JSON.stringify(holds(to)) === JSON.stringify(was), fs.existsSync(path.join(to, "update-moves.txt"))], [code, true, true, false])
     gone(to)
