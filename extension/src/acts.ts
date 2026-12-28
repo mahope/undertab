@@ -56,7 +56,7 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
-/** `4:59`, `59s`, `59 seconds`, `5 min`. Not `3 m`, which may be metres, nor a number that belongs to a word, a sum or a longer number. */
+/** `4:59`, `59s`, `59 seconds`, `5 min`. Not `3 m`, which may be metres, nor a number that belongs to a word, a sum or a longer number. A time of day such as `14:30` looks like minutes and seconds, and is read so. */
 const CLOCK = /(?<![\p{N}\p{Sc}.,-]|\p{N}:)\d{1,2}(?::\d{2}){1,2}(?![\p{N}:])|(?<![\p{L}\p{N}\p{Sc}:.,-])\d+(?=(?:\s?(?:s|secs?|seconds?|sek|sekunder|sekund|(mins?|minutes?|minutter|minut)))(?![\p{L}\p{N}]))/gu
 /** Whether the text is the same, but for clocks that have gone on for as long as this takes. */
 function sameButClocks(a: string, b: string): boolean {
