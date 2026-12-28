@@ -57,12 +57,12 @@ export interface Allowed { target: Target; seen: Seen }
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
 /** `4:59`, `59s`, `59 seconds`, `5 min`. Not `3 m`, which may be metres, nor a number that belongs to a word, a sum or a longer number. */
-const CLOCK = /(?<![\p{L}\p{N}\p{Sc}:.,-])(?:\d{1,2}(?::\d{2}){1,2}(?![\p{N}:])|\d+(?=(?:s| ?(?:secs?|seconds?|sek|sekunder|sekund|(mins?|minutes?|minutter|minut)))(?![\p{L}\p{N}])))/gu
+const CLOCK = /(?<![\p{N}\p{Sc}.,-]|\p{N}:)\d{1,2}(?::\d{2}){1,2}(?![\p{N}:])|(?<![\p{L}\p{N}\p{Sc}:.,-])\d+(?=(?:\s?(?:s|secs?|seconds?|sek|sekunder|sekund|(mins?|minutes?|minutter|minut)))(?![\p{L}\p{N}]))/gu
 /** Whether the text is the same, but for clocks that have gone on for as long as this takes. */
 function sameButClocks(a: string, b: string): boolean {
-  const read = (text: string) => { const clocks: [number, number][] = []; return { clocks, rest: text.replace(CLOCK, (m, minutes) => { clocks.push([m.split(":").reduce((sum, n) => sum * 60 + Number(n), 0), minutes ? 1 : 5]); return m.replace(/\d+/g, "0") }) } }
+  const read = (text: string) => { const clocks: [number, number][] = []; return { clocks, rest: text.replace(CLOCK, (m, minutes) => { clocks.push([m.split(":").reduce((sum, n) => sum * 60 + Number(n), 0), minutes ? 1 : 5]); return "\0" }) } }
   const was = read(a), is = read(b)
-  return was.rest === is.rest && was.clocks.every(([n, most], i) => Math.abs(n - is.clocks[i]![0]) <= most)
+  return was.rest === is.rest && was.clocks.length === is.clocks.length && was.clocks.every(([n, most], i) => Math.abs(n - is.clocks[i]![0]) <= most)
 }
 /** Whether it is what was shown before the three seconds: all that was judged, but for a clock in the dialog and which sites have frames in the tab. */
 function sameAsShown(before: Seen, now: Seen): boolean {
