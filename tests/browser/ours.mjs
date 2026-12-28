@@ -81,12 +81,8 @@ export async function ours(lab) {
       return p ?? undefined
     },
     /** The page of the first time. Where the browser has just started on a new computer, Vivaldi now and then loses the
-        tab that the extension opened, and shows none. Then it is opened again. In Chrome it has to be there. */
-    first: () => until(() => us.find("welcome.html"), "the first page", lab.kind === "vivaldi" ? 8000 : 20_000).catch((e) => {
-      if (lab.kind !== "vivaldi") throw e
-      console.error(`${e.message}: it is opened again`)
-      return page("welcome.html#1") // It gives itself the number of the step.
-    }),
+        tab that the extension opened, and the extension opens it again after 20 seconds. */
+    first: () => until(() => us.find("welcome.html"), "the first page", 60_000),
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
