@@ -30,7 +30,7 @@ const must = (command, args) => { const r = spawnSync(command, args, { encoding:
 const powershell = (text) => must("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference='Stop'; ${text}`])
 const keys = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-ssh.ps1", "-Agent", AGENT, ...args])
 
-const hits = [], site = http.createServer((q, r) => { hits.push(q.url); r.writeHead(200, { "content-type": "text/html" }).end("<title>page</title><h1>Hello from a page that is made up</h1>") })
+const hits = [], site = http.createServer((q, r) => { hits.push(q.url); r.writeHead(200, { "content-type": "text/html" }).end(`<title>page</title><h1>Hello from a page that is made up</h1><button id="order" onclick="fetch('/deleted')">Delete order</button>`) })
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok))
 const url = (p) => `http://127.0.0.1:${site.address().port}${p}`
 
@@ -45,6 +45,8 @@ const connect = async () => {
     names: async () => (await ask("tools/list", {})).result.tools.length,
     tool: async (name, args = {}) => { const { result } = await ask("tools/call", { name, arguments: args }), text = result.content.map((c) => c.text ?? "").join("\n"); return { ok: !result.isError, text, error: /^error: (\w+)/m.exec(text)?.[1] } },
     stop: () => new Promise((ok) => { child.once("close", ok); child.stdin.end() }),
+    /** The program on the other side is ended, and its computer closes the connection. */
+    cut: () => child.kill(),
   }
 }
 
@@ -91,6 +93,7 @@ try {
     if (place !== "for administrators") { fs.writeFileSync(settings, asWas.replace(/^(Match Group administrators|[ \t]+AuthorizedKeysFile __PROGRAMDATA__.*)$/gm, "#$1")); powershell("Restart-Service sshd") }
     const added = await keys("-Key", publicKey)
     if (added.code) throw new Error(added.out)
+    same(`${place}: it says whether the first call asks, and what an administrator should know`, [/The first call asks you here/.test(added.out), /WITHOUT asking you/.test(added.out), /with full rights/.test(added.out)], place === "for administrators" ? [true, false, true] : [false, true, true])
     same(`${place}: one line is added`, [added.code, fs.readFileSync(list, "utf8").split("\n").length, fs.readFileSync(list, "utf8").includes(`--agent ${AGENT} mcp" ssh-ed25519 `)], [0, 2, true])
     const ping = await run(SSH, ssh(["-T"]), PING)
     same(`${place}: the key starts the MCP server`, [ping.out.trim(), ping.code], [PONG, 0])
@@ -114,6 +117,42 @@ try {
       same("one press, and the agent opens and reads a page in a tab of its own", [knock.known, opened.ok, opened.text.includes("Hello from a page"), (await server.tool("read", { tab })).text.includes("Hello from a page")], [false, true, true, true])
       same("it asks first, as the user chose for new agents", (await us.tell("status")).agents.map((a) => [a.id, a.finals]), [[AGENT, "AskFirst"]])
       same("the key of the agent has not left the computer", [opened.text, ping.out, other.out].some((t) => t.includes(fs.readFileSync(path.join(process.env.APPDATA, "undertab", `${AGENT}.key`), "utf8").trim())), false)
+
+      // What cannot be undone: the question comes here, on this computer, and only an answer given here counts.
+      const deleted = () => hits.filter((h) => h === "/deleted").length, questions = async () => (await us.tell("status")).questions
+      const order = { tab, selector: "#order" }, question = () => until(async () => (await questions())[0], "the question"), none = () => until(async () => !(await questions()).length, "no question")
+      const answered = async (button) => {
+        const call = server.tool("click", order), q = await question()
+        await panel.until("document.querySelector('.asks .yes:not(:disabled)')"); await sleep(300)
+        const before = deleted(); await panel.tap(`.asks ${button}`)
+        const r = await call; await sleep(500)
+        return [q.agent, q.text, before, r.ok, r.error ?? "", deleted()]
+      }
+      same("a no in the browser: it is not done", await answered(".no"), [AGENT, "Delete order", 0, false, "denied", 0])
+      same("a yes in the browser: it is done, once", await answered(".yes"), [AGENT, "Delete order", 0, true, "", 1])
+      // Others who can end the question. A yes that comes too late is worth nothing.
+      for (const [name, how, undo, want] of [
+        ["pauses the agent", () => us.tell("pauseAgent", { id: AGENT }), () => us.tell("resumeAgent", { id: AGENT }), "agent_paused"],
+        ["stops all agents", () => us.tell("stop"), () => us.tell("resume"), "stopped"],
+      ]) {
+        const call = server.tool("click", order), q = await question()
+        await how()
+        const r = await call, late = await us.tell("answer", { ask: q.ask, yes: true })
+        await undo(); await sleep(500)
+        same(`a question, and the user ${name}: it is not done`, [r.ok, r.error, late, deleted()], [false, want, false, 1])
+      }
+      // The connection is cut in the middle of a question, and the agent comes back.
+      const lost = await connect()
+      lost.tool("click", order).catch(() => {})
+      const left = await question()
+      lost.cut(); await none()
+      same("a question, and the connection is cut: the question goes away, and a yes is worth nothing", [await us.tell("answer", { ask: left.ask, yes: true }), deleted()], [false, 1])
+      const back = await connect()
+      same("the agent comes back over a new connection, and nothing is waiting", [(await back.tool("read", { tab })).ok, (await questions()).length], [true, 0])
+      const retry = back.tool("click", order), fresh = await question()
+      await us.tell("answer", { ask: fresh.ask, yes: false })
+      same("and has to ask again", [fresh.ask !== left.ask, (await retry).error, deleted()], [true, "denied", 1])
+      await back.stop()
 
       // Taken back in the browser: the next call is refused, also over a connection that is open.
       await us.tell("removeAgent", { id: AGENT })

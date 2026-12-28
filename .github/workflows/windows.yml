@@ -10,8 +10,9 @@ on:
 permissions:
   contents: read
 env:
-  # The version before, which the update is tried from.
-  BEFORE: ed515391d3679383616aa17a4905e386b706ea6e
+  # The versions that the update is tried from: the first one, and the last one before this.
+  FIRST: ed515391d3679383616aa17a4905e386b706ea6e
+  LAST: eb2fa973b72d6b54cbe798c27f4abe7295a1a562
   VIVALDI: 8.3.4191.64
   CHROME: 159.0.8154.112
 jobs:
@@ -20,15 +21,17 @@ jobs:
     timeout-minutes: 40
     strategy:
       matrix:
-        which: [new, before]
+        which: [new, first, last]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24 }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19
-      - if: matrix.which == 'before'
-        run: git checkout --detach "$BEFORE"
+      - if: matrix.which == 'first'
+        run: git checkout --detach "$FIRST"
+      - if: matrix.which == 'last'
+        run: git checkout --detach "$LAST"
       - run: scripts/package.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: "parts-${{ matrix.which }}", path: build/package/undertab-windows, retention-days: 1, include-hidden-files: true }
@@ -41,17 +44,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { path: made }
-      - name: Link both versions
+      - name: Link all three versions
         shell: pwsh
         run: |
-          foreach ($which in 'before', 'new') {
+          foreach ($which in 'first', 'last', 'new') {
             powershell -NoProfile -ExecutionPolicy Bypass -File "made\parts-$which\link.ps1"
             if ($LASTEXITCODE) { exit 1 }
           }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-ready.ps1 -From made\parts-new -To made\ready
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: linked, path: "made/parts-before\nmade/ready", retention-days: 1, include-hidden-files: true }
+        with: { name: linked, path: "made/parts-first\nmade/parts-last\nmade/ready", retention-days: 1, include-hidden-files: true }
   cut:
     needs: link
     runs-on: windows-2025
@@ -63,7 +66,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: linked, path: made }
       - name: End the update at every moment, and start it again
-        run: node tests/windows-update-cut.mjs made/parts-before made/ready
+        run: node tests/windows-update-cut.mjs made/parts-last made/ready
   update:
     needs: link
     runs-on: windows-2025
@@ -72,6 +75,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [vivaldi, chrome]
+        from: [first, last]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -93,7 +97,7 @@ jobs:
           $program.VersionInfo.ProductVersion
       - name: Update, and back again
         timeout-minutes: 7
-        run: node tests/browser/update.mjs ${{ matrix.browser }} made/parts-before made/ready
+        run: node tests/browser/update.mjs ${{ matrix.browser }} made/parts-${{ matrix.from }} made/ready
   ssh:
     needs: link
     runs-on: windows-2025
