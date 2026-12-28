@@ -281,9 +281,11 @@ test("a cancelled call gives its tab back within seconds, though the extension s
   await until(() => f.got.length === 2)
   s.tell("notifications/cancelled", { requestId: gone.id })
   await until(() => f.got.length === 3)
-  // It changes the same tab, so it is sent once the first has ended.
+  // It changes the same tab, so it is sent once the first has ended, and not before.
+  const from = Date.now()
   void s.call("click", { tab: 1, selector: "#b" })
   await until(() => f.got.length === 5)
+  assert.ok(Date.now() - from > 1500, "it did not wait for the tab")
   assert.deepEqual(f.got.map((m) => m.type), ["hello", "call", "call", "hello", "call"])
   await s.stop(); f.stop()
 })
