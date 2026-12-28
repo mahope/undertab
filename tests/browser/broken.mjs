@@ -349,7 +349,7 @@ const FAILS = {
   "rows kept while something fades in": "what has faded in since the last answer",
   "unseen text shown": "no secret anywhere",
   "every element is asked for its animations": "5000 lines that fade in are all told",
-  "the labels are gone through for every field": "/fields?n=8000: all of it is read in time", "the small fields are counted for every one of them": "/digits?n=8000: a selector that asks for a value is soon answered",
+  "the labels are gone through for every field": "/many-fields?n=8000: all of it is read in time", "the small fields are counted for every one of them": "/many-digits?n=20000: a selector that asks for a value is soon answered",
   "nothing is done for a tab that is not drawn": "pictures with many tabs", "the empty tab is left": "it comes behind, and goes", "an empty tab for a minimized window": "the window stays away for all of that", "the empty tab comes in front": "it comes behind, and goes",
   "a text that nobody could look for is said to be missing": "a text on a page that takes too long is not said to be missing",
   "reading has no end": "a page that takes too long is told as far as it was read, and the answer says so",
