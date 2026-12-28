@@ -3,6 +3,31 @@
 set -uo pipefail
 export CI=true DEBIAN_FRONTEND=noninteractive; mkdir -p out; f=0
 sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19 libc6-dev jq unzip curl xvfb fluxbox xdotool ffmpeg procps dbus dbus-x11 fonts-dejavu-core fonts-noto-color-emoji >/dev/null
+if [ "$1" = race ] || [ "$1" = guards ]; then
+  ( source scripts/env.sh && scripts/build.sh ) >out/build.txt 2>&1 || { tail -60 out/build.txt; exit 1; }
+  source scripts/env.sh 2>/dev/null; set +e
+  (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
+  sudo prlimit --pid $$ --nofile=65536 || true
+  if [ "$1" = guards ]; then
+    for m in "a cancelled call" "yes goes before" "click goes before" "first answer goes before"; do node tests/mutants-mcp.mjs "$m" >out/mutant.txt 2>&1; rc=$?; tail -6 out/mutant.txt | cut -c1-600; echo "broken server exit $rc"; [ $rc = 0 ] || f=1; done
+    load() { for i in $(seq $(( $(nproc) * 8 ))); do ( while :; do :; done ) & done; }
+    turn() { r=0; for i in $(seq $2); do node --test tests/$1.test.mjs >out/$1-$3-$i.txt 2>&1 || { r=$((r+1)); grep -hE "^✖|!==|never came" out/$1-$3-$i.txt | sort -u | head -6 | cut -c1-240; }; done; echo "CANCEL $3 $1: $r of $2 red"; [ $r = 0 ] || f=1; }
+    turn cancel 20 quiet; turn mcp 10 quiet
+    load; turn cancel 30 busy; kill $(jobs -p) 2>/dev/null
+    exit $f
+  fi
+  for v in before after; do
+    d=build/trace-$v; mkdir -p $d; cp -r cli $d/cli; [ $v = before ] && git show 2691cf9e210a15f369130e48df7efe8ff98f464b:cli/call.blood >$d/cli/call.blood
+    printf 'Workspace {\n    members: ["cli"]\n}\n' >$d/workspace.blood
+    python3 trace-patch.py $d && (cd $d && blood --db store build host.main -o undertab) >out/trace-$v.txt 2>&1 || { tail -40 out/trace-$v.txt; exit 1; }
+  done
+  for v in before after; do HOST_PROGRAM=$PWD/build/trace-$v/undertab timeout 600 node tests/trace.mjs "$v quiet" 6000 || f=1; done
+  for i in $(seq $(( $(nproc) * 8 ))); do ( while :; do :; done ) & done
+  for v in before after; do HOST_PROGRAM=$PWD/build/trace-$v/undertab timeout 1500 node tests/trace.mjs "$v busy" 6000 || f=1; done
+  kill $(jobs -p) 2>/dev/null
+  exit $f
+fi
+# end of race
 curl -fsSL https://downloads.vivaldi.com/stable/vivaldi-stable_8.3.4191.64-1_amd64.deb -o ~/vivaldi.deb && sudo apt-get install -y -qq ~/vivaldi.deb >/dev/null 2>&1
 curl -fsSL https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip -o ~/chrome.zip && unzip -q ~/chrome.zip -d ~
 export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chrome; $CHROME_FOR_TESTING --version; $VIVALDI --version
