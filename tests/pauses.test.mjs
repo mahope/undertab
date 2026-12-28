@@ -72,11 +72,13 @@ test("what has become something else is not done", async () => {
   }
 })
 
-test("a clock beside the button does not stop it", async () => {
-  for (const [before, after] of [["kept for 4:59", "kept for 4:56"], ["60 seconds left", "57 seconds left"], ["Der er 5 min. tilbage", "Der er 4 min. tilbage"]]) {
-    const c = start({ looks: [before, after].map((context) => seen("Pay", { target: { context } })), ms: 5 })
-    assert.equal(await code(c.done), "ok", after)
-  }
+test("a clock beside the button does not stop it, and no other number passes for one", async () => {
+  const change = async ([before, after]) => code(start({ looks: [before, after].map((context) => seen("Pay", { target: { context } })), ms: 5 }).done)
+  for (const clock of [["kept for 4:59", "kept for 4:56"], ["kept for 5:01", "kept for 4:58"], ["60 seconds left", "57 seconds left"], ["59s", "56s"], ["sendt for 3 sek. siden", "sendt for 6 sek. siden"], ["Der er 5 min. tilbage", "Der er 4 min. tilbage"]]) assert.equal(await change(clock), "ok", clock[1])
+  for (const other of [
+    ["Slet 3 møder", "Slet 30 møder"], ["Køb 1 sæt", "Køb 9 sæt"], ["Slet 2 mål", "Slet 8 mål"], ["Pay $5M", "Pay $9M"], ["10 m kabel", "90 m kabel"], ["Konto 1234:56", "Konto 1299:99"], ["Buy 1 S", "Buy 3 S"],
+    ["Book kl. 18:00", "Book kl. 20:30"], ["Køb 30 minutter", "Køb 90 minutter"], ["100 kr.", "900 kr."], ["Slet 5 filer", "Slet 9 filer"], ["Til 1234 5678", "Til 1234 5679"], ["4:59, 1 vare", "4:58, 9 varer"], ["kept for 4:59", "kept"],
+  ]) assert.equal(await change(other), "approval_void", other.join(" -> "))
 })
 
 test("what the user changes meanwhile counts", async () => {
