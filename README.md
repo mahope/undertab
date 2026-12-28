@@ -121,7 +121,7 @@ It refuses a key that somebody else's line in the list has already, a shell othe
 restrict,command="\"C:\Users\Your name\AppData\Local\Undertab\undertab-windows\undertab.exe\" --agent build-server mcp" ssh-ed25519 AAAA… undertab-build-server
 ```
 
-Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked first, and both removing the agent and removing the line shut it out.
+Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked before the agent is let in and, with *Ask first*, before what cannot be undone, a connection that is cut takes its question with it, and both removing the agent and removing the line shut it out.
 
 ## Build and test
 
