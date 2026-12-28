@@ -18,7 +18,7 @@ export const en = {
     ask: (agent: string, site: string) => `${agent} asks for your permission on ${site}`,
     askBody: (action: Asked["action"], text: string) => `${{ Click: "Click", Check: "Change", Submit: "Send the form", Upload: "Upload files", Download: "Download a file" }[action]}${text ? ` “${text}”` : ""}. Open Undertab to answer.`,
     soon: (agent: string, site: string) => `${agent} is about to act on ${site}`,
-    soonBody: (action: Asked["action"], text: string) => `${{ Click: "Click", Check: "Change", Submit: "Send the form", Upload: "Upload files", Download: "Download a file" }[action]}${text ? ` “${text}”` : ""}. It goes on in three seconds.`,
+    soonBody: (action: Asked["action"], text: string, around: string) => `${{ Click: "Click", Check: "Change", Submit: "Send the form", Upload: "Upload files", Download: "Download a file" }[action]}${text ? ` “${text}”` : ""}${around ? `. Around it: “${around}”` : ""}. It goes on in three seconds.`,
     knock: (agent: string) => `${agent} wants to use this browser`, knockBody: "Open Undertab to answer. Say yes only if you have just asked an agent to do something.",
     user: (agent: string, site: string) => `${agent} needs you${site ? ` on ${site}` : ""}`,
     userBody: (agent: string, message: string) => `${agent} writes: “${message}”`,
@@ -84,7 +84,7 @@ export const en = {
     reasons: {
       always_asks: "This always asks.", final_word: "The words on it suggest that it buys, sends, deletes or publishes.", final_target: "The address it leads to suggests that it buys, sends, deletes or publishes.",
       final_context: "The box around it speaks of something that cannot be undone.", changed_form: "It sends a form that has been filled in or changed.", no_label: "It has no text that says what it does.",
-      unplaced: "Undertab cannot tell what it does.", unnamed_image: "It shows a picture without a name.", loose_changes: "Fields on the page have been changed, and it may send them.",
+      hidden_signs: "Its text has signs in it that nobody can see.", price: "There is a price on it.", unplaced: "Undertab cannot tell what it does.", unnamed_image: "It shows a picture without a name.", loose_changes: "Fields on the page have been changed, and it may send them.",
     } as Record<string, string>,
   },
   /** Before what cannot be undone, for an agent that does not ask. */
@@ -106,7 +106,7 @@ export const en = {
     text: (agent: string) => `You gave the tab back, but ${agent} was not waiting. Write to it that it can go on. It finds the tab by itself.`,
   },
   finals: {
-    OnItsOwn: { title: "Never ask", text: "Does the whole task itself, also when it buys, sends, deletes or publishes. Before that it waits three seconds, so that you can stop it. Otherwise you only hear from it when it cannot go on without you." },
+    OnItsOwn: { title: "Never ask", text: "Does the whole task itself, also when it buys, sends, deletes or publishes. When Undertab can see that it is about to, it waits three seconds, so that you can stop it. Undertab does not see all of it. Otherwise you only hear from it when it cannot go on without you." },
     AskFirst: { title: "Ask first", text: "Waits for your yes before it buys, sends, deletes or publishes." },
   } as Record<Finals, { title: string; text: string }>,
   settings: {
@@ -180,7 +180,7 @@ export const en = {
     step: (n: number, of: number) => `Step ${n} of ${of}`,
     title: "May agents finish things without you?", lead: "Agents use this browser with your logins, in tabs of their own under yours. Buying, sending, deleting and publishing cannot be undone.",
     finals: {
-      OnItsOwn: "It finishes the whole task and gives you a tab only when it cannot go on without you, such as at a login. But if a page fools it, it can buy, send or delete on every site that is open to it, and you have only three seconds to stop it.",
+      OnItsOwn: "It finishes the whole task and gives you a tab only when it cannot go on without you, such as at a login. But if a page fools it, it can buy, send or delete on every site that is open to it, and you have three seconds to stop it at most.",
       AskFirst: "It waits each time until you have said yes, so a mistake can be stopped before it happens. But the work stands still until you answer, and what looks harmless is not asked about.",
     } as Record<Finals, string>,
     finalsNone: "If you do not choose, agents ask first. You can change it for each agent later.",

@@ -53,7 +53,7 @@ export class Notices {
     }
     for (const q of questions) tell(`ask:${q.ask}`, words.notice.ask(q.agent, siteText(q.site)), words.notice.askBody(q.action, plain(q.text || q.name, 80).text))
     // Without a sound: the user need not do anything, and there may be many.
-    for (const p of now.pauses) tell(`soon:${p.ask}`, words.notice.soon(p.agent, siteText(p.site)), words.notice.soonBody(p.action, plain(p.text || p.name, 80).text), { silent: true, buttons: [{ title: words.soon.stop }] })
+    for (const p of now.pauses) tell(`soon:${p.ask}`, words.notice.soon(p.agent, siteText(p.site)), words.notice.soonBody(p.action, plain(p.text || p.name, 80).text, plain(p.context, 120).text), { silent: true, buttons: [{ title: words.soon.stop }] })
     for (const k of knocks) tell(`knock:${k.knock}`, words.notice.knock(k.agent), words.notice.knockBody)
     for (const h of handovers) tell(`user:${h.tab}:${h.since}`, words.notice.user(h.agent, siteText(h.site)), words.notice.userBody(h.agent, plain(h.message, 240).text), { buttons: [{ title: words.handover.continue }, { title: words.handover.keep }] })
     for (const u of unheard) tell(`unheard:${u.tab}:${u.since}`, words.unheard.title(u.agent), words.unheard.text(u.agent))

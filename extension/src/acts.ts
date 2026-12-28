@@ -56,16 +56,20 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
-/** What the user is shown of it, and where it is. A clock in the dialog or on the page may go on meanwhile. */
-const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, page: "", touches: [], target: deed.target && { ...deed.target, context: "" } }, place])
+/** What must still be the same after the three seconds: all that was judged, but for a clock in the dialog, or in the address of a frame. */
+const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: deed.target.context.replace(/\d+/g, "0") } }, place])
 
-/** Reasons that say no more than that the button is not known to be harmless. */
-const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage"])
+/** Reasons that say no more than that it is not known what the button does. `LooseChanges` is only said of a text that is harmless. */
+const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage", "LooseChanges"])
 /**
  * Whether there is a moment to stop it, for an agent that is not asked. Most buttons that are not known do nothing much, so they
  * wait only when something was written that they may send. A download does not wait: a file can be deleted again.
  */
-const waits = ({ action, target }: Deed, why: Why): boolean => action !== "Download" && (!UNKNOWN.has(why) || !!target?.loose_changes)
+function waits({ action, target }: Deed, why: Why): boolean {
+  if (action === "Download") return false
+  const written = !!target && (target.loose_changes || (target.form !== "NoForm" && !!target.form?.Form.changed))
+  return !UNKNOWN.has(why) || (written && why !== "LooseChanges")
+}
 
 /** Has the page script say what an element is. Undefined when there is nothing to do. */
 export const lookAt = (work: Work, target: Target, { action, what, where, value, files, detail }: Request) => async (): Promise<Seen | undefined> => {

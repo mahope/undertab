@@ -5,7 +5,7 @@ import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
 const [kind] = process.argv.slice(2)
-const site = await serve({ "/page": () => "<title>page</title><style>body{background:#0f0}</style><button id=b>Go</button> <input id=f> <p id=o></p><script>b.onclick=(e)=>o.textContent=e.isTrusted?'pressed for real':'pressed'</script>" })
+const site = await serve({ "/page": () => "<title>page</title><style>body{background:#0f0}</style><button id=b>Show more</button> <input id=f> <p id=o></p><script>b.onclick=(e)=>o.textContent=e.isTrusted?'pressed for real':'pressed'</script>" })
 
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab), { cases } = await suite(lab, a), open = async () => (await a.must({ do: "open", url: site.at("shop.test", "/page") })).tab
@@ -18,7 +18,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   /** `drawn`: false for a tab that Vivaldi cannot draw until its window is back. Then the answer comes soon and says what to do. */
   const tried = async (which, tab, drawn) => {
     for (const [what, request, good] of [
-      ["read", { do: "read" }, (r) => r.outline?.includes("Go")],
+      ["read", { do: "read" }, (r) => r.outline?.includes("Show more")],
       ["fill", { do: "fill", selector: "#f", text: "x" }, (r) => !r.error],
       ["click", { do: "click", selector: "#b" }, (r) => r.changed],
       ["a picture", { do: "screenshot", format: "jpeg" }, (r) => (drawn ? r.data?.length > 500 : /^failed: the browser does not draw this tab.*[Uu]se read/.test(`${r.error}: ${r.message}`))],

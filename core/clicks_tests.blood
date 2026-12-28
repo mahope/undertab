@@ -121,6 +121,13 @@ test "a price asks, and so does topping up" {
     for text in ["Load 200 more", "12 months", "Price: low to high", "Back", "Next 30 days", "Add to basket – £18.00", "Læg i kurv 249 kr.", "Tilføj til kurv 99,-", "View cart ($99.00)", "Vis kurv (299 kr.)", "Next, 3 of 10", "14:05, today", "24.12.2026, next", "Show 1.234 results", "Load 20 more"] { expect(click_asks(plain(text)) is .None, text) }
 }
 
+test "an unknown button with a price, and signs that nobody sees, have reasons of their own" {
+    for text in ["249 kr.", "$9.99", "Get Pro $9.99"] { expect(click_asks(plain(text)) == .Some(.Price), text) }
+    for text in ["Buy\u{200b} now", "B\u{ad}uy now"] { expect(click_asks(plain(text)) == .Some(.HiddenSigns), text) }
+    assert click_asks(plain("Go")) == .Some(.Unplaced)
+    assert click_asks(plain("")) == .Some(.NoLabel)
+}
+
 test "a sign joins a second action on as a word does" {
     for text in ["Edit & save", "Edit + save changes", "Preview & launch", "Read & acknowledge", "Find & replace all", "Rediger / gem", "Se & gem", "Læs & kvitter", "View & claim", "Browse & upload", "Copy & launch", "Preview, launch", "Vis; kvitter"
         "Edit · save", "Edit - save", "Edit – save", "Edit → save", "Edit > save", "Edit: save", "Edit (save)", "Preview → launch", "View • claim"] {

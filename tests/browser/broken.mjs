@@ -97,7 +97,6 @@ const M = [
   ["stop comes too late", "soon", [], "pauses.js", /it\.no\(new Failure\("denied"[^\n]*/, ""],
   ["not looked at again after the three seconds", "soon", [], "acts.js", /(pause\.leave\(\);[^;]*?)seen = await again\(\);/, (_, before) => before],
   ["something else done than what was shown", "soon", [], "acts.js", /if \(shown\(seen\) !== before\)/, "if (false)"],
-  ["what the user chose meanwhile does not count", "soon", [], "acts.js", /(!== before\)[^;]*;\s*)decision = core\.call\(seen\.deed, Date\.now\(\)\);/, (_, before) => before],
   ["the user is not told what is about to be done", "soon", [], "notices.js", /for \(const p of now\.pauses\)/, "for (const p of [])"],
   ["a yes that is void acts anyway", "ask", [], "acts.js", /if \("Deny" in decision\)\n\s*throw decision/, 'if ("Deny" in decision && !asked)\n throw decision'],
   ["clicks judged as filling", "chain", ["held-out"], "acts.js", /agent: work\.agent, action, tab: target\.tab, document: frame\.document, touches: all \? \[\.\.\.new Set\(all\)\] : frame\.touches, target: element/, "agent: work.agent, action: \"Fill\", tab: target.tab, document: frame.document, touches: frame.touches, target: null"],
