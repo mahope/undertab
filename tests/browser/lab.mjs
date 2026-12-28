@@ -95,7 +95,7 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
       await until(() => site.user.loaded, "the user's page"); await sleep(1500)
     }
     // It may also be so the first time, and then the extension's own first page may lie in front of it.
-    await until(() => site.user.loaded, "the user's page", 8000).catch(() => { x("key", "ctrl+1"); x("key", "F5") })
+    await until(() => site.user.loaded, "the user's page", 8000).catch(() => { console.error("the user's page was never asked for, and is loaded again"); x("key", "ctrl+1"); x("key", "F5") })
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
     const agent = agentsOn(portNow)
