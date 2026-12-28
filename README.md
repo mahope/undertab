@@ -96,7 +96,7 @@ restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 A
 
 `command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer. The first call asks you there, unless an agent of that name has been let in already: then the other machine gets what that agent may, at once. So use a name of its own for each machine.
 
-**What it opens:** the browser, with your logins, for as much as you let that agent do. It can open any site that is not closed to it, also what runs on your computer or in your network, and a file it downloads ends in your folder for downloads. With *Never ask* it does so without a question. You can narrow the agent to the sites it needs in the settings. The client on the other machine then starts `ssh`:
+**What it opens:** the browser, with your logins, for as much as you let that agent do. It can open any site that is not closed to it, also what runs on your computer or in your network, and a file it downloads ends in your folder for downloads. Opening and reading pages never asks. With *Never ask*, downloads and what cannot be undone do not either. You can narrow the agent to the sites it needs in the settings. The client on the other machine then starts `ssh`:
 
 ```json
 {
@@ -108,9 +108,9 @@ restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 A
 
 To stop that machine, remove the line, and the agent in the extension. A connection that is already open lasts until it is closed, but the extension refuses its calls once the agent is removed.
 
-If the other machine closes the connection, or its program ends, a question that was open goes away. If the network just stops, your computer does not hear of it: the question can stay for up to five minutes, and a yes is still carried out, though the agent never gets the answer and may try again. `ClientAliveInterval 15` in `sshd_config` makes the ssh server notice within a minute.
+If the other machine closes the connection, or its program ends, a question that was open goes away. If the network just stops, your computer does not hear of it: the question can stay for up to five minutes, and a yes is still carried out, though the agent never gets the answer and may try again. `ClientAliveInterval 15` in `sshd_config`, above any `Match`, makes the ssh server notice within a minute once it has been restarted.
 
-`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines.
+`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused.
 
 On Windows, `scripts/windows-ssh.ps1` writes that line for you, once the ssh server of Windows is installed and started. It installs nothing, opens no port and changes no setting. If you are an administrator, open PowerShell as administrator:
 
@@ -125,7 +125,7 @@ It refuses a key that somebody else's line in the list has already, a shell othe
 restrict,command="\"C:\Users\Your name\AppData\Local\Undertab\undertab-windows\undertab.exe\" --agent build-server mcp" ssh-ed25519 AAAA… undertab-build-server
 ```
 
-Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. **For an administrator, Windows starts a program over ssh with full rights.** Undertab lies in a folder where any program of yours can write, so one that puts another file in its place gets those rights the next time the agent connects. If you can, use an account that is not an administrator. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked before the agent is let in and, with *Ask first*, before what cannot be undone, a connection that ends takes its question with it, and both removing the agent and removing the line shut it out.
+Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. **For an administrator, Windows starts a program over ssh with full rights.** Undertab lies in a folder where any program of yours can write, so one that puts another file in its place gets those rights the next time the agent connects. It is safer when the account you use the browser in is not an administrator. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked before the agent is let in and, with *Ask first*, before what cannot be undone, a connection that ends takes its question with it, and both removing the agent and removing the line shut it out. The same has been tried once from a Linux with a kernel and an address of its own (WSL 2 on the same computer), and never between two computers.
 
 ## Build and test
 
