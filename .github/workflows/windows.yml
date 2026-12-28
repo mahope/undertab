@@ -2,12 +2,12 @@
 name: Windows
 on: { push: { branches: ["windows/self"] } }
 permissions: { contents: read, actions: read }
-env: { MADE: "52136228651", VIVALDI: 8.3.4191.64, CHROME: 159.0.8154.112, GH_TOKEN: "${{ github.token }}" }
+env: { MADE: "52215421309", VIVALDI: 8.3.4191.64, CHROME: 159.0.8154.112, GH_TOKEN: "${{ github.token }}" }
 jobs:
   self:
     runs-on: windows-2025
     timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { browser: [vivaldi, chrome], from: ["0.0.1", "0.0.2"] } }
+    strategy: { fail-fast: false, matrix: { browser: [vivaldi, chrome], from: ["0.0.1", "0.0.4"] } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -17,9 +17,9 @@ jobs:
       - name: Get the package as a browser gets it, and make the program for an ordinary window
         shell: pwsh
         run: |
-          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o package.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/17987029056/zip"
-          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o second.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/17920944981/zip"
-          Expand-Archive second.zip made/0.0.2
+          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o package.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18017514992/zip"
+          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o second.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/17987029056/zip"
+          Expand-Archive second.zip made/0.0.4
           Rename-Item made/parts-before 0.0.1
           (Get-FileHash package.zip).Hash
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:plain.exe self\plain.cs

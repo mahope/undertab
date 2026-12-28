@@ -4,7 +4,7 @@
     $undertab = "$env:LOCALAPPDATA\Undertab\undertab-windows\undertab.exe"; $fil = "$env:APPDATA\undertab\proeve.key"; $gammel = "$fil.old"
     $kaldt = $false; $ok = $false
     try {
-        if (-not (Test-Path -LiteralPath $undertab) -or (& $undertab --version) -ne "0.0.4") { Stands "Version 0.0.4 er ikke lagt ind. Kør første stykke først. Nøglen er ikke rørt."; return }
+        if (-not (Test-Path -LiteralPath $undertab) -or (& $undertab --version) -ne "0.0.5") { Stands "Version 0.0.5 er ikke lagt ind. Kør første stykke først. Nøglen er ikke rørt."; return }
         if (-not ((& $undertab doctor) -match "^ok +extension")) { Stands "Udvidelsen svarer ikke. Åbn Vivaldi, tryk på genindlæs-pilen ved Undertab, og kør det her igen. Nøglen er ikke rørt."; return }
         # Findes begge filer, er den nye nøgle gemt, og kun oprydningen mangler.
         if ((Test-Path -LiteralPath $fil) -and -not (Test-Path -LiteralPath $gammel)) { Move-Item -LiteralPath $fil -Destination $gammel }
