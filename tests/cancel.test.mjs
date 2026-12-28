@@ -60,6 +60,29 @@ test("cancelled first, then the browser answers an agent with a key: the click i
   assert.deepEqual([done, b.seen.map((w) => w.action)], [[], ["list"]])
 })
 
+test("cancelled after the browser's first answer, before the click is written: the click is not made", limit, async () => {
+  const { b, s, done, over } = await start(true), out = s.child.stdout
+  b.host.child.kill("SIGSTOP")
+  const gone = s.call("click", CLICK)
+  await sleep(200) // For the hello to be sent.
+  // The server is held up twice. In between it reads the browser's answer, and is held up again before it writes the click.
+  out.pause()
+  const first = s.ask("ping", {}, "x".repeat(2_000_000)), stop = first.then(() => out.pause())
+  await until(() => out.readableLength)
+  b.host.child.kill("SIGCONT")
+  const second = s.ask("ping", {}, "y".repeat(2_000_000))
+  await s.read()
+  await sleep(200) // For the browser's answer to get there.
+  out.resume()
+  await stop
+  await until(() => out.readableLength)
+  await cancel(s, gone)
+  out.resume()
+  await second
+  await over(gone)
+  assert.deepEqual([done, b.seen.map((w) => w.action)], [[], ["list"]])
+})
+
 for (const known of [false, true]) {
   const who = known ? "an agent with a key" : "an agent that has just been let in"
   test(`the click of ${who} is made, then cancelled: it is not made again and not answered twice`, limit, async () => {
