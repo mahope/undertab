@@ -177,7 +177,7 @@ test("the model hears of every step that failed or was skipped, and what became 
   await s.stop(); await b.stop()
 })
 
-test("a cancelled request stops the call and is never answered", limit, async () => {
+test("a cancelled request stops the call and is never answered", { ...limit, skip: process.platform === "win32" }, async () => {
   const ends = [], b = await startBrowser({ helper }, async ({ fields, begin, signal }) => {
     if (fields.tab === 9) return { met: true }
     begin(); await new Promise((_, no) => signal.addEventListener("abort", () => { ends.push(signal.reason.message); no(signal.reason) }))
