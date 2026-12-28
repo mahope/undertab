@@ -29,6 +29,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
   if (part === "first") {
     const { agents: known, knocks, newAgents } = await status()
     same("nobody has set anything up", [known, knocks, newAgents, files()], [[], [], null, []])
+    const welcome = await us.first() // It has to be there before the first yes, which it tells of further down.
     const nova = newcomer("nova"), call = nova.cli("open", url("/shop?quiet")), panel = await us.page("panel.html#test")
     await panel.until("document.querySelector('.knock')")
     await panel.send("Page.bringToFront")
@@ -39,7 +40,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // A window that gets the focus takes no yes for a second, and a press can be what gives it the focus. Nor does a
     // button that has just moved. So such a press does nothing, and the user presses again. Nothing else may keep a
     // press from being a yes.
-    const lost = [], notYet = (seen) => seen.includes("not yet"), forNoReason = () => lost.filter(({ seen }) => !seen.includes("focus") && !seen.includes("shown")).length
+    const lost = [], notYet = (seen) => seen.includes("not yet") || seen[0] === "ready" /* It was so before we looked. */, forNoReason = () => lost.filter(({ seen }) => !seen.includes("focus") && !seen.includes("shown")).length
     const yes = async (page, selector, answer) => {
       const before = await agents()
       for (let tries = 1; ; tries++) {
@@ -61,7 +62,6 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.until("!document.querySelector('.knock')")
 
     // Another one, over MCP, while the first page is open at its last step.
-    const welcome = await us.first()
     await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
     await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the yes from the other window")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })
