@@ -20,7 +20,7 @@ case "$1" in
   g3) n="hostile newtabs popups hangs away open calls price screens";;
   g4) n="stop chain windows speed picture many redraw stacks upload download";;
   g5) n="nested script through attack";;
-  g6) n="soon secrets paused guess late dialogs knock";;
+  g6|c*) n="soon secrets paused guess late dialogs knock";;
 esac
 time tests/browser/run-all.sh $n </dev/null || f=1; show
 [ "$1" = g1 ] && { jq -c ".cases" build/results/*-soon.json | cut -c1-3500; for k in chrome vivaldi; do node tests/browser/soon.mjs $k out/pics >/dev/null 2>&1; done; }
