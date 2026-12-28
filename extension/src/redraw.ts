@@ -24,12 +24,7 @@ export async function redraw(tab: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return
   const call = { over: false }
   const ended = new Promise<void>((ok) => signal?.addEventListener("abort", () => ok(), { once: true }))
-  const drawn = (async () => {
-    const { windowId } = await within(ANSWER_MS, chrome.tabs.get(tab))
-    // There a new tab makes Vivaldi show the window again, over what the user is doing.
-    if ((await within(ANSWER_MS, chrome.windows.get(windowId))).state === "minimized") return
-    await round(windowId, call)
-  })()
+  const drawn = within(ANSWER_MS, chrome.tabs.get(tab)).then((t) => round(t.windowId, call))
   await within(PATIENCE_MS, Promise.race([drawn, ended])).catch(() => {}) // Then the next look says whether it is drawn.
   call.over = true
 }
@@ -50,6 +45,8 @@ function round(windowId: number, call: { over: boolean }): Promise<void> {
 async function comeAndGo(windowId: number, it: Round): Promise<void> {
   try {
     const { length } = await within(ANSWER_MS, chrome.tabs.query({ windowId }))
+    // There a new tab makes Vivaldi show the window again, over what the user is doing.
+    if ((await within(ANSWER_MS, chrome.windows.get(windowId))).state === "minimized") return
     it.came = true
     const { id } = await within(ANSWER_MS, chrome.tabs.create({ windowId, index: length, url: chrome.runtime.getURL(PAGE), active: false }))
     await within(ANSWER_MS, chrome.tabs.remove(id!)).catch(() => {}) // Vivaldi may have given it another id. The next line finds it.
