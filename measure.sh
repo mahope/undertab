@@ -10,9 +10,10 @@ export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chro
 source scripts/env.sh 2>/dev/null; set +e
 (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
 export DEBIAN_FRONTEND=noninteractive
-if [ "$1" = presses ] || [ "$1" = pressesbefore ]; then
-  if [ "$1" = pressesbefore ]; then git fetch -q --depth 1 origin eb2fa973b72d6b54cbe798c27f4abe7295a1a562 && git checkout -q FETCH_HEAD -- extension/src && (cd extension && npm run --silent build); fi
-  for t in 1 2; do for b in vivaldi chrome; do node tests/browser/presses.mjs $b </dev/null 2>&1 | cut -c1-1900; done; done
+if [ "$1" = harm ] || [ "$1" = ways ]; then
+  # Both on the program as it is in 0.0.5.
+  git fetch -q --depth 1 origin eb2fa973b72d6b54cbe798c27f4abe7295a1a562 && git checkout -q FETCH_HEAD -- extension/src && (cd extension && npm run --silent build)
+  for t in 1 2; do for b in vivaldi chrome; do timeout 240 node tests/browser/presses.mjs $b $1 </dev/null 2>&1 | cut -c1-900; done; done
   exit 0
 fi
 if [ "$1" = clicks ] || [ "$1" = clickguards ]; then
