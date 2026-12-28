@@ -116,7 +116,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
 
   if (part === "pages") {
     const steps = "document.querySelectorAll('.groups').length===2&&document.querySelector('section:not([hidden])')"
-    const welcome = await until(() => us.find("welcome.html"), "the first page")
+    const welcome = await us.first()
     const go = (n) => welcome.run(`for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-${n}'`)
     await welcome.until(steps)
     for (const [n, name] of [[1, "welcome"], [2, "welcome-sites"], [3, "welcome-agent"]]) { await go(n); await look(welcome, name, 1000) }
@@ -173,7 +173,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
 
   if (part === "knock") {
     await agents()
-    const panel = await us.page("panel.html#test"), welcome = await until(() => us.find("welcome.html"), "the first page"), armed = "document.querySelector('.knock .allow:not(:disabled)')"
+    const panel = await us.page("panel.html#test"), welcome = await us.first(), armed = "document.querySelector('.knock .allow:not(:disabled)')"
     const ask = async (agent) => {
       const c = await connect(lab.port), next = async () => JSON.parse(await c.replies.next())
       c.send(JSON.stringify(HELLO)); c.send(JSON.stringify({ v: 4, type: "knock", session: (await next()).session, agent })); await next()

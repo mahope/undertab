@@ -15,7 +15,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const url = (host, path) => `http://${host}:${site.port}${path}`
 
   // The first page comes by itself.
-  const welcome = await until(() => us.find("welcome.html"), "the first page")
+  const welcome = await us.first()
   await welcome.until("document.querySelectorAll('.groups').length===2")
   const first = await welcome.run(`return {open:[...document.querySelectorAll('.groups')[0].querySelectorAll('strong')].map(e=>e.textContent),closed:document.querySelectorAll('.groups')[1].children.length,chosen:!!document.querySelector('[name=finals]:checked')}`)
   same("the first page has the open groups, and nothing is chosen for the user", [first.open.length, first.closed >= 3, first.chosen, (await us.tell("status")).newAgents], [3, true, false, null])

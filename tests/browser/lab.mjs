@@ -94,6 +94,8 @@ export async function startLab(kind, { where = "profile", args = [], bare = fals
       await until(() => site.user.loaded, "the user's page", 4000).catch(() => x("key", "F5"))
       await until(() => site.user.loaded, "the user's page"); await sleep(1500)
     }
+    // It may also be so the first time, and then the extension's own first page may lie in front of it.
+    await until(() => site.user.loaded, "the user's page", 8000).catch(() => { console.error("the user's page was never asked for, and is asked for by hand"); x("key", "ctrl+1"); x("key", "ctrl+l"); x("type", `${site.url}/user`); x("key", "Return") })
     await until(() => site.user.loaded, "the user's page")
     await sleep(2500) // The browser's own start-up windows and focus changes.
     const agent = agentsOn(portNow)
@@ -273,10 +275,14 @@ let shared
 /** From here on every script uses this lab, one after the other, and leaves its result in `lab.reports`. */
 export function share(lab) { shared = lab; lab.shared = true; lab.reports = [] }
 
+/** What a test waits for without a limit of its own: calls over devtools, and programs. Said when its time is up. */
+export const waits = new Set()
+export function waiting(what) { const it = { what: what.slice(0, 200), since: Date.now() }; waits.add(it); return () => waits.delete(it) }
+
 /** Runs `body` with a time limit and always removes the browser and its profile. */
 export async function withLab(kind, options, body) {
   if (shared) return body(shared)
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, (options.limitMs ?? 100_000) * SLOWER)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); for (const { what, since } of waits) console.error(`still waiting after ${Math.round((Date.now() - since) / 1000)} s: ${what}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, (options.limitMs ?? 100_000) * SLOWER)
   try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

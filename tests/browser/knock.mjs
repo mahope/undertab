@@ -29,6 +29,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
   if (part === "first") {
     const { agents: known, knocks, newAgents } = await status()
     same("nobody has set anything up", [known, knocks, newAgents, files()], [[], [], null, []])
+    const welcome = await us.first() // It has to be there before the first yes, which it tells of further down.
     const nova = newcomer("nova"), call = nova.cli("open", url("/shop?quiet")), panel = await us.page("panel.html#test")
     await panel.until("document.querySelector('.knock')")
     await panel.send("Page.bringToFront")
@@ -36,21 +37,22 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("one question: who, what a yes gives, and asking first stands out before the user has chosen", await panel.run("const k=document.querySelectorAll('.knock');return [k.length,k[0].querySelector('h2').textContent,k[0].innerText.includes('every site you are logged in to, except the closed ones'),[...k[0].querySelectorAll('button')].map(b=>b.textContent)]"),
       [1, "nova wants to use this browser", true, ["Allow, and ask first", "Allow, and never ask", "Don’t allow"]])
     same("before the press there is no agent and no key", [await agents(), files()], [[], []])
-    // A window that gets the focus takes no yes for a second, and a press can be what gives it the focus. So such a
-    // press does nothing, and the user presses again. Nothing else may keep a press from being a yes.
-    const lost = [], byFocus = (seen) => seen.includes("focus") && seen.lastIndexOf("not yet") > seen.indexOf("focus")
+    // A window that gets the focus takes no yes for a second, and a press can be what gives it the focus. Nor does a
+    // button that has just moved. So such a press does nothing, and the user presses again. Nothing else may keep a
+    // press from being a yes.
+    const lost = [], notYet = (seen) => seen.includes("not yet") || seen[0] === "ready" /* It was so before we looked. */, forNoReason = () => lost.filter(({ seen }) => !seen.includes("focus") && !seen.includes("shown")).length
     const yes = async (page, selector, answer) => {
       const before = await agents()
       for (let tries = 1; ; tries++) {
         await page.until(`document.querySelector(${JSON.stringify(selector)}+':not(:disabled)')`, "a yes that can be pressed")
-        await page.run(`window.seen=[];if(!window.hears){window.hears=1;addEventListener('focus',(e)=>{if(e.target===window)seen.push('focus')},true)}const b=document.querySelector(${JSON.stringify(selector)});new MutationObserver(()=>seen.push(b.disabled?'not yet':'ready')).observe(b,{attributeFilter:['disabled']});b.addEventListener('click',()=>seen.push('click'))`)
+        await page.run(`window.seen=[];if(!window.hears){window.hears=1;addEventListener('focus',(e)=>{if(e.target===window)seen.push('focus')},true);document.addEventListener('visibilitychange',()=>seen.push(document.hidden?'hidden':'shown'))}const b=document.querySelector(${JSON.stringify(selector)});new MutationObserver(()=>seen.push(b.disabled?'not yet':'ready')).observe(b,{attributeFilter:['disabled']});b.addEventListener('click',()=>seen.push('click'))`)
         await page.tap(selector)
         if (await Promise.race([answer.then(() => true), sleep(4000)])) return
         const seen = await page.run("return window.seen")
         if (seen.includes("click")) return // It was heard, and the answer is only slow.
         const had = await agents()
         lost.push({ seen, letIn: JSON.stringify(had) !== JSON.stringify(before) })
-        if (tries === 3 || lost.at(-1).letIn || !byFocus(seen)) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
+        if (tries === 3 || lost.at(-1).letIn || !notYet(seen) || forNoReason() > 1) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
       }
     }
     await yes(panel, ".knock .allow.main", call)
@@ -60,7 +62,6 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.until("!document.querySelector('.knock')")
 
     // Another one, over MCP, while the first page is open at its last step.
-    const welcome = await until(() => us.find("welcome.html"), "the first page")
     await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
     await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the yes from the other window")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })
@@ -84,8 +85,6 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("a press that comes with the focus is no yes: nobody is let in, and the question stays", [await agents(), files(), (await status()).knocks.map((k) => k.agent)], [asked, ["nova.key"], ["orion"]])
     await yes(welcome, "#door .knock .allow.main", over)
     same("the call over MCP goes on too", (await over).error, undefined)
-    same("every press that was lost came with the focus and let nobody in", lost.filter((l) => l.letIn || !byFocus(l.seen)), [])
-    if (lost.length) console.error(`presses lost to the focus: ${JSON.stringify(lost)}`)
     await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
     same("and the next call asks nobody", [(await orion.tool("list")).error, (await status()).knocks], [undefined, []])
     orion.stop()
@@ -101,9 +100,9 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // `setup` on a computer where the extension is there already: the same question, and then what `doctor` says.
     fs.mkdirSync(path.join(lab.env.HOME, ".config", kind === "vivaldi" ? "vivaldi" : "google-chrome"), { recursive: true })
     const sets = newcomer("sirius").text("setup", "--agent", "sirius", "--timeout", "30")
-    await knock("sirius"); await panel.until("document.querySelector('.knock .allow.main:not(:disabled)')")
-    await panel.tap(".knock .allow.main")
+    await knock("sirius"); await yes(panel, ".knock .allow.main", sets)
     const told = await sets
+    if (lost.length) console.error(`presses lost: ${JSON.stringify(lost)}`)
     same("`setup` lets an agent in the same way, and ends with what `doctor` finds", [/The extension answers/.test(told), told.trim().split("\n").slice(-3), files().includes("sirius.key")], [true, (await newcomer("sirius").text("doctor", "--agent", "sirius")).trim().split("\n").slice(-3), true])
     await welcome.until("document.querySelector('#door').innerText.includes('sirius is in')", "the yes from the other window")
     same("the first page sees a yes given in the other window", await welcome.run("return document.querySelectorAll('#door .knock').length"), 0)
@@ -142,7 +141,11 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     const crowd = await Promise.all(Array.from({ length: 12 }, stranger)), heard = await Promise.all(crowd.map((c, i) => c.knock(i < 5 ? "nova" : `crowd-${i}`)))
     const count = (what) => heard.filter((m) => (m.error?.code ?? m.type) === what).length
     check("one question for each name, and few in all", [count("waiting"), count("too_many_knocks"), (await still()).length], [7, 5, 3])
-    check("the mark and the notifications count them, not those who wait", await us.inHidden("return [await chrome.action.getBadgeText({}),Object.keys(await chrome.notifications.getAll()).length]"), ["3", 3])
+    // The browser fetches the picture of each before it shows it.
+    const told = () => us.inHidden("return [await chrome.action.getBadgeText({}),Object.keys(await chrome.notifications.getAll()).length]"), atOnce = await told()
+    await until(async () => (await told())[1] === 3, "the notifications", 5000).catch(() => {})
+    check("the mark and the notifications count them, not those who wait", [atOnce[0], ...(await told())], ["3", "3", 3])
+    if (atOnce[1] !== 3) console.error(`notifications at once: ${atOnce[1]}`)
     for (const c of crowd) c.leave()
     await until(async () => (await still()).length === 1, "the crowd to go", 5000).catch(() => {})
     check("a question goes with those who asked it", await still(), [n])

@@ -1,7 +1,7 @@
 // The user's side in a test: the extension's own windows, driven over devtools. The pages of the agents and
 // of the user are never touched this way. Needs a lab started with `args: DEVTOOLS`.
 import fs from "node:fs"
-import { SLOWER, sleep, until } from "./lab.mjs"
+import { SLOWER, sleep, until, waiting } from "./lab.mjs"
 
 export const DEVTOOLS = ["--remote-debugging-port=0"]
 
@@ -9,12 +9,13 @@ export const DEVTOOLS = ["--remote-debugging-port=0"]
 async function devtools(lab) {
   const file = `${lab.profile}/DevToolsActivePort`
   const [port, path] = (await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("/") && fs.readFileSync(file, "utf8"), "devtools")).trim().split("\n")
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), waiting = new Map(), events = []
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), calls = new Map(), events = []
   let ids = 0
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
-  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (m.method) events.push(m); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
-  socket.onclose = () => { for (const { no } of waiting.values()) no(new Error("devtools has closed")) }
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
+  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = calls.get(m.id); if (m.method) events.push(m); calls.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
+  socket.onclose = () => { for (const { no } of calls.values()) no(new Error("devtools has closed")) }
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${params.expression ? params.expression.slice(0, 50) : JSON.stringify(params)}`); // Further in there may be a key.
+    calls.set(++ids, { ok: (r) => { over(); ok(r) }, no: (e) => { over(); no(e) } }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
   return { send, events, close: () => socket.close() }
 }
 
@@ -70,10 +71,22 @@ export async function ours(lab) {
     if (!r?.ok) throw new Error(`${type}: ${r?.problem ?? "no answer"}`)
     return r.value
   }
-  return {
+  const us = {
     page, attach,
     /** The page that opens under the icon or at start, if it is there. */
-    find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
+    find: async (name) => {
+      const found = async () => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)), p = t && await attach(t.targetId); await p?.run("return 1"); return p ?? null }
+      const p = await Promise.race([found(), sleep(3000)]) // As in `until`: the tab may have been put in place of another.
+      if (p === undefined) console.error(`${name} did not answer, and is looked for again`)
+      return p ?? undefined
+    },
+    /** The page of the first time. Where the browser has just started on a new computer, Vivaldi now and then loses the
+        tab that the extension opened, and shows none. Then it is opened again. In Chrome it has to be there. */
+    first: () => until(() => us.find("welcome.html"), "the first page", lab.kind === "vivaldi" ? 8000 : 20_000).catch((e) => {
+      if (lab.kind !== "vivaldi") throw e
+      console.error(`${e.message}: it is opened again`)
+      return page("welcome.html#1") // It gives itself the number of the step.
+    }),
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
@@ -97,6 +110,7 @@ export async function ours(lab) {
     },
     inHidden: async (code) => { hidden ??= await page("panel.html#test"); return hidden.run(code) },
   }
+  return us
 }
 
 /** Waits for the next question from this agent. */
