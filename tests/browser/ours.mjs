@@ -1,7 +1,7 @@
 // The user's side in a test: the extension's own windows, driven over devtools. The pages of the agents and
 // of the user are never touched this way. Needs a lab started with `args: DEVTOOLS`.
 import fs from "node:fs"
-import { SLOWER, sleep, until } from "./lab.mjs"
+import { SLOWER, sleep, until, waiting } from "./lab.mjs"
 
 export const DEVTOOLS = ["--remote-debugging-port=0"]
 
@@ -9,12 +9,12 @@ export const DEVTOOLS = ["--remote-debugging-port=0"]
 async function devtools(lab) {
   const file = `${lab.profile}/DevToolsActivePort`
   const [port, path] = (await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("/") && fs.readFileSync(file, "utf8"), "devtools")).trim().split("\n")
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), waiting = new Map(), events = []
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`), calls = new Map(), events = []
   let ids = 0
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
-  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (m.method) events.push(m); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
-  socket.onclose = () => { for (const { no } of waiting.values()) no(new Error("devtools has closed")) }
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
+  socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = calls.get(m.id); if (m.method) events.push(m); calls.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
+  socket.onclose = () => { for (const { no } of calls.values()) no(new Error("devtools has closed")) }
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${JSON.stringify(params)}`); calls.set(++ids, { ok: (r) => { over(); ok(r) }, no: (e) => { over(); no(e) } }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
   return { send, events, close: () => socket.close() }
 }
 
