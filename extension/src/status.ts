@@ -44,6 +44,8 @@ export interface Status {
   /** `doing`: what it did last, or does now. Null if it has never been heard from. Its `tab` is 0 unless the agent has it. */
   agents: (Agent & { paused: boolean; tabs: number; doing: Doing | null })[]
   questions: Asked[]
+  /** What agents that do not ask are about to do, and the user can stop. `ask` is its number for `halt`, and `until` when it is done. */
+  pauses: Asked[]
   handovers: Handover[]
   unheard: Unheard[]
   /** Agents without a key that want in. */
@@ -63,6 +65,8 @@ export interface Messages {
   pauseAgent: [{ id: string }, boolean]
   resumeAgent: [{ id: string }, boolean]
   answer: [{ ask: number; yes: boolean }, boolean]
+  /** Stops one of `pauses`. False if it was too late. */
+  halt: [{ id: number }, boolean]
   continue: [{ tab: number; since: number }, boolean]
   keep: [{ tab: number; since: number }, boolean]
   /** The user has seen that an agent has not gone on. */

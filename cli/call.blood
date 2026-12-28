@@ -15,6 +15,9 @@ const GRACE_NS: u64 = 5 * SECOND
 const SAVING_NS: u64 = 25 * SECOND
 /// The longest the user may think, however long the host says it is.
 const USER_MS: u64 = 300_000
+/// The reason for a wait in which nobody has to answer.
+pub const MAY_STOP: str = "user_may_stop"
+pub const MAY_STOP_TEXT: str = "this cannot be undone, so it waits three seconds in which the user can stop it, and then goes on by itself"
 /// Steps in one call.
 pub const STEPS_MAX: u64 = 50
 /// For the user to do something in a tab and give it back, there is no limit. This is as good as none.
@@ -458,6 +461,7 @@ priv fn converse(move c: Call) -> Answer needs { std.sys.Clock, std.sys.Env, std
             said = reason.clone()
             std.sys.Stdio.eprintln(if c.is_knocking() { "waiting for the user to let ${c.agent} in; the question is in the browser" } else if c.request.is_for_user() {
                 "the user has the tab; this waits until they give it back. You can give up and wait again later with `$NAME wait TAB --user`"
+            } else if reason == MAY_STOP { "$MAY_STOP_TEXT; to give up: $NAME cancel ${c.request.id}"
             } else { "waiting for the user to answer in the browser (${clean_line(reason)}); to give up: $NAME cancel ${c.request.id}" })
         }
     }
