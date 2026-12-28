@@ -134,7 +134,7 @@ pub enum Command {
         @cli.Command(positional: true, help: "Number from `open`") tab: u64
         at: Element
         @cli.Command(value_name: "X,Y", help: "Where in the element, in pixels from its top left corner") position: Option<str>
-        @cli.Command(help: "Click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on") real: bool
+        @cli.Command(help: "Click with the browser's own input, for a page that ignores the usual one. Only where the user has turned it on, and never in Vivaldi") real: bool
     }
     /// Send a form. If you must ask first, it always waits for the user.
     Submit {

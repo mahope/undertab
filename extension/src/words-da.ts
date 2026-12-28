@@ -120,7 +120,7 @@ export const da: Words = {
     messageAddress: "Webhook-adresse", messageSave: "Gem adressen", messageOn: "Slået til", messageOff: "Slået fra", messageTry: "Send en prøve", messageTaken: "Sendt. Se efter dér, hvor du får dine beskeder.", messageNone: "Adressen svarede ikke.", messageRefused: (status) => `Adressen tog ikke imod beskeden (${status}).`, messageBad: "Den kan ikke bruges. Adressen skal begynde med https://.",
     asksWhere: "Agenter kan ikke hente filer", asksWhereText: "Browseren spørger, hvor hver fil skal gemmes, og den boks ville åbne oven på det, du laver. Slå først spørgsmålet fra i browserens egne indstillinger for downloads.", tryDownloads: "Lad agenter hente filer igen",
     clicksAdd: "Slå til for et websted", clicksNone: "Slået fra alle steder", clicksNever: "Bruges ikke i Vivaldi",
-    clicksNeverText: "I Vivaldi flytter sådan et klik dit tastatur over til agentens fane, så det, du skriver bagefter, ville havne dér. Derfor bruger Undertab dem aldrig her, heller ikke på websteder, hvor du har slået det til. Agenten giver dig fanen i stedet.",
+    clicksNeverText: "Nogle sider reagerer ikke på et klik fra en udvidelse. Et rigtigt klik går gennem browseren selv, men i Vivaldi flytter det dit tastatur over til agentens fane, og det, du skriver bagefter, ville havne dér. Derfor laver Undertab aldrig rigtige klik her, heller ikke på websteder, hvor du har slået dem til. Agenten giver dig fanen i stedet.",
     clicksOn: (sites) => `Slået til for ${list(sites)}`, turnOn: "Slå til", turnOff: "Slå fra",
     languages: { auto: "Samme som browseren", en: "English", da: "Dansk" }, intro: "Se introduktionen igen", more: "Sjældent nødvendigt",
   },

@@ -130,7 +130,7 @@ export const en = {
     messageAddress: "Webhook address", messageSave: "Save the address", messageOn: "On", messageOff: "Off", messageTry: "Send a test", messageTaken: "Sent. Look where you get your messages.", messageNone: "There was no answer from the address.", messageRefused: (status: string) => `The address did not take the message (${status}).`, messageBad: "This cannot be used. The address has to begin with https://.",
     asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
     clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksNever: "Not used in Vivaldi",
-    clicksNeverText: "In Vivaldi such a click moves your keyboard to the agent’s tab, so what you type next would end up there. So Undertab never makes one here, not even on sites where you have turned it on. The agent hands you the tab instead.",
+    clicksNeverText: "Some pages ignore a click from an extension. A real click goes through the browser itself, but in Vivaldi it moves your keyboard to the agent’s tab, and what you type next would end up there. So Undertab never makes real clicks here, not even on sites where you have turned them on. The agent hands you the tab instead.",
     clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
     languages: { auto: "Same as the browser", en: "English", da: "Dansk" }, intro: "See the introduction again", more: "Seldom needed",
   },
