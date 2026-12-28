@@ -1,5 +1,5 @@
 /** The service worker: lets signed calls in, asks the policy core and the user, drives the tabs. */
-import { carry, decide, lookAt, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
+import { carry, decide, lookAt, readyFor, refusal, refused, word, type Allowed, type Request, type Seen } from "./acts.js"
 import { Calls, Failure, type Fields, type Needs, type Note, type Outcome, type Progress, type Work } from "./calls.js"
 import { endCode, runCode } from "./code.js"
 import { Connection } from "./connection.js"
@@ -137,7 +137,7 @@ export async function act(work: Work, request: Omit<Request, "where">, token?: s
     if (among && there && !among.documents.has(there.deed.document)) throw new Failure("page_gone", `${among.since}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
     return there
   }
-  const allowed = await decide(work, target, r, questions!, look_, () => noted(work))
+  const allowed = await decide(work, target, r, questions!, look_, () => noted(work), readyFor(target, whole))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
   const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()

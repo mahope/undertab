@@ -8,7 +8,7 @@ import { mustAsk } from "./page-access.js"
 import type { Action, Deed, Policy, Why } from "./policy.js"
 import { ASK_MS, type Questions } from "./questions.js"
 import type { Rules } from "./rules.js"
-import { inFrame, debuggerClick, locate, mayPress, refuseMixed, which, type Where } from "./tabs.js"
+import { inFrame, debuggerClick, locate, mayPress, refuseMixed, seeDrawn, which, type Where } from "./tabs.js"
 
 /** The protocol's way to write one of the core's words. */
 export const word = (name: string): string => name.replace(/(?!^)[A-Z]/g, "_$&").toLowerCase()
@@ -75,9 +75,10 @@ export const lookAt = (work: Work, target: Target, { action, what, where, value,
 
 /**
  * Has what `look` sees judged, and waits for the user if the core says so. Undefined when there is nothing
- * to do. `noted` is called before the action may begin, and nothing is done if it fails.
+ * to do. `noted` is called before the action may begin, and nothing is done if it fails. `ready` is what can take long
+ * and does nothing to the page: it comes after a yes and before what the yes is for is looked at again.
  */
-export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
+export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, look: () => Promise<Seen | undefined>, noted: () => Promise<void>, ready?: () => Promise<void>): Promise<Allowed | undefined> {
   const { core } = rules, { note } = work
   let seen = await look()
   if (!seen) return undefined
@@ -96,7 +97,7 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     try {
       await work.wait(word(why), question.answer, ASK_MS)
       // The user has said yes to what was there. Now it is looked at again.
-      seen = await look().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
+      seen = await (async () => { await ready?.(); return look() })().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
       if (!seen) return undefined
       decision = core.call(seen.deed, Date.now(), id)
     } finally { question.leave() }
@@ -116,6 +117,9 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
   }
   return { target: { ...target, begin }, seen }
 }
+
+/** What must be there before a yes is used, since that is at once. A click with the browser's own input needs the tab drawn. */
+export const readyFor = (target: Target, { what }: Pick<Request, "what">) => (what === "real" ? () => seeDrawn(target) : undefined)
 
 /** Carries out what was allowed, in the page. */
 export async function carry({ target, seen: { frame, token } }: Allowed, { what, where, value, files }: Request): Promise<Page.Answer> {

@@ -264,6 +264,13 @@ export async function mayPress({ tab }: Target): Promise<void> {
     throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click", "click")
 }
 
+/** Comes when the tab is drawn. For the time after a yes, so that the click can come at once when it has been looked at again. */
+export async function seeDrawn(target: Target): Promise<void> {
+  await refuseMixed(target)
+  await mayPress(target)
+  await attached(target.tab, (send) => untilDrawn(send, target.tab, target.signal), { signal: target.signal })
+}
+
 /** A click from the browser's own input path, for pages that check for one. `token` as for a click in the page. */
 export async function debuggerClick(target: Target, where: Where, token?: string): Promise<Page.Click> {
   await refuseMixed(target)
@@ -281,6 +288,10 @@ export async function debuggerClick(target: Target, where: Where, token?: string
     // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
     // once a whole frame exists. All tries are over before the press, and there is only one of those.
     await untilDrawn(send, tab, target.signal)
+    // That can take seconds, in which a frame may have come, or the user has turned these clicks off.
+    await refuseMixed(target)
+    await mayPress(target)
+    target.begin() // From here the page can notice the pointer.
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.
     let at = await pointOf(target, frame, where)
@@ -293,7 +304,7 @@ export async function debuggerClick(target: Target, where: Where, token?: string
       at = now
     }
     await mustAsk(target, frame, { do: "arm", ...which(where) })
-    // The last look at whether the call still stands. Up to here nothing is done, and the answer says so. What is pressed must also be let go.
+    // The last look at whether the call still stands. What is pressed must also be let go.
     target.begin()
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
