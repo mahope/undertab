@@ -15,12 +15,12 @@ import { mcpClient } from "./program.mjs"
 if (process.platform !== "win32" || !process.env.CI) throw new Error("this is for a Windows machine that is thrown away afterwards")
 const [kind, ready] = process.argv.slice(2), { LOCALAPPDATA, ProgramData, USERPROFILE } = process.env, AGENT = "build-server"
 const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = path.join(root, "undertab.exe"), profile = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-")), at = (name) => path.join(profile, name)
-setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 300_000).unref()
+setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 540_000).unref()
 const cases = {}
 let last = "the start"
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`) }
 const run = (command, args, input = "") => new Promise((ok) => {
-  const child = spawn(command, args), end = setTimeout(() => child.kill(), 30_000)
+  const child = spawn(command, args), end = setTimeout(() => child.kill(), 45_000)
   let out = "", err = ""
   child.stdout.setEncoding("utf8").on("data", (d) => { out += d }); child.stderr.setEncoding("utf8").on("data", (d) => { err += d })
   child.on("close", (code) => { clearTimeout(end); ok({ code, out, err }) })
@@ -34,9 +34,10 @@ const hits = [], site = http.createServer((q, r) => { hits.push(q.url); r.writeH
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok))
 const url = (p) => `http://127.0.0.1:${site.address().port}${p}`
 
-const KEYGEN = path.join(process.env.SystemRoot, "System32", "OpenSSH", "ssh-keygen.exe"), SSH = path.join(process.env.SystemRoot, "System32", "OpenSSH", "ssh.exe")
-const who = `${os.userInfo().username}@127.0.0.1`
-const ssh = (more = [], key = "agent") => ["-F", "NUL", "-i", at(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${at("known_hosts")}`, "-o", "StrictHostKeyChecking=accept-new", ...more, who]
+const SSH = path.join(process.env.SystemRoot, "System32", "wsl.exe"), FAR = ["-d", process.env.FAR, "-u", "root", "--exec"], far = (...args) => must(SSH, [...FAR, ...args]).trim()
+const HERE = /via (\S+)/.exec(far("ip", "route", "show", "default"))[1], THERE = /inet ([\d.]+)/.exec(far("ip", "-4", "addr", "show", "eth0"))[1]
+const who = `${os.userInfo().username}@${HERE}`
+const ssh = (more = [], key = "agent") => [...FAR, "ssh", "-F", "/dev/null", "-i", `/root/lab/${key}`, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "UserKnownHostsFile=/root/lab/known_hosts", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", ...more, who]
 const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', PONG = '{"jsonrpc":"2.0","id":1,"result":{}}'
 const isShut = (r) => r.code === 255 && /Permission denied/.test(r.err) && r.out === ""
 const connect = async () => {
@@ -55,7 +56,7 @@ const end = async () => {
 }
 try {
   powershell("if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }; Start-Service sshd; (Get-Service sshd).Status")
-  for (const name of ["agent", "own"]) must(KEYGEN, ["-q", "-t", "ed25519", "-N", "", "-C", "made@up", "-f", at(name)])
+  far("mkdir", "-m", "700", "/root/lab"); for (const name of ["agent", "own"]) { far("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "made@up", "-f", `/root/lab/${name}`); fs.writeFileSync(at(`${name}.pub`), far("cat", `/root/lab/${name}.pub`)) }
   const publicKey = fs.readFileSync(at("agent.pub"), "utf8").trim(), ownKey = fs.readFileSync(at("own.pub"), "utf8").trim()
   fs.cpSync(ready, root, { recursive: true })
   same("the program is installed", (await run(program, ["install", "--browser", kind])).code, 0)
@@ -120,6 +121,12 @@ try {
       const before = hits.length, next = await server.tool("open", { url: url("/after") }), read = await server.tool("read", { tab })
       same("when the user has removed the agent, its next call is refused over the same connection", [next.ok, next.error, read.ok, read.error, hits.length - before], [false, "not_signed_in", false, "not_signed_in", 0])
       await server.stop()
+      const running = () => Number(powershell(`@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'undertab.exe' -and $_.CommandLine -like '*--agent ${AGENT} mcp*' }).Count`))
+      same("nothing is left running when the connection is closed", await until(async () => running() === 0 || undefined, "the program to end", 20_000).catch(() => running()), true)
+      const cut = spawn(SSH, ssh(["-T"])), gone = new Promise((ok) => cut.once("close", ok))
+      cut.stdin.on("error", () => {}); cut.stdin.write(PING); await new Promise((ok) => cut.stdout.once("data", ok))
+      const during = running(); must(SSH, ["--terminate", process.env.FAR]); await gone
+      same("nor when the other machine stops in the middle", [during, await until(async () => running() === 0 || undefined, "the program to end", 60_000).catch(() => running())], [1, true])
       const again = await connect(), anew = await again.tool("list")
       same("and over a new one", [anew.ok, anew.error, (await us.tell("status")).agents.length], [false, "not_signed_in", 0])
       await again.stop()
@@ -160,6 +167,7 @@ try {
     powershell(`icacls.exe '${list}' /inheritance:r /grant '*S-1-5-18:F' /grant '${place === "for administrators" ? "*S-1-5-32-544" : os.userInfo().username}:F' | Out-Null; icacls.exe '${list}' /setowner '${os.userInfo().username}' | Out-Null`)
     const had = rights()
     same(`${place}: the user's own key opens the computer`, await mine(), "still here")
+    same(`${place}: the server sees another machine`, (await run(SSH, [...ssh(["-T"], "own"), "echo %SSH_CLIENT%"])).out.trim().split(" ")[0], THERE)
     // In a folder with signs that cmd.exe would take apart.
     const folder = at("Tom&Eve,^æ"), there = path.join(folder, "undertab.exe")
     fs.mkdirSync(folder, { recursive: true }); fs.copyFileSync(program, there)
@@ -189,6 +197,6 @@ try {
     same(`${place}: it does not say that a key is shut out when another line still lets it in`, [half.code, half.out.includes("can still open this computer"), fs.readFileSync(list, "utf8").includes("restrict,")], [1, true, false])
     for (const name of [list, `${list}.before-undertab`, `${list}.last-undertab`]) fs.rmSync(name, { force: true })
   }
-  report({ kind, version: fs.readFileSync(path.join(root, "VERSION.txt"), "utf8").trim(), sshd: must(SSH, ["-V"]), cases })
+  report({ kind, version: fs.readFileSync(path.join(root, "VERSION.txt"), "utf8").trim(), sshd: far("ssh", "-V"), cases })
 } catch (e) { console.error(`after: ${last}`); console.error(e); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
 process.exit()
