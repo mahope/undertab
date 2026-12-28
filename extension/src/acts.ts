@@ -59,6 +59,14 @@ export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" 
 /** What the user is shown of it, and where it is. A clock in the dialog or on the page may go on meanwhile. */
 const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, page: "", touches: [], target: deed.target && { ...deed.target, context: "" } }, place])
 
+/** Reasons that say no more than that the button is not known to be harmless. */
+const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage"])
+/**
+ * Whether there is a moment to stop it, for an agent that is not asked. Most buttons that are not known do nothing much, so they
+ * wait only when something was written that they may send. A download does not wait: a file can be deleted again.
+ */
+const waits = ({ action, target }: Deed, why: Why): boolean => action !== "Download" && (!UNKNOWN.has(why) || !!target?.loose_changes)
+
 /** Has the page script say what an element is. Undefined when there is nothing to do. */
 export const lookAt = (work: Work, target: Target, { action, what, where, value, files, detail }: Request) => async (): Promise<Seen | undefined> => {
   // The browser's own input goes to a point, so every frame in the tab counts.
@@ -79,8 +87,8 @@ export const lookAt = (work: Work, target: Target, { action, what, where, value,
 
 /**
  * Has what `look` sees judged, and waits for the user if the core says so. What is final and not asked about
- * waits a moment, in which it can be stopped. A download does not: a file can be deleted again. Undefined when there is nothing
- * to do. `noted` is called before the action may begin, and nothing is done if it fails.
+ * waits a moment, in which it can be stopped. Undefined when there is nothing to do. `noted` is called before the
+ * action may begin, and nothing is done if it fails.
  */
 export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, pauses: Pauses, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
   const { core } = rules, { note } = work
@@ -107,7 +115,7 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
       if (!seen) return undefined
       decision = core.call(seen.deed, Date.now(), id)
     } finally { question.leave() }
-  } else if (decision !== "Allow" && "AllowFinal" in decision && seen.deed.action !== "Download") {
+  } else if (decision !== "Allow" && "AllowFinal" in decision && waits(seen.deed, decision.AllowFinal.why)) {
     const { why } = decision.AllowFinal, before = shown(seen), pause = pauses.begin(seen.deed, why, seen.place)
     final(why, "final")
     try { await work.wait("user_may_stop", pause.over, PAUSE_MS) } finally { pause.leave() }

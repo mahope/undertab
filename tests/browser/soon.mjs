@@ -48,7 +48,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await sleep(3200)
   same("not later either", [[...site.hits], await us.tell("halt", { id: p.ask })], [[], false])
   const history = (await us.tell("history", { limit: 6 })).map((e) => [e.by, e.action, e.label, e.decision, e.result, e.sent])
-  same("the history says who did what", [history.some((e) => e.join() === "user,halt,Delete order,,ok,true"), history.some((e) => e.join() === "agent,click,Delete order,final,denied,false")], [true, true])
+  same("the history says who did what", [history.some((e) => e.join() === "user,halt,Delete order,,ok,false"), history.some((e) => e.join() === "agent,click,Delete order,final,denied,false")], [true, true])
   same("the agent can go on with other things", said(await a.ask({ do: "read", tab })), "ok")
 
   // Others who can end it, and a page that uses the time.

@@ -361,7 +361,7 @@ An MCP client that has cancelled a request may get no answer to it. Look at the 
 
 An agent that is on its own gets `AllowFinal` with the same reason in place of `Ask`. The record says `final`. Everything else, such as the block list and stop, is the same for both.
 
-**Three seconds.** `click`, `check`, `submit` and `upload` that get `AllowFinal` wait three seconds before they are carried out. Nobody is asked, and without a word from the user the call goes on by itself. A `download` does not wait, since a file can be deleted again, and neither does code from `script`, which has a right of its own.
+**Three seconds.** Every `submit` and `upload`, and a `click` or `check` that the core knows to be final, wait three seconds before they are carried out when they get `AllowFinal`. One that is only not known to be harmless (`no_label`, `unplaced`, `unnamed_image`) waits if something was written outside a form that it may send, and is done at once otherwise. Nobody is asked, and without a word from the user the call goes on by itself. A `download` does not wait, since a file can be deleted again, and neither does code from `script`, which has a right of its own.
 
 ```json
 { "v": 4, "type": "waiting", "id": "7", "reason": "user_may_stop", "expiresInMs": 3000 }
@@ -372,7 +372,7 @@ An agent that is on its own gets `AllowFinal` with the same reason in place of `
 - `cancel`, stop, a pause of the agent and a closed tab end the wait at once, and nothing is done.
 - Afterwards the extension reads the live page again and puts the call to the core once more. If the element, its text, where it leads, the document or the files are not what was shown, it is `approval_void`. The text of the dialog around it and other fields on the page may have changed, or a clock on the page would void it.
 - The three seconds do not count in `timeoutMs`. In `steps`, each final one waits by itself.
-- What the core does not know to be final is done at once, so this is a chance to stop, not a guarantee.
+- A button that buys or deletes without saying so in words that the core knows is pressed at once, so this is a chance to stop, not a guarantee.
 
 ## When only the user can go on
 
