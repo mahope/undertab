@@ -95,7 +95,7 @@ const OTHER = [
   ["harmless names are taken out before the exemptions", "clicks.blood", "{ labels.push(label.clone()) }", "{ labels.push(without(label, NOT_FINAL)) }", "turn the rest into a cookie button"],
   ["a picture nobody describes says nothing", "clicks.blood", "if t.unnamed_image { return .Some(.UnnamedImage) }", "", "picture without a name"],
   ["fields outside forms say nothing", "clicks.blood", "if t.loose_changes { return .Some(.LooseChanges) }", "", "changed field outside"],
-  ["a missing label is harmless", "clicks.blood", "if labels.is_empty() { return .Some(.NoLabel) }", "if labels.is_empty() { return .None }", "without words"],
+  ["a missing label is harmless", "clicks.blood", "if labels.is_empty() { return .Some(if has_price(t.text) || has_price(t.name) { .Price } else { .NoLabel }) }", "if labels.is_empty() { return .None }", "without words"],
   ["unknown words are harmless", "clicks.blood", "if all(labels, { l => is_harmless(l) }) { .None } else { .Some(.Unplaced) }", ".None", "judged as a button"],
   ["invisible characters are ignored", "clicks.blood", "if hides_something(t.text) || hides_something(t.name) { return .Some(.HiddenSigns) }", "", "invisible"],
   ["a paused agent may list its tabs", "policy.blood", "    if is_paused(s, d.agent) { return .Some(.AgentPaused) }\n    if d.action is .List { return .None }", "    if d.action is .List { return .None }\n    if is_paused(s, d.agent) { return .Some(.AgentPaused) }", "a paused agent can do nothing"],

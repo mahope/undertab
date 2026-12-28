@@ -56,8 +56,10 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
-/** What must still be the same after the three seconds: all that was judged, but for a clock in the dialog, or in the address of a frame. */
-const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: deed.target.context.replace(/\d+/g, "0") } }, place])
+/** `4:59`, `59 seconds`, `5 min`. */
+const CLOCK = /\d{1,2}(:\d{2}){1,2}|\d+(?= ?(s|sec|secs|seconds?|sek|sekund|sekunder|m|min|mins|minutes?|minut|minutter)\b)/gi
+/** What must still be the same after the three seconds: all that was judged, but for a clock in the dialog and which sites have frames in the tab. */
+const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: deed.target.context.replace(CLOCK, "0") } }, place])
 
 /** Reasons that say no more than that it is not known what the button does. `LooseChanges` is only said of a text that is harmless. */
 const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage", "LooseChanges"])
