@@ -306,9 +306,9 @@ Clients act on `code`:
 | `use_download` | A download link must go through `download`, also when it only lies around what is clicked | With `download` |
 | `real_click_off` | The user has not turned on clicks with the browser's own input for this site. Nothing was sent | Without `real`, or with `handoff` |
 | `too_many_asks` | Five questions from this agent are open | When one is answered |
-| `denied` | The user said no | Not without a new reason |
+| `denied` | The user said no, or stopped it in the three seconds before | Not without a new reason |
 | `ask_expired` | Nobody answered within five minutes | Only if the user is there |
-| `approval_void` | The page or the button changed while the user decided | After reading the page again |
+| `approval_void` | The page or the button changed while the user decided, or in the three seconds before it was done | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
 | `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it or a click could set off more than one thing, or this build cannot do it; the page went away | After reading again. With `needs`, only the user can do it: use `handoff` |
@@ -350,8 +350,8 @@ The agent never sees the number of the question and cannot refer to it. A questi
 
 `cancel` is best effort. What has been carried out cannot be taken back: a message that was sent stays sent. Where the line goes:
 
-- **Not sent to the browser yet:** the call is dropped. That also holds when the user's yes to letting the agent in, or the browser's first answer, comes at the same moment: what the MCP server has got from its client goes first, until it writes the call to the browser. Only the client of that server can cancel it there. For anybody else the browser does not know the call yet, and `cancel` answers `cancelled: false`. A cancellation that comes in the same moment as the call is written can be too late, and the call is then under way. For an agent that need not ask first, that goes for final actions too: there is no extra delay in which to cancel them.
-- **Waiting for a yes to an action that is final:** that action is not done.
+- **Not sent to the browser yet:** the call is dropped. That also holds when the user's yes to letting the agent in, or the browser's first answer, comes at the same moment: what the MCP server has got from its client goes first, until it writes the call to the browser. Only the client of that server can cancel it there. For anybody else the browser does not know the call yet, and `cancel` answers `cancelled: false`. A cancellation that comes in the same moment as the call is written can be too late, and the call is then under way.
+- **Waiting for a yes to an action that is final, or in the three seconds before one that is not asked about:** that action is not done.
 - **Under way:** the browser stops waiting for it, but the page may have acted already. A click is over in a moment, and the call goes on for some seconds to see what came of it. `steps` ends within a step or before the next, and what the earlier ones did stays done. So `cancelled: true` does not say that nothing happened: a call that ends with `cancelled` and `sent: true` may have been carried out.
 - **Ended:** nothing happens. The call's own result says what came of it.
 
@@ -359,7 +359,20 @@ An MCP client that has cancelled a request may get no answer to it. Look at the 
 
 `cancel` reaches the same agent's calls on other connections, because the one that waits is usually another process.
 
-An agent that is on its own gets `AllowFinal` with the same reason in place of `Ask`. The call goes on at once, and the record says `final`. Everything else, such as the block list and stop, is the same for both.
+An agent that is on its own gets `AllowFinal` with the same reason in place of `Ask`. The record says `final`. Everything else, such as the block list and stop, is the same for both.
+
+**Three seconds.** Every `submit` and `upload`, and a `click` or `check` that the core knows to be final, wait three seconds before they are carried out when they get `AllowFinal`. One that is only not known to be harmless (`no_label`, `unplaced`, `unnamed_image`) waits if a field in its form, or outside every form, has been changed, and is done at once otherwise. One with a harmless text (`loose_changes`) is done at once. Nobody is asked, and without a word from the user the call goes on by itself. A `download` does not wait, since a file can be deleted again, and neither does code from `script`, which has a right of its own.
+
+```json
+{ "v": 4, "type": "waiting", "id": "7", "reason": "user_may_stop", "expiresInMs": 3000 }
+```
+
+- The window under the icon shows what is about to happen, with a button that stops it, and so does a notification without a sound. The mark on the icon stays as it is, because nothing waits for the user.
+- **Stopped by the user:** `denied`, with `sent: false`. The record has the call as `final` and `denied`, and what the user did as `halt`.
+- `cancel`, stop, a pause of the agent and a closed tab end the wait at once, and nothing is done.
+- Afterwards the extension reads the live page again and puts the call to the core once more. If the element, its text, where it leads, the document or the files are not what was shown, it is `approval_void`. So it is if a field in the form that it sends has changed, or the dialog around it. Without a form, every field outside one counts, and so does text on the page that can be written in. A clock in the dialog may go on, by five seconds or by one minute if it only counts those. A time of day or a length of time that changes as little looks the same, and passes. Other text on the page may change. What the page itself sends when it is pressed, nobody can see beforehand.
+- The three seconds do not count in `timeoutMs`. In `steps`, each final one waits by itself, so twenty of them take a minute more.
+- A button that buys or deletes without saying so in words that the core knows, such as one in a language it does not know, is pressed at once. An address that does something by being opened, and a field that saves while it is written in, do not wait either, so this is a chance to stop, not a guarantee.
 
 ## When only the user can go on
 
@@ -442,10 +455,11 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 
 | Message | |
 |---|---|
-| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, those who want to be let in (`knocks`), whose key the host saved last (`lastIn`), tabs the user has, and whether the host is there |
+| `status` | Answer: when the worker started (`started`), whether agents are stopped, the agents, their rights and whether each is paused, what each does now or did last (`doing`: action, site, tab, since when, and how it ended), open questions, what is about to be done and can be stopped (`pauses`), those who want to be let in (`knocks`), whose key the host saved last (`lastIn`), tabs the user has, and whether the host is there |
 | `stop`, `resume` | Neither is kept waiting by another message. `resume` answers `false` if stop was pressed again before it was done, and then the stop holds |
 | `pauseAgent`, `resumeAgent` | `id`. The same for one agent. It ends the agent's calls and questions with `agent_paused`, and changes neither its rights, its end date nor its tabs. Answer: `false` if there is no such agent, or it was not paused |
 | `answer` | `ask`, `yes`. Answer: whether the question was still open |
+| `halt` | `id`: the number of something in `pauses`. The user stops what an agent that does not ask is about to do. Answer: whether it was in time |
 | `continue`, `keep` | `tab`, and `since`: the handover the user was looking at. A press that belongs to an earlier one does nothing |
 | `visit` | `tab`. Brings an agent's tab to the front |
 | `letIn` | `knock`, `known`: whether the window said that the name is known, and `finals`: whether a new agent asks. Answer: `came`, and `problem` with the host's words if the key was not saved |
@@ -470,4 +484,4 @@ The user's changes to the shipped list are kept as lists of their own, opened an
 
 ## Records
 
-One record per call and per choice the user makes about one (an answer, letting an agent in or not, Continue, Keep the tab, stop, pause): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.
+One record per call and per choice the user makes about one (an answer, stopping what was about to be done, letting an agent in or not, Continue, Keep the tab, stop, pause): the time it began, agent, action, site, tab, the button's label, decision with reason, result, whether anything was sent, how long it took, and the number of the question. The decision is `allowed`, `final` (carried out without asking), `asked` or `refused`. A record that still says `unknown` has no end. If it is from before `started`, it was cut off, because the browser or the extension stopped; otherwise it is still under way. The last 10,000 are kept, in the browser alone, and the user can take them out as a file. Texts from `fill` and `handoff` and the code from `script` are kept as lengths. Page contents, pictures, the contents of files, secrets and signatures are not kept.

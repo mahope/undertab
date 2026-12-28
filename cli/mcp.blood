@@ -297,7 +297,7 @@ priv fn Server.beat(mut s: Server, now: u64) {
         p.beats += 1
         p.beat_at = now + BEAT_NS
         let reason = p.call.waits ?? ""
-        let what = if !asks { "still under way" } else if p.call.is_knocking() { "waiting for the user to let you in; the question is in the browser" } else if p.call.request.is_for_user() { "waiting for the user to give the tab back in the browser" } else if is_code(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
+        let what = if !asks { "still under way" } else if p.call.is_knocking() { "waiting for the user to let you in; the question is in the browser" } else if p.call.request.is_for_user() { "waiting for the user to give the tab back in the browser" } else if reason == MAY_STOP { MAY_STOP_TEXT } else if is_code(reason) { "waiting for the user to answer in the browser ($reason)" } else { "waiting for the user to answer in the browser" }
         news.push("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":${p.progress_token},\"progress\":${p.beats},\"message\":\"$what\"}}")
     }
     for line in news { s.say(line) }

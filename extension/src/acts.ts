@@ -5,6 +5,7 @@
 import { Failure, type Work } from "./calls.js"
 import type { Frame, Target } from "./page-access.js"
 import { mustAsk } from "./page-access.js"
+import { PAUSE_MS, type Pauses } from "./pauses.js"
 import type { Action, Deed, Policy, Why } from "./policy.js"
 import { ASK_MS, type Questions } from "./questions.js"
 import type { Rules } from "./rules.js"
@@ -55,6 +56,32 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
+/** `4:59`, `59s`, `59 seconds`, `5 min`. Not `3 m`, which may be metres, nor a number that belongs to a word, a sum or a longer number. */
+const CLOCK = /(?<![\p{N}\p{Sc}.,-]|\p{N}:)\d{1,2}(?::\d{2}){1,2}(?![\p{N}:])|(?<![\p{L}\p{N}\p{Sc}:.,-])\d+(?=(?:\s?(?:s|secs?|seconds?|sek|sekunder|sekund|(mins?|minutes?|minutter|minut)))(?![\p{L}\p{N}]))/gu
+/** Whether the text is the same, but for clocks that have gone on for as long as this takes. */
+function sameButClocks(a: string, b: string): boolean {
+  const read = (text: string) => { const clocks: [number, number][] = []; return { clocks, rest: text.replace(CLOCK, (m, minutes) => { clocks.push([m.split(":").reduce((sum, n) => sum * 60 + Number(n), 0), minutes ? 1 : 5]); return "\0" }) } }
+  const was = read(a), is = read(b)
+  return was.rest === is.rest && was.clocks.length === is.clocks.length && was.clocks.every(([n, most], i) => Math.abs(n - is.clocks[i]![0]) <= most)
+}
+/** Whether it is what was shown before the three seconds: all that was judged, but for a clock in the dialog and which sites have frames in the tab. */
+function sameAsShown(before: Seen, now: Seen): boolean {
+  const rest = ({ deed, place }: Seen) => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: "" } }, place])
+  return rest(before) === rest(now) && sameButClocks(before.deed.target?.context ?? "", now.deed.target?.context ?? "")
+}
+
+/** Reasons that say no more than that it is not known what the button does. `LooseChanges` is only said of a text that is harmless. */
+const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage", "LooseChanges"])
+/**
+ * Whether there is a moment to stop it, for an agent that is not asked. Most buttons that are not known do nothing much, so they
+ * wait only when something was written that they may send. A download does not wait: a file can be deleted again.
+ */
+function waits({ action, target }: Deed, why: Why): boolean {
+  if (action === "Download") return false
+  const written = !!target && (target.loose_changes || (target.form !== "NoForm" && !!target.form?.Form.changed))
+  return !UNKNOWN.has(why) || (written && why !== "LooseChanges")
+}
+
 /** Has the page script say what an element is. Undefined when there is nothing to do. */
 export const lookAt = (work: Work, target: Target, { action, what, where, value, files, detail }: Request) => async (): Promise<Seen | undefined> => {
   // The browser's own input goes to a point, so every frame in the tab counts.
@@ -74,10 +101,11 @@ export const lookAt = (work: Work, target: Target, { action, what, where, value,
 }
 
 /**
- * Has what `look` sees judged, and waits for the user if the core says so. Undefined when there is nothing
- * to do. `noted` is called before the action may begin, and nothing is done if it fails.
+ * Has what `look` sees judged, and waits for the user if the core says so. What is final and not asked about
+ * waits a moment, in which it can be stopped. Undefined when there is nothing to do. `noted` is called before the
+ * action may begin, and nothing is done if it fails.
  */
-export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
+export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, pauses: Pauses, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
   const { core } = rules, { note } = work
   let seen = await look()
   if (!seen) return undefined
@@ -88,6 +116,8 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     throw new Failure("skipped", "it may rest on a step that failed")
   }
   const final = (why: Why, how: "final" | "asked") => { note.decision = how; note.reason = word(why) }
+  // What it was about may be gone.
+  const again = () => look().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
   if (decision !== "Allow" && "Ask" in decision) {
     const { id, why } = decision.Ask, question = questions.join(id, seen.place)
     asked = true
@@ -96,10 +126,19 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     try {
       await work.wait(word(why), question.answer, ASK_MS)
       // The user has said yes to what was there. Now it is looked at again.
-      seen = await look().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
+      seen = await again()
       if (!seen) return undefined
       decision = core.call(seen.deed, Date.now(), id)
     } finally { question.leave() }
+  } else if (decision !== "Allow" && "AllowFinal" in decision && waits(seen.deed, decision.AllowFinal.why)) {
+    const { why } = decision.AllowFinal, before = seen, pause = pauses.begin(seen.deed, why, seen.place)
+    final(why, "final")
+    try { await work.wait("user_may_stop", pause.over, PAUSE_MS) } finally { pause.leave() }
+    // What the user let pass is what was there then.
+    seen = await again()
+    if (!seen) return undefined
+    if (!sameAsShown(before, seen)) throw new Failure("approval_void", VOID)
+    decision = core.call(seen.deed, Date.now())
   }
   if (decision !== "Allow") {
     if ("Deny" in decision) throw decision.Deny.why === "ApprovalVoid" ? new Failure("approval_void", VOID) : refused(word(decision.Deny.why))
