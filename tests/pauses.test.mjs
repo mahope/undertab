@@ -91,6 +91,18 @@ test("no pause for what is not final, for a download, or after a step that faile
   assert.deepEqual([await code(careful.done), careful.log], ["skipped", []])
 })
 
+test("a button that is only not known waits for nothing, unless something was written that it may send", async () => {
+  const one = async (why, more, action = "Click") => {
+    const c = start({ looks: [seen("Go", { action, target: more })], decisions: [{ AllowFinal: { why } }], ms: 5 })
+    return [await code(c.done), c.log.some((l) => l.startsWith("user_may_stop")), c.work.note.decision]
+  }
+  for (const why of ["NoLabel", "Unplaced", "UnnamedImage"]) {
+    assert.deepEqual(await one(why, { loose_changes: false }), ["ok", false, "final"], why)
+    assert.deepEqual(await one(why, { loose_changes: true }), ["ok", true, "final"], why)
+  }
+  for (const why of ["AlwaysAsks", "FinalWord", "FinalTarget", "FinalContext", "ChangedForm", "LooseChanges"]) assert.deepEqual(await one(why, { loose_changes: false }, "Submit"), ["ok", true, "final"], why)
+})
+
 test("numbers are not used again after a restart", async () => {
   const old = await open(start())
   await new Promise((r) => setTimeout(r, 5))

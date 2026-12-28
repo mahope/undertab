@@ -27,7 +27,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   }
   for (const [path, request, word] of [["/click", { do: "click", selector: "#go" }, "pressed"], ["/form", { do: "submit", selector: "#f" }, "sent"]]) {
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", path) })
-    await soon(`${request.do} on a page with a frame that hangs`, { tab, ...request }, (r) => r.sent === true && r.changed === true)
+    await soon(`${request.do} on a page with a frame that hangs`, { tab, ...request }, (r) => r.sent === true && r.changed === true, request.do === "submit" ? 8000 : 5000)
     await soon(`read after that ${request.do}`, { do: "read", tab }, (r) => r.outline?.includes(word))
     await soon(`one element after that ${request.do}`, { do: "read", tab, selector: "#o" }, (r) => r.outline?.includes(word))
     // What the frame shows is not known before it answers, so there is no picture until then.

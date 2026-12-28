@@ -169,7 +169,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const history = await us.tell("history", { limit: 500 }), told = JSON.stringify([all, history, a.notes])
   same("nothing the user typed while they had the tab is in an answer or in the history, but for what the page still shows", ["s3cret-word", "482913", "maria"].filter((t) => told.includes(t)), [])
   same("the history says when the tab changed hands", ["continue", "keep"].map((w) => history.some((e) => e.by === "user" && e.action === w && e.agent === a.id)), [true, true])
-  same("the client hears that it is the user who is waited for", [...new Set(a.notes.map((n) => `${n.type} ${n.reason} ${n.expiresInMs}`))], ["waiting user_has_tab undefined"])
+  same("the client hears that it is the user who is waited for", [...new Set(a.notes.filter((n) => n.reason !== "user_may_stop").map((n) => `${n.type} ${n.reason} ${n.expiresInMs}`))], ["waiting user_has_tab undefined"])
   return { kind, version: lab.version, load: load(), user: untouched, cases }
 })
 report(out)
