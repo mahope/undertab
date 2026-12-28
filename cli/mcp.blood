@@ -14,6 +14,8 @@ const LINE_MAX: u64 = 8_388_608
 const WAITING_MAX: u64 = 2 * LINE_MAX
 /// Counted for each message besides its text, so that a great many short ones are not free.
 const LINE_COST: u64 = 64
+/// For the names a client gives a request, which are kept for as long as it is under way.
+const NAME_MAX: u64 = 1024
 /// The host takes 64 connections, and others need some of them.
 const CALLS_MAX: u64 = 32
 /// How often a client hears that a call is still under way, so that it does not give up on it.
@@ -178,6 +180,7 @@ priv fn Server.serve_modern(mut s: Server, id: str, method: str, params: std.jso
         "tools/list" => s.list_tools(id, true, params)
         "tools/call" => s.call_tool(id, true, params, meta)
         "subscriptions/listen" => {
+            if id.len() > NAME_MAX { s.refuse(id, BAD_REQUEST, "the id can be at most $NAME_MAX bytes", ""); return }
             if s.listening.len() >= CALLS_MAX { s.refuse(id, BAD_REQUEST, "too many subscriptions", ""); return }
             s.listening.push(id.clone())
             s.say("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$id},\"notifications\":{}}}")
@@ -218,6 +221,8 @@ priv fn Server.list_tools(mut s: Server, id: str, modern: bool, params: std.json
 /// and can do better.
 priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.Value, meta: std.json.Value) needs { std.sys.Clock, std.sys.Random } {
     let tool = find_tool(field_text(params, "name")) ?? { s.refuse(id, BAD_PARAMS, "unknown tool", ""); return }
+    let token = match meta.get_view("progressToken") { .Some(v) => name_of(v) ?? "", .None => "" }
+    if id.len() > NAME_MAX || token.len() > NAME_MAX { s.refuse(id, BAD_REQUEST, "the id and the progress token can be at most $NAME_MAX bytes", ""); return }
     let arguments = params.get("arguments") ?? std.json.object().finish()
     if !arguments.is_object() { s.refuse(id, BAD_PARAMS, "arguments must be an object", ""); return }
     let request = match tool.request(arguments) {
@@ -239,7 +244,6 @@ priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.
         request.id = std.enc.base64_str(random, .UrlNoPad)
     }
     let tab = match arguments.get_view("tab") { .Some(v) => v.as_u64() ?? 0, .None => 0 }
-    let token = match meta.get_view("progressToken") { .Some(v) => name_of(v) ?? "", .None => "" }
     if token.is_empty() && request.is_for_user() { request.raw("patienceMs", "$PATIENCE_MS") }
     s.serial += 1
     s.pending.push(Pending {
