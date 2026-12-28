@@ -9,6 +9,13 @@ namespace host
 const MODERN: str = "2026-07-28"
 const VERSIONS: str = "[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\"]"
 const LINE_MAX: u64 = 8_388_608
+/// How much may lie read and not yet taken. Then the client has to wait, so that it cannot fill the memory. It is
+/// far more than one message, because a cancellation must come in while a long answer is being written.
+const WAITING_MAX: u64 = 2 * LINE_MAX
+/// Counted for each message besides its text, so that a great many short ones are not free.
+const LINE_COST: u64 = 64
+/// For the names a client gives a request, which are kept for as long as it is under way.
+const NAME_MAX: u64 = 1024
 /// The host takes 64 connections, and others need some of them.
 const CALLS_MAX: u64 = 32
 /// How often a client hears that a call is still under way, so that it does not give up on it.
@@ -69,14 +76,25 @@ struct Server {
     out: std.bytes.Bytes
 }
 
-priv fn read_lines(sink: std.sync.Channel<Line>, wake: std.sys.Waker) needs { std.sys.Stdio } {
+priv fn Line.cost(l: Line) -> u64 { match l { .Text(text) => text.len() + LINE_COST, .TooLong => LINE_COST, .End => 0 } }
+
+/// Reads messages and puts them in `sink`. `taken` tells what each one that has been taken from there counted for.
+priv fn read_lines(sink: std.sync.Channel<Line>, taken: std.sync.Channel<u64>, wake: std.sys.Waker) needs { std.sys.Stdio } {
     let buffer = std.bytes.Bytes.new()
     let looked: u64 = 0
+    let waiting: u64 = 0
     let skipping = false
     loop {
         let end = std.bytes.find_byte(buffer.view_of(), looked, buffer.len(), '\n')
         if end < buffer.len() {
-            if !skipping { let _ = sink.send(.Text(buffer.view_range(0, end).to_vec())); wake.wake() }
+            if !skipping {
+                let line = Line.Text(buffer.view_range(0, end).to_vec())
+                waiting += line.cost()
+                let _ = sink.send(move line)
+                wake.wake()
+            }
+            while taken.try_recv() is .Ok(n) { waiting -= n }
+            while waiting > WAITING_MAX { waiting -= taken.recv() ?? { return } }
             skipping = false
             buffer.consume(end + 1)
             looked = 0
@@ -84,7 +102,7 @@ priv fn read_lines(sink: std.sync.Channel<Line>, wake: std.sys.Waker) needs { st
         }
         looked = buffer.len()
         if looked > LINE_MAX || skipping {
-            if !skipping { let _ = sink.send(.TooLong); wake.wake() }
+            if !skipping { waiting += Line.TooLong.cost(); let _ = sink.send(.TooLong); wake.wake() }
             skipping = true
             buffer.clear()
             looked = 0
@@ -162,6 +180,7 @@ priv fn Server.serve_modern(mut s: Server, id: str, method: str, params: std.jso
         "tools/list" => s.list_tools(id, true, params)
         "tools/call" => s.call_tool(id, true, params, meta)
         "subscriptions/listen" => {
+            if id.len() > NAME_MAX { s.refuse(id, BAD_REQUEST, "the id can be at most $NAME_MAX bytes", ""); return }
             if s.listening.len() >= CALLS_MAX { s.refuse(id, BAD_REQUEST, "too many subscriptions", ""); return }
             s.listening.push(id.clone())
             s.say("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$id},\"notifications\":{}}}")
@@ -202,6 +221,8 @@ priv fn Server.list_tools(mut s: Server, id: str, modern: bool, params: std.json
 /// and can do better.
 priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.Value, meta: std.json.Value) needs { std.sys.Clock, std.sys.Random } {
     let tool = find_tool(field_text(params, "name")) ?? { s.refuse(id, BAD_PARAMS, "unknown tool", ""); return }
+    let token = match meta.get_view("progressToken") { .Some(v) => name_of(v) ?? "", .None => "" }
+    if id.len() > NAME_MAX || token.len() > NAME_MAX { s.refuse(id, BAD_REQUEST, "the id and the progress token can be at most $NAME_MAX bytes", ""); return }
     let arguments = params.get("arguments") ?? std.json.object().finish()
     if !arguments.is_object() { s.refuse(id, BAD_PARAMS, "arguments must be an object", ""); return }
     let request = match tool.request(arguments) {
@@ -223,7 +244,6 @@ priv fn Server.call_tool(mut s: Server, id: str, modern: bool, params: std.json.
         request.id = std.enc.base64_str(random, .UrlNoPad)
     }
     let tab = match arguments.get_view("tab") { .Some(v) => v.as_u64() ?? 0, .None => 0 }
-    let token = match meta.get_view("progressToken") { .Some(v) => name_of(v) ?? "", .None => "" }
     if token.is_empty() && request.is_for_user() { request.raw("patienceMs", "$PATIENCE_MS") }
     s.serial += 1
     s.pending.push(Pending {
@@ -328,7 +348,7 @@ priv fn Server.next(s: Server, now: u64) -> Option<u64> {
 }
 
 /// Runs until the client closes standard input, or no longer reads what is written.
-priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<Line>)
+priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<Line>, taken: std.sync.Channel<u64>)
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = Vec.with_capacity(64)
     let over = false
@@ -337,11 +357,14 @@ priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<
         let _ = std.sys.Poll.wait(mut poll, mut events, s.next(std.sys.Clock.now()))?
         // The client before the browser: what it has cancelled must not be sent because the user's yes came at the same time.
         while inbox.try_recv() is .Ok(item) {
+            let _ = taken.send(item.cost())
             match item {
                 .Text(line) => s.take(line, mut poll)
                 .TooLong => s.refuse("", BAD_REQUEST, "a message can be at most $LINE_MAX bytes", "")
                 .End => { over = true; break }
             }
+            // The answers must not pile up either, for a client that sends all the time and does not read.
+            if s.out.len() > LINE_MAX { std.sys.Stdio.write_out(s.out)?; s.out.clear() }
         }
         for event in events {
             for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } }
@@ -372,9 +395,11 @@ pub fn serve_mcp(agent: str, key_path: str, knocks: bool) -> u8
         defer wake.release()
         let inbox = std.sync.Channel.unbounded<Line>()
         defer std.sync.Channel.release(move inbox)
+        let taken = std.sync.Channel.unbounded<u64>()
+        defer std.sync.Channel.release(move taken)
         scope {
-            let reader = fork { read_lines(inbox, wake) }
-            let result = try attend(mut s, mut poll, inbox)
+            let reader = fork { read_lines(inbox, taken, wake) }
+            let result = try attend(mut s, mut poll, inbox, taken)
             // Closed connections cancel what is under way.
             for p in mut s.pending { p.call.end(mut poll) }
             // The reader may be waiting for a client that no longer listens, and cannot be woken.
