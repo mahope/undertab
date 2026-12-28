@@ -53,6 +53,6 @@ test("answers to short questions do not pile up", limit, async () => {
 
 test("a long name for a request is not kept", limit, async () => {
   const { s, over } = await start(), long = "x".repeat(2000)
-  for (const a of [s.ask("tools/call", { name: "list", arguments: {} }, long), s.call("list", {}, { _meta: { progressToken: long } }), s.ask("subscriptions/listen", {}, long)]) assert.equal((await a).error.code, -32600)
+  for (const a of [s.ask("tools/call", { name: "list", arguments: {} }, long), s.call("list", {}, { _meta: { progressToken: long } }), s.ask("subscriptions/listen", {}, `${long}2`)]) assert.equal((await a).error.code, -32600)
   await over()
 })
