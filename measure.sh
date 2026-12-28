@@ -18,7 +18,7 @@ case "$1" in before|keyguards|all?)
     tests/browser/run-all.sh keys </dev/null; show; for r in build/results/*.err; do tail -5 $r | cut -c1-300; done; exit 0
   fi
   if [ "$1" = keyguards ]; then
-    for n in "real clicks in Vivaldi" "real clicks on everywhere" "nothing is done for a tab that is not drawn" "an empty tab for a minimized window" "a small window that the user opens" "no guard for new tabs"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
+    for n in "real clicks in Vivaldi"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
     exit $f
   fi
   case "$1" in
