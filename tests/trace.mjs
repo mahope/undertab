@@ -37,7 +37,7 @@ for (const line of err.split("\n")) {
   const m = /^TRACE (reader|main|send) (\d+) (.*)$/.exec(line)
   if (!m) continue
   const at = BigInt(m[2])
-  if (m[1] === "send") { const n = Number(/^t(\d+) /.exec(m[3])[1]); if (!send.has(n)) send.set(n, at) }
+  if (m[1] === "send") { const n = Number(/^t(\d+) /.exec(m[3])?.[1] ?? 0); if (!send.has(n)) send.set(n, at) }
   else (m[1] === "reader" ? reader : main).set(JSON.parse(m[3]).params.requestId, at)
 }
 const out = { label, trials: 0, neverSent: 0, sentBeforeRead: 0, sentWhileOnItsWayInside: 0, sentAfterTaken: 0, cameToTheBrowser: 0, cameThoughTaken: 0, thenStopped: 0, notStopped: 0, answered, lacking: 0, well, usualMs: +usual.toFixed(1), insideUs: [] }
