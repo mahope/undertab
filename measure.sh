@@ -21,11 +21,13 @@ if [ "$1" = node ]; then
 fi
 if [ "$1" = quick ]; then
   mkdir -p build/results
-  for k in vivaldi chrome; do node tests/browser/front.mjs $k 2>out/f-$k.err | cut -c1-900; tail -4 out/f-$k.err | cut -c1-600; done
-  for i in 1 2; do for w in redraw stacks away; do for k in vivaldi chrome; do [ $w$k = stackschrome ] && continue
-    node tests/browser/$w.mjs $k >out/$w-$k-$i.json 2>out/$w-$k-$i.err; echo "$k $w $i exit $?"
-    jq -c '(.cases|to_entries[]|select(.value.pass==false)|[.key,.value])' out/$w-$k-$i.json 2>/dev/null | cut -c1-1500; tail -4 out/$w-$k-$i.err | cut -c1-500
-  done; done; done
+  mkdir -p old; git show 2691cf9e210a15f369130e48df7efe8ff98f464b:tests/mcp.test.mjs | sed 's#assert.equal(b.seen.length, n + 2)#if (b.seen.length !== n + 2) console.log("SENT", version, b.seen.length - n, JSON.stringify(ends.slice(-2)));  assert.equal(b.seen.length, n + 2)#' >tests/old-mcp.test.mjs
+  sudo prlimit --pid $$ --nofile=65536 || true
+  turn() { r=0; for i in $(seq $2); do node --test --test-name-pattern "a cancelled request stops|cancelled first" tests/$1.test.mjs >out/$1-$i.txt 2>&1 || { r=$((r+1)); grep -hE "SENT|Expected|!==|never came" out/$1-$i.txt | sort -u | head -4 | cut -c1-200; }; done; echo "CANCEL $3 $1: $r of $2 red"; }
+  turn old-mcp 20 quiet; turn mcp 20 quiet
+  for i in $(seq $(( $(nproc) * 8 ))); do ( while :; do :; done ) & done
+  turn old-mcp 80 busy; turn mcp 80 busy; turn cancel 40 busy
+  kill $(jobs -p) 2>/dev/null
   exit 0
 fi
 if [ "$1" = broken ]; then
