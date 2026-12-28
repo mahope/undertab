@@ -1,11 +1,11 @@
 // What an agent can do while the browser's window is not drawn. Here it is minimized, which is as near as this
 // machine comes to a computer that is locked: there too the browser stops drawing. node away.mjs <vivaldi|chrome>
 import { load, report, said, sleep, suite, withLab } from "./lab.mjs"
-import { DEVTOOLS, ours } from "./ours.mjs"
+import { DEVTOOLS, ours, question } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
 const [kind] = process.argv.slice(2)
-const site = await serve({ "/page": () => "<title>page</title><style>body{background:#0f0}</style><button id=b>Go</button> <input id=f> <p id=o></p><script>let n=0;b.onclick=(e)=>o.textContent=(e.isTrusted?'pressed for real':'pressed')+' '+ ++n</script>" })
+const site = await serve({ "/page": () => "<title>page</title><style>body{background:#0f0}</style><button id=b>Go</button> <input id=f> <p id=o></p><script>let n=0;b.onclick=(e)=>o.textContent=(e.isTrusted?'pressed for real':'pressed')+' '+ ++n</script>", "/restless": () => "<title>restless</title><button id=b style='position:absolute;left:0;top:50px'>Go</button><script>let x=0;b.onmousemove=()=>b.style.left=(x+=200)%400+'px'</script>" })
 
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), us = await ours(lab), { cases } = await suite(lab, a), open = async () => (await a.must({ do: "open", url: site.at("shop.test", "/page") })).tab
@@ -51,6 +51,22 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await sleep(1500)
   cases["a click that had to wait is made once"] = { pass: !made.error && await told(waiting) === "pressed for real 1", answer: said(made), page: await told(waiting) }
   if (kind === "vivaldi") cases["a click that was given up is not made, and not said to be"] = { pass: given.sent === false && await told(already) === "pressed 1", sent: given.sent, page: await told(already) }
+  // The page notices the pointer, so then it is not said that nothing was done.
+  const { tab: restless } = await a.must({ do: "open", url: site.at("shop.test", "/restless") }), missed = await real(restless)
+  cases["a click that the element ran from is not said to be nothing"] = { pass: /hold still/.test(missed.message) && missed.sent === true, answer: said(missed), sent: missed.sent }
+  // The user says yes, and the tab is drawn some time after. That is no reason to throw the yes away.
+  const approved = await open()
+  await us.tell("setFinals", { id: a.id, finals: "AskFirst" })
+  await us.inHidden(`const s=await chrome.scripting.executeScript({target:{tabId:${approved}},func:()=>{document.querySelector("#b").textContent="Delete order"}})`)
+  await windows("minimized")
+  await sleep(1500)
+  const asks = real(approved), q = await question(us, a.id)
+  await us.tell("answer", { ask: q.ask, yes: true })
+  await sleep(2000)
+  await windows("normal")
+  const allowed = await asks
+  await sleep(1500)
+  cases["a click that the user has said yes to waits for the tab, and is made once"] = { pass: !allowed.error && await told(approved) === "pressed for real 1", answer: said(allowed), page: await told(approved) }
   return { kind, version: lab.version, load: load(), cases }
 })
 report(out)
