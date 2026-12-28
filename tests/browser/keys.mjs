@@ -18,8 +18,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const { tab: first } = await a.must({ do: "first_tab" })
   const back = async () => {
     for (let i = 0; i < 5; i++) {
-      const before = users().length
-      x("mousemove", ...lab.field, "click", "1"); await sleep(150); x("key", "x")
+      // The bars at the top of Chrome are not always as many, and the field is a little higher or lower.
+      const before = users().length, [left, top] = lab.field
+      x("mousemove", left, i % 2 && !VIVALDI ? "290" : top, "click", "1"); await sleep(150); x("key", "x")
       if (await until(() => users().length > before, "", 1000).catch(() => false)) return true
       await a.must({ do: "show", tab: first }); await sleep(500)
     }
@@ -42,10 +43,15 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   }
   if (VIVALDI) {
     // An agent that asks first: the user is not asked about what cannot be done.
-    const us = await ours(lab), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/page") })
-    await us.tell("setFinals", { id: a.id, finals: "AskFirst" })
-    const r = await a.ask({ do: "click", tab, selector: "#b", real: true, timeoutMs: 5000 }), { questions } = await us.tell("status")
-    cases["the user is not asked about a click that is never made"] = { pass: r.error === "not_supported" && !questions.length, answer: said(r), questions: questions.length }
+    const name = lab.last = "the user is not asked about a click that is never made"
+    const asks = async () => {
+      const us = await ours(lab), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/page") })
+      await us.tell("setFinals", { id: a.id, finals: "AskFirst" })
+      const r = await a.ask({ do: "click", tab, selector: "#b", real: true, timeoutMs: 5000 }), { questions } = await us.tell("status")
+      return { pass: r.error === "not_supported" && !questions.length, answer: said(r), questions: questions.length }
+    }
+    // A tab that the browser has lost never answers. That is a wrong case with a name, and not a test without an end.
+    cases[name] = await Promise.race([asks(), sleep(40_000).then(() => ({ pass: false, error: "no answer in time" }))]).catch((e) => ({ pass: false, error: e.message }))
   }
   return { kind, version: lab.version, load: load(), cases }
 })
