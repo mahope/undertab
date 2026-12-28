@@ -64,17 +64,19 @@ test("the tab closes meanwhile", async () => {
 test("what has become something else is not done", async () => {
   for (const [name, now] of Object.entries({
     "another text": seen("Delete all"), "another page": seen("Send", { document: "d2" }), "another element": seen("Send", { target: { element: "e2" } }),
-    "another field in the form": seen("Send", { page: "p2" }), "another question around it": seen("Send", { target: { context: "Delete the account?" } }), "another address": seen("Send", { target: { href: "https://other.example/" } }), gone: new Failure("not_found", "gone"),
+    "another field in the form": seen("Send", { page: "p2" }), "another amount around it": [seen("Yes", { target: { context: "Send 100 kr. to 1234" } }), seen("Yes", { target: { context: "Send 900 kr. to 1234" } })], "another question around it": seen("Send", { target: { context: "Delete the account?" } }), "another address": seen("Send", { target: { href: "https://other.example/" } }), gone: new Failure("not_found", "gone"),
   })) {
-    const c = start({ looks: [seen(), now], ms: 5 })
+    const c = start({ looks: Array.isArray(now) ? now : [seen(), now], ms: 5 })
     assert.equal(await code(c.done), "approval_void", name)
     assert.ok(!c.log.includes("noted"), name)
   }
 })
 
 test("a clock beside the button does not stop it", async () => {
-  const c = start({ looks: [seen("Pay", { target: { context: "Your seats are kept for 4:59" } }), seen("Pay", { target: { context: "Your seats are kept for 4:56" } })], ms: 5 })
-  assert.equal(await code(c.done), "ok")
+  for (const [before, after] of [["kept for 4:59", "kept for 4:56"], ["60 seconds left", "57 seconds left"], ["Der er 5 min. tilbage", "Der er 4 min. tilbage"]]) {
+    const c = start({ looks: [before, after].map((context) => seen("Pay", { target: { context } })), ms: 5 })
+    assert.equal(await code(c.done), "ok", after)
+  }
 })
 
 test("what the user changes meanwhile counts", async () => {

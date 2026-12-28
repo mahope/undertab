@@ -52,8 +52,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the agent can go on with other things", said(await a.ask({ do: "read", tab })), "ok")
 
   // Others who can end it, and a page that uses the time.
-  const ended = async (name, between, want, selector = "#delete") => {
-    await fresh()
+  const ended = async (name, between, want, selector = "#delete", first = "0") => {
+    await fresh(); await inPage(first)
     const call = click(selector, { id: name.slice(0, 40) }), p = await next()
     await between(p, name.slice(0, 40))
     const r = await call
@@ -63,7 +63,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await ended("cancelled by the agent", (p, id) => a.must({ do: "cancel", call: id }), "cancelled")
   await ended("the button has got another text", () => inPage("del.textContent='Delete everything'"), "approval_void")
   await ended("another button has taken its place", () => inPage("const n=del.cloneNode(true);n.onclick=()=>report('hit',{id:'other'});del.replaceWith(n)"), "approval_void")
-  await ended("the amount in the form has changed", () => inPage("amount.value='900'"), "approval_void", "#buy")
+  await ended("the amount in the form has changed", () => inPage("amount.value='900'"), "approval_void", "#buy", "amount.value=5")
   await ended("the box around it asks about something else", () => inPage("box.firstElementChild.textContent='This empties your account.'"), "approval_void", "#sure")
   await ended("the user has it ask from now on", () => us.tell("setFinals", { id: a.id, finals: "AskFirst" }), "approval_void")
   await us.tell("setFinals", { id: a.id, finals: "OnItsOwn" })
