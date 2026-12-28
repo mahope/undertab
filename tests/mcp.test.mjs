@@ -271,6 +271,23 @@ test("a cancelled call is not tried again when the session has ended", limit, as
   await s.stop(); f.stop()
 })
 
+test("a cancelled call gives its tab back within seconds, though the extension says that it waits", limit, async () => {
+  const f = await startFalseHost(helper.secret, (m, reply) => {
+    if (m.type === "hello") return reply(welcome)
+    const { do: action, call } = JSON.parse(m.body)
+    if (action === "cancel") reply({ v: 4, type: "waiting", id: call, reason: "final", expiresInMs: 600_000 })
+  })
+  const s = startServer(f), gone = s.call("click", { tab: 1, selector: "#a", id: "the first" })
+  await until(() => f.got.length === 2)
+  s.tell("notifications/cancelled", { requestId: gone.id })
+  await until(() => f.got.length === 3)
+  // It changes the same tab, so it is sent once the first has ended.
+  void s.call("click", { tab: 1, selector: "#b" })
+  await until(() => f.got.length === 5)
+  assert.deepEqual(f.got.map((m) => m.type), ["hello", "call", "call", "hello", "call"])
+  await s.stop(); f.stop()
+})
+
 test("calls that change one tab go in the order they came, and others need not wait", limit, async () => {
   const log = [], b = await startBrowser({ helper }, async ({ action, fields }) => {
     log.push(`${action} ${fields.text ?? ""}`)
