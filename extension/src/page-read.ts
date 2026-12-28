@@ -239,7 +239,7 @@ namespace Page {
       // A styled checkbox is often an unseen one under a picture of it. Anything else unseen is left out.
       if (quiet === 2 && what && !(node instanceof HTMLInputElement || node instanceof HTMLSelectElement)) what = null
       // In a fold that picture has to be a label outside it.
-      if (fold && what && ![...((node as HTMLInputElement).labels ?? [])].some((l) => !within(l, fold!.el))) what = null
+      if (fold && what && !labelsOf(node).some((l) => !within(l, fold!.el))) what = null
       const pointing = style.cursor === "pointer"
       if (!what && seen && quiet < 2 && pointing && !pointer) {
         const control = node instanceof HTMLLabelElement ? node.control : null
