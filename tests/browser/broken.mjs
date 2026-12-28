@@ -93,7 +93,7 @@ const M = [
   ["only the newest of what is new read", "moments", [], "history.js", /await since\(from\)/, "(await since(from)).slice(0, 200)"],
   ["windows listen to anybody with our id", "ask", [], "windows.js", / && !!sender\.url\?\.startsWith\(chrome\.runtime\.getURL\(""\)\)/, ""],
   ["not looked at again after a yes", "ask", [], "acts.js", /(ASK_MS\);[^;]*?)seen = await again\(\);/, (_, before) => before],
-  ["what is final done at once", "soon", [], "acts.js", /await work\.wait\("user_may_stop", [^;]*;/, ""],
+  ["what is final done at once", "soon", [], "acts.js", /await work\.wait\("user_may_stop", [^;]*;/, "", "a pause"],
   ["stop comes too late", "soon", [], "pauses.js", /it\.no\(new Failure\("denied"[^\n]*/, ""],
   ["not looked at again after the three seconds", "soon", [], "acts.js", /(pause\.leave\(\);[^;]*?)seen = await again\(\);/, (_, before) => before],
   ["something else done than what was shown", "soon", [], "acts.js", /if \(shown\(seen\) !== before\)/, "if (false)"],
