@@ -21,6 +21,9 @@ const cases = {}, printed = [], secrets = []
 let last = "the start"
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 600)}`}`) }
 const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim(), OLD = version(before), NEW = version(ready)
+const number = (text) => /\d+\.\d+\.\d+/.exec(text)[0], WAS = number(OLD), NOW = number(NEW)
+// 0.0.1 speaks another protocol. Those after 0.0.3 speak the same, so until the reload an old half and a new one work together.
+const SAME = !["0.0.1", "0.0.2", "0.0.3"].includes(WAS)
 
 /** Starts something and gives what it said, all of which is searched for keys in the end. Nothing here may take long. */
 const run = (command, args, { input, env } = {}) => new Promise((ok) => {
@@ -98,7 +101,7 @@ const server = async () => {
   }
 }
 /** What an agent gets when the two are not from the same version: soon, and with what to do. */
-const apart = async () => { const r = await json("open", url("/apart")); return { ok: r.ok, code: r.error?.code, soon: r.ms < 10_000, exit: r.code, says: `${r.error?.message} ${r.next ?? r.error?.next ?? ""}`, ms: r.ms } }
+const apart = async () => { hits.length = 0; const r = await json("open", url("/apart")); if (r.ok) await json("close", String(r.value?.tab)); return { ok: r.ok, code: r.error?.code, soon: r.ms < 10_000, exit: r.code, says: `${r.error?.message} ${r.next ?? r.error?.next ?? ""}`, ms: r.ms } }
 
 try {
   // As it is on the computer: the version before, a key put there by hand, and an agent that never asks.
@@ -110,7 +113,7 @@ try {
   const first = await us.tell("newAgent", { id: AGENT }); secrets.push(first)
   same("its agent has a key", (await run(program, ["key", AGENT], { input: first })).code, 0)
   await connected()
-  same("the version before works", [await running(), ...(await works())], ["0.0.1", true, true, true, true])
+  same("the version before works", [await running(), ...(await works())], [WAS, true, true, true, true])
   const oldServer = await server()
   same("so does its MCP server", (await oldServer.list()).ok, true)
   const had = await rights(), registry = () => spawnSync("reg.exe", ["query", "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\undertab.host", "/ve"], { encoding: "utf8" }).stdout, beforeRegistry = registry(), files = inside(root), beside = JSON.stringify(mine())
@@ -144,15 +147,17 @@ try {
   same("the registry is as it was", registry(), beforeRegistry)
   same("everything else in the folder is as it was", JSON.stringify(mine()) === beside, true)
   const mixed = await apart()
-  same("the old extension with the new program: told at once, with what to do", [mixed.ok, mixed.code, mixed.soon, mixed.exit, /Press the arrow for reload/.test(mixed.says), hits.includes("/apart")], [false, "unsupported_version", true, 4, true, false])
-  same("`doctor` says it too", /MISSING {2}extension: .*Press the arrow for reload/.test((await undertab("doctor")).out), true)
+  if (SAME) same("the old extension works with the new program until the reload", [mixed.ok, mixed.soon, hits.includes("/apart"), await running()], [true, true, true, WAS])
+  else same("the old extension with the new program: told at once, with what to do", [mixed.ok, mixed.code, mixed.soon, mixed.exit, /Press the arrow for reload/.test(mixed.says), hits.includes("/apart")], [false, "unsupported_version", true, 4, true, false])
+  if (!SAME) same("`doctor` says it too", /MISSING {2}extension: .*Press the arrow for reload/.test((await undertab("doctor")).out), true)
   const early = await update(third)
   same("a second update has to wait for the reload", [early.code, /still runs/.test(early.out), version(root), version(previous)], [2, true, NEW, OLD])
   await pressReload(); await connected()
-  same("after the reload the new version works with the same key", [await running(), ...(await works())], ["0.0.5", true, true, true, true])
+  same("after the reload the new version works with the same key", [await running(), ...(await works())], [NOW, true, true, true, true])
   same("the agent may do what it could", await rights(), had)
   const stale = await oldServer.list()
-  same("an MCP server that still runs says that it is not from the same version", [stale.ok, /unsupported_version/.test(stale.text)], [false, true])
+  if (SAME) same("an MCP server that still runs works on", stale.ok, true)
+  else same("an MCP server that still runs says that it is not from the same version", [stale.ok, /unsupported_version/.test(stale.text)], [false, true])
   const waits = await update(third)
   same("and the next update waits for it", [waits.code, /still runs.*MCP server/.test(waits.out)], [2, true])
   await oldServer.stop()
@@ -179,16 +184,18 @@ try {
   const back = await update(root, "-Back")
   same("back to the version before, with the browser open", [back.code, version(root), version(previous)], [0, OLD, NEW])
   const other = await apart()
-  same("the new extension with the old program: told at once", [other.ok, other.code, other.soon, hits.includes("/apart")], [false, "unsupported_version", true, false])
+  if (SAME) same("the new extension works with the old program until the reload", [other.ok, other.soon, hits.includes("/apart"), await running()], [true, true, true, NOW])
+  else same("the new extension with the old program: told at once", [other.ok, other.code, other.soon, hits.includes("/apart")], [false, "unsupported_version", true, false])
   await pressReload(); await connected()
-  same("the version before works again, with the new key", [await running(), await rights(), ...(await works())], ["0.0.1", had, true, true, true, true])
+  same("the version before works again, with the new key", [await running(), await rights(), ...(await works())], [WAS, had, true, true, true, true])
   const late = await newServer.list()
-  same("the newer MCP server says what to do", [late.ok, /unsupported_version/.test(late.text), /MCP server, start the agent again/.test(late.text)], [false, true, true])
+  if (SAME) same("the newer MCP server works on", late.ok, true)
+  else same("the newer MCP server says what to do", [late.ok, /unsupported_version/.test(late.text), /MCP server, start the agent again/.test(late.text)], [false, true, true])
   await newServer.stop()
   const again = await update(previous, "-Back")
   same("and forward again", [again.code, version(root), version(previous)], [0, NEW, OLD])
   await end(); await start(); await us.again(); await connected()
-  same("a browser that starts again needs no reload", [await running(), ...(await works())], ["0.0.5", true, true, true, true])
+  same("a browser that starts again needs no reload", [await running(), ...(await works())], [NOW, true, true, true, true])
 
   await end()
   same("the installation can be taken away", [(await undertab("uninstall")).code, registry()], [0, ""])
