@@ -30,6 +30,8 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     const { agents: known, knocks, newAgents } = await status()
     same("nobody has set anything up", [known, knocks, newAgents, files()], [[], [], null, []])
     const welcome = await us.first() // It has to be there before the first yes, which it tells of further down.
+    { const gone = await us.inHidden("return (await chrome.tabs.query({})).filter(t=>t.status==='complete'&&!t.url&&!t.pendingUrl).length"), open = (await us.targets()).filter((t) => t.url.startsWith(`${lab.origin}welcome.html`)).length
+      console.error(`first page: lost=${gone} there=${open}${gone ? " opened again" : ""}`) }
     const nova = newcomer("nova"), call = nova.cli("open", url("/shop?quiet")), panel = await us.page("panel.html#test")
     await panel.until("document.querySelector('.knock')")
     await panel.send("Page.bringToFront")
