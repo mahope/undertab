@@ -2,7 +2,7 @@
 name: Windows
 on:
   push:
-    branches: ["windows/measure-005"]
+    branches: ["windows/measure-click"]
 permissions:
   contents: read
 jobs:
