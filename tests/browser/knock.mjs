@@ -61,7 +61,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.until("!document.querySelector('.knock')")
 
     // Another one, over MCP, while the first page is open at its last step.
-    const welcome = await until(() => us.find("welcome.html"), "the first page")
+    const welcome = await us.first()
     await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
     await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the yes from the other window")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })

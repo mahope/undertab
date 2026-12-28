@@ -71,7 +71,7 @@ export async function ours(lab) {
     if (!r?.ok) throw new Error(`${type}: ${r?.problem ?? "no answer"}`)
     return r.value
   }
-  return {
+  const us = {
     page, attach,
     /** The page that opens under the icon or at start, if it is there. */
     find: async (name) => {
@@ -80,6 +80,9 @@ export async function ours(lab) {
       if (p === undefined) console.error(`${name} did not answer, and is looked for again`)
       return p ?? undefined
     },
+    /** The page of the first time. Where the browser has just started on a new computer, Vivaldi now and then loses the
+        tab that the extension opened, and shows none. Then it is opened as from the settings. */
+    first: () => until(() => us.find("welcome.html"), "the first page", 8000).catch((e) => { console.error(`${e.message}: it is opened again`); return page("welcome.html") }),
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
@@ -103,6 +106,7 @@ export async function ours(lab) {
     },
     inHidden: async (code) => { hidden ??= await page("panel.html#test"); return hidden.run(code) },
   }
+  return us
 }
 
 /** Waits for the next question from this agent. */
