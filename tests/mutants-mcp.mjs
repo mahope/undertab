@@ -36,6 +36,7 @@ const MUTANTS = [
   ["a command that ends early looks as if the user were done", "show.blood", "if is_still_away(v) { STILL } else { DONE }", "DONE", "a user who takes long", "cli"],
   ["a tab that the user has holds up the others", "mcp.blood", "if p.changes != 0 && !handed", "if p.changes != 0", "a tab that the user has"],
   ["the model does not hear that only the user can go on", "tools.blood", "help(needs), message)", "\"\", message)", "a tab that the user has"],
+  ["a cancelled call gets more time", "call.blood", "if !c.cancelled && c.asked", "if c.asked", "a cancelled call gives its tab back"],
   ["a cancelled call is tried again", "call.blood", "&& !c.cancelled {", "{", "a cancelled call is not tried"],
   ["names in an unknown field are ours", "show.blood", "!keys[i].is_empty() || has_text(values[i])", "has_text(values[i])", "a page's words"],
   ["fields nobody knows are sent on", "tools.blood", "if !has_only(arguments, known) {", "if false {", "wrong arguments"],
