@@ -60,6 +60,27 @@ function question(q: Asked): NonNullable<typeof open> {
   return { ask: q.ask, el, behind, left }
 }
 
+const soons = new Map<number, { el: HTMLElement; left: HTMLElement }>()
+/** What an agent that does not ask is about to do. Stop can be pressed at once: to press it by mistake does no harm. */
+function soon(p: Asked): HTMLElement {
+  const w = words.soon, title = `soon-${p.ask}`, sends = p.action === "Submit" || p.why === "changed_form", to = hostOf(p.leads)
+  let it = soons.get(p.ask)
+  if (!it) {
+    const left = h("p", { className: "quiet", id: `${title}-left` })
+    const stop = h("button", { type: "button", className: "stop wide", data: { key: title }, aria: { describedby: left.id }, on: { click: press(async () => { const taken = await ask("halt", { id: p.ask }); await show(); if (!taken) fault(w.late) }) } }, w.stop)
+    const el = rise(h("section", { className: "sheet asks", aria: { labelledby: title } },
+      h("p", { className: "ear" }, host(p.site)), h("div", { className: "card" },
+      h("h2", { id: title }, w.title(p.agent, p.action)),
+      h("p", { className: "subject" }, p.text || p.name ? theirs(p.text || p.name, 160) : h("span", { className: "ours" }, p.action === "Submit" ? words.ask.form : words.ask.noText)),
+      to && to !== p.site && h("p", { className: "warn" }, ...fill(sends ? words.ask.elsewhere.form : words.ask.elsewhere.link, { site: host(to) })),
+      p.files && h("dl", {}, row(words.ask.files, theirs(p.files, 400))),
+      h("div", { className: "buttons pair" }, stop), left)))
+    soons.set(p.ask, it = { el, left })
+  }
+  it.left.textContent = w.left(Math.max(0, Math.ceil((p.until - Date.now()) / 1000)))
+  return it.el
+}
+
 const cards = new Map<string, HTMLElement>(), silent = new Map<string, HTMLElement>()
 /** `here`: the user is looking at the tab. Then the next thing to press is Continue. */
 function handover(it: Handover, here: boolean): HTMLElement {
@@ -166,8 +187,9 @@ async function show(): Promise<void> {
   // It asks about something else when an agent of that name has come or gone meanwhile, or the user has chosen for new ones.
   else if (door?.about !== aboutKnock(knocker, s.newAgents)) { door = knockCard(knocker, s.newAgents, show); fresh ||= !open }
   if (door && knocker) door.update(minutes(knocker.until), knocks.length > 1 ? words.knock.more(knocks.length - 1) : "")
-  const wanted = [open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab)), ...s.unheard.map(unheard)].filter((x) => x !== undefined), up = by("up")
+  const wanted = [...s.pauses.map(soon), open?.el, door?.el, ...handovers.map((x) => handover(x, front?.id === x.tab)), ...s.unheard.map(unheard)].filter((x) => x !== undefined), up = by("up")
   for (const [k, el] of cards) if (!wanted.includes(el)) cards.delete(k)
+  for (const [k, { el }] of soons) if (!wanted.includes(el)) soons.delete(k)
   for (const [k, el] of silent) if (!wanted.includes(el)) silent.delete(k)
   // What is there already is left where it is: moving it would take the focus from it.
   renew(up, ...wanted)

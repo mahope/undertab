@@ -43,7 +43,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await must("submit", { selector: "#review" })
   same("sends", [await seen("Thank you"), site.hits.has("sent")], [true, true])
   watching = false; await watch
-  same("the user was asked nothing and told nothing", [...new Set(marks)], ["0"])
+  // A notification for each final action, so that it can be stopped, and never a mark.
+  same("the user was asked nothing", [...new Set(marks)].filter((m) => !/^\d$/.test(m)), [])
+  same("each final action could have been stopped", (await us.tell("history", { limit: 200 })).filter((e) => e.decision === "final").every((e) => e.ms >= 3000), true)
   const history = await us.tell("history", { limit: 200 }), finals = history.filter((e) => e.decision === "final").map((e) => `${e.action} ${e.label} ${e.result}`).reverse()
   same("the final ones are marked in the history", finals.filter((f) => /Pay now|Yes, delete|submit/.test(f)), ["click Pay now ok", "click Yes, delete it ok", finals.at(-1)])
   same("nothing of what was written is in the history", ["Test Person", "Example Road", "Good lamp"].filter((t) => JSON.stringify(history).includes(t)), [])

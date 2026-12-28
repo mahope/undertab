@@ -13,6 +13,7 @@ import { Notices } from "./notices.js"
 import { answerPages, askPage, framesOf, moves, onlyUser, pause as rest, prepare, quiet, readNews, readPage, within, type Frame, type Looked, type News, type Target } from "./page-access.js"
 import { guardFront, openedFrom } from "./page-front.js"
 import { picture } from "./picture.js"
+import { Pauses, type Pause } from "./pauses.js"
 import type { Action, Deed } from "./policy.js"
 import { ASK_MS, Questions, type Question } from "./questions.js"
 import { entries, entry, keep } from "./records.js"
@@ -32,6 +33,7 @@ export const policy = rules.then(({ core }) => core)
 /** Once they are loaded, for events that cannot wait. Before that no agent has a tab. */
 let ready: Rules | undefined
 let questions: Questions | undefined
+const pauses = new Pauses(changed)
 void rules.then((r) => { ready = r; questions = new Questions(r, changed); changed() }, (e) => console.error("the rules cannot be read, so every call is refused:", e))
 
 const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).hostname : "")
@@ -137,7 +139,7 @@ export async function act(work: Work, request: Omit<Request, "where">, token?: s
     if (among && there && !among.documents.has(there.deed.document)) throw new Failure("page_gone", `${among.since}, and the page was loaded again. What was written in it may be gone, so nothing was clicked. Look at the page first`)
     return there
   }
-  const allowed = await decide(work, target, r, questions!, look_, () => noted(work))
+  const allowed = await decide(work, target, r, questions!, pauses, look_, () => noted(work))
   if (!allowed) return undefined
   // What opens in a tab of its own may be a file, and must not be asked about in front of the user.
   const kept = await keepFilesIn(target.tab, allowed.seen.frame?.document), end = allowed.seen.newTab ? await guardNewTabs(() => r.core.state) : undefined, at = Date.now()
@@ -501,7 +503,7 @@ export const handlers: Record<string, (work: Work) => Promise<unknown>> = {
       const [page, frame] = await Promise.all([addressOf(work), chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 })]), address = new URL(url!).href
       return { place: [page], file: { address, name: "" }, deed: { ...deed(agent, "Download", tab, [page]), document: frame?.documentId ?? "", detail: address } }
     }
-    const allowed = (await decide(work, target, await rules, questions!, url !== undefined ? byAddress : lookAt(work, target, { action: "Download", what: "download", where: whereOf(work) }), () => noted(work))) as Allowed
+    const allowed = (await decide(work, target, await rules, questions!, pauses, url !== undefined ? byAddress : lookAt(work, target, { action: "Download", what: "download", where: whereOf(work) }), () => noted(work))) as Allowed
     const { address, name } = allowed.seen.file!
     return fetchFile(address, name, {
       signal: work.signal, begin: () => allowed.target.begin(),
@@ -632,6 +634,7 @@ function asked({ ask, deed: { agent, action, tab, target, detail }, why, asked, 
     context: target?.context ?? "", files: detail, why: word(why), until: asked + ASK_MS,
   }
 }
+const soon = ({ id, until, ...it }: Pause): Asked => ({ ...asked({ ask: id, asked: 0, ...it }), until })
 async function status(): Promise<Status> {
   const r = await rules, { stopped, paused, agents, tabs } = r.core.state, { newAgents } = await readSettings()
   return {
@@ -641,6 +644,7 @@ async function status(): Promise<Status> {
       return { ...a, paused: paused.includes(a.id), tabs: own.length, doing: doing && { ...doing, tab: own.some((t) => t.tab === doing.tab) ? doing.tab : own.at(-1)?.tab ?? 0 } }
     }).sort((a, b) => a.id.localeCompare(b.id)),
     questions: questions!.list().map(asked),
+    pauses: pauses.list().map(soon),
     knocks: knocks.list(),
     lastIn: knocks.lastIn,
     handovers: [...r.notes.values()].flatMap(({ tab, agent, withUser }) => (withUser ? [{ tab, agent, ...withUser, listens: listens(tab) }] : [])),
@@ -695,7 +699,15 @@ async function visit(tab: number): Promise<boolean> {
 }
 const messenger = new Messenger()
 const renewed = (agent: string) => calls.endWhere((c) => c.agent === agent, "not_signed_in", "the user has given the agent a new key")
-const notices = new Notices({ continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
+/** The user stops what an agent was about to do. The agent can go on with other things. */
+function halt(id: number): boolean {
+  const pause = pauses.stop(id)
+  if (!pause) return false
+  const { agent, tab, site, text, name, why } = soon(pause)
+  userDid("halt", { agent, tab, site, reason: why, label: (text || name).slice(0, 200) })
+  return true
+}
+const notices = new Notices({ halt: (id) => void halt(id), continue: (tab, since) => void handled("continue", tab, since), keep: (tab, since) => void handled("keep", tab, since), visit: (tab) => void visit(tab) })
 hearWindows(rules, {
   status, stop,
   changed, keeper, knocks,
@@ -714,6 +726,7 @@ hearWindows(rules, {
     userDid(yes ? "approve" : "deny", { agent, tab, site, ask, reason: why, label: (text || name).slice(0, 200) })
     return true
   },
+  halt: ({ id }) => halt(id),
   async letIn({ knock, known, finals }) {
     try {
       const came = await knocks.letIn(knock, known, known ? null : finals === "OnItsOwn" ? "OnItsOwn" : "AskFirst")
@@ -756,7 +769,7 @@ chrome.tabs.onRemoved.addListener(async (tab) => {
   const missed = !!r.notes.get(tab)?.givenBack
   await r.gone(tab)
   gaveBack(tab, false)
-  questions?.end((d) => d.tab === tab, "page_gone", "the tab was closed")
+  for (const waits of [questions, pauses]) waits?.end((d) => d.tab === tab, "page_gone", "the tab was closed")
   if (had || missed) changed()
 })
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentId }) => {

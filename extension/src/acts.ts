@@ -5,6 +5,7 @@
 import { Failure, type Work } from "./calls.js"
 import type { Frame, Target } from "./page-access.js"
 import { mustAsk } from "./page-access.js"
+import { PAUSE_MS, type Pauses } from "./pauses.js"
 import type { Action, Deed, Policy, Why } from "./policy.js"
 import { ASK_MS, type Questions } from "./questions.js"
 import type { Rules } from "./rules.js"
@@ -55,6 +56,9 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
+/** What the user is shown of it, and where it is. A clock in the dialog or on the page may go on meanwhile. */
+const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, page: "", touches: [], target: deed.target && { ...deed.target, context: "" } }, place])
+
 /** Has the page script say what an element is. Undefined when there is nothing to do. */
 export const lookAt = (work: Work, target: Target, { action, what, where, value, files, detail }: Request) => async (): Promise<Seen | undefined> => {
   // The browser's own input goes to a point, so every frame in the tab counts.
@@ -74,10 +78,11 @@ export const lookAt = (work: Work, target: Target, { action, what, where, value,
 }
 
 /**
- * Has what `look` sees judged, and waits for the user if the core says so. Undefined when there is nothing
+ * Has what `look` sees judged, and waits for the user if the core says so. What is final and not asked about
+ * waits a moment, in which it can be stopped. A download does not: a file can be deleted again. Undefined when there is nothing
  * to do. `noted` is called before the action may begin, and nothing is done if it fails.
  */
-export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
+export async function decide(work: Work, target: Target, rules: Rules, questions: Questions, pauses: Pauses, look: () => Promise<Seen | undefined>, noted: () => Promise<void>): Promise<Allowed | undefined> {
   const { core } = rules, { note } = work
   let seen = await look()
   if (!seen) return undefined
@@ -88,6 +93,8 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     throw new Failure("skipped", "it may rest on a step that failed")
   }
   const final = (why: Why, how: "final" | "asked") => { note.decision = how; note.reason = word(why) }
+  // What it was about may be gone.
+  const again = () => look().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
   if (decision !== "Allow" && "Ask" in decision) {
     const { id, why } = decision.Ask, question = questions.join(id, seen.place)
     asked = true
@@ -96,10 +103,19 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
     try {
       await work.wait(word(why), question.answer, ASK_MS)
       // The user has said yes to what was there. Now it is looked at again.
-      seen = await look().catch((e: unknown) => { throw e instanceof Failure && ["not_found", "frame_gone", "page_gone", "not_supported"].includes(e.code) ? new Failure("approval_void", VOID) : e })
+      seen = await again()
       if (!seen) return undefined
       decision = core.call(seen.deed, Date.now(), id)
     } finally { question.leave() }
+  } else if (decision !== "Allow" && "AllowFinal" in decision && seen.deed.action !== "Download") {
+    const { why } = decision.AllowFinal, before = shown(seen), pause = pauses.begin(seen.deed, why, seen.place)
+    final(why, "final")
+    try { await work.wait("user_may_stop", pause.over, PAUSE_MS) } finally { pause.leave() }
+    // What the user let pass is what was there then.
+    seen = await again()
+    if (!seen) return undefined
+    if (shown(seen) !== before) throw new Failure("approval_void", VOID)
+    decision = core.call(seen.deed, Date.now())
   }
   if (decision !== "Allow") {
     if ("Deny" in decision) throw decision.Deny.why === "ApprovalVoid" ? new Failure("approval_void", VOID) : refused(word(decision.Deny.why))

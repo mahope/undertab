@@ -90,11 +90,11 @@ describe("what takes time", { concurrency: true, timeout: 85_000 }, () => {
   })
 
   /** An extension that asks the user, who answers after `ms`. */
-  const asking = (ms, answer) => (m, reply) => {
+  const asking = (ms, answer, reason = "final_word") => (m, reply) => {
     if (m.type === "hello") return reply(welcome)
     const { id, do: action } = JSON.parse(m.body)
     if (action === "cancel") return
-    reply({ v: 4, type: "waiting", id, reason: "final_word", expiresInMs: 300_000 })
+    reply({ v: 4, type: "waiting", id, reason, expiresInMs: 300_000 })
     setTimeout(() => reply({ v: 4, type: "result", id, ...answer }), ms)
   }
 
@@ -108,6 +108,14 @@ describe("what takes time", { concurrency: true, timeout: 85_000 }, () => {
       assert.deepEqual(s.notes.map((n) => [n.method, n.params]), [["notifications/progress", { progressToken: 0, progress: 1, message: "waiting for the user to answer in the browser (final_word)" }]])
       await s.stop(); f.stop()
     }
+  })
+
+  test("nobody is said to have to answer before something that only can be stopped", async () => {
+    const f = await startFalseHost(helper.secret, asking(300, { ok: true, value: { sent: true, changed: false } }, "user_may_stop")), s = startServer(f, { version: MODERN })
+    await s.ready
+    assert.equal((await s.call("click", { tab: 1, ref: "e1" }, { _meta: { progressToken: 0 } })).result.isError, false)
+    assert.deepEqual(s.notes.map((n) => n.params.message), ["this cannot be undone, so it waits three seconds in which the user can stop it, and then goes on by itself"])
+    await s.stop(); f.stop()
   })
 
   test("a call under way is heard of again and again, with a number that grows, and not after its answer", async () => {

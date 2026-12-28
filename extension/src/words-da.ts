@@ -13,6 +13,8 @@ export const da: Words = {
   badge: { stopped: "fra", title: "Undertab", titleWorking: "Undertab: der er agenter i gang", titleStopped: "Undertab: alle agenter er stoppet", titleWaiting: (n) => `Undertab: ${n === 1 ? "1 ting venter" : `${n} ting venter`} på dig` },
   notice: {
     ask: (agent, site) => `${agent} beder om lov på ${site}`,
+    soon: (agent, site) => `${agent} er lige ved at gøre noget på ${site}`,
+    soonBody: (action, text) => `${{ Click: "Klik", Check: "Ændring", Submit: "Send formularen", Upload: "Upload af filer", Download: "Download af en fil" }[action]}${text ? `: »${text}«` : ""}. Det sker om tre sekunder.`,
     askBody: (action, text) => `${{ Click: "Klik", Check: "Ændring", Submit: "Send formularen", Upload: "Upload af filer", Download: "Download af en fil" }[action]}${text ? `: »${text}«` : ""}. Åbn Undertab for at svare.`,
     knock: (agent) => `${agent} vil bruge denne browser`, knockBody: "Åbn Undertab for at svare. Sig kun ja, hvis du lige har bedt en agent om noget.",
     user: (agent, site) => `${agent} har brug for dig${site ? ` på ${site}` : ""}`,
@@ -76,6 +78,11 @@ export const da: Words = {
       unplaced: "Undertab kan ikke se, hvad den gør.", unnamed_image: "Den viser et billede uden navn.", loose_changes: "Der er ændret felter på siden, og den kan sende dem.",
     },
   },
+  soon: {
+    title: (agent, action: Asked["action"]) => ({ Click: `${agent} klikker lige om lidt på`, Check: `${agent} ændrer lige om lidt`, Submit: `${agent} sender lige om lidt en formular`, Upload: `${agent} uploader lige om lidt`, Download: `${agent} downloader lige om lidt` })[action],
+    left: (seconds) => (seconds < 1 ? "Det sker nu." : `Det sker af sig selv om ${many(seconds, "sekund", "sekunder")}.`), stop: "Stop det her",
+    late: "Det var for sent at stoppe det. Se i fanen, hvad der skete.",
+  },
   handover: {
     title: (agent) => `${agent} har brug for dig`, says: (agent) => `Besked fra ${agent}`, visit: "Gå til fanen", continue: "Fortsæt", keep: "Behold fanen",
     text: "Agenten kan ikke se fanen, mens du har den. Fortsæt giver den tilbage. Behold fanen gør den til din.",
@@ -88,7 +95,7 @@ export const da: Words = {
     text: (agent) => `Du gav fanen tilbage, men ${agent} ventede ikke. Skriv til den, at den kan gå videre. Den finder selv fanen.`,
   },
   finals: {
-    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Du hører kun fra den, når den ikke kan komme videre uden dig." },
+    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Før det venter den tre sekunder, så du kan stoppe den. Ellers hører du kun fra den, når den ikke kan komme videre uden dig." },
     AskFirst: { title: "Spørg først", text: "Venter på dit ja, før den køber, sender, sletter eller offentliggør noget." },
   },
   settings: {
@@ -148,7 +155,7 @@ export const da: Words = {
       upload: "Prøvede at uploade", download: "Prøvede at downloade", script: "Prøvede at køre kode", consent: "Prøvede at vælge kun de nødvendige cookies",
     },
     did: {
-      approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte", pause: (agent) => `Du satte ${agent} på pause`, admit: (agent) => `Du lukkede ${agent} ind`, renew: (agent) => `Du gav ${agent} en ny nøgle`, turn_away: (agent) => `Du lukkede ikke ${agent} ind`, unpause: (agent) => `Du lod ${agent} fortsætte`,
+      approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, halt: (agent) => `Du nåede at stoppe ${agent}`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte", pause: (agent) => `Du satte ${agent} på pause`, admit: (agent) => `Du lukkede ${agent} ind`, renew: (agent) => `Du gav ${agent} en ny nøgle`, turn_away: (agent) => `Du lukkede ikke ${agent} ind`, unpause: (agent) => `Du lod ${agent} fortsætte`,
     },
     results: {
       ok: "Gjort", denied: "Du sagde nej", ask_expired: "Ingen svarede", approval_void: "Ændret imens, ikke gjort", blocked_site: "Lukket websted", outside_sites: "Uden for dens websteder", read_only: "Må kun læse", stopped: "Stoppet", agent_paused: "På pause", timeout: "Tiden løb ud", cancelled: "Afbrudt",
@@ -160,7 +167,7 @@ export const da: Words = {
     step: (n, of) => `Trin ${n} af ${of}`,
     title: "Må agenter gøre ting færdige uden dig?", lead: "Agenter bruger denne browser med dine logins, i deres egne faner under dine. Køb, afsendelse, sletning og offentliggørelse kan ikke fortrydes.",
     finals: {
-      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du ser det først bagefter.",
+      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du har kun tre sekunder til at stoppe det.",
       AskFirst: "Den venter hver gang, til du har sagt ja, så en fejl kan stoppes, før den sker. Men arbejdet står stille, til du svarer, og den spørger ikke om det, der ser harmløst ud.",
     },
     finalsNone: "Hvis du ikke vælger, spørger agenter først. Du kan ændre det for hver agent senere.",

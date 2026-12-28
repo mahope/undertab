@@ -14,7 +14,7 @@ export async function openPanel(): Promise<void> {
   try { await chrome.action.openPopup() } catch { await chrome.windows.create({ url: chrome.runtime.getURL("panel.html"), type: "popup", width: 420, height: 640 }) }
 }
 
-export interface Pressed { continue: (tab: number, since: number) => void; keep: (tab: number, since: number) => void; visit: (tab: number) => void }
+export interface Pressed { halt: (id: number) => void; continue: (tab: number, since: number) => void; keep: (tab: number, since: number) => void; visit: (tab: number) => void }
 
 export class Notices {
   private shown = new Set<string>()
@@ -22,6 +22,7 @@ export class Notices {
   constructor(pressed: Pressed) {
     const handover = (id: string) => { const [kind, tab, since] = id.split(":"); return kind === "user" ? { tab: Number(tab), since: Number(since) } : undefined }
     chrome.notifications.onButtonClicked.addListener((id, button) => {
+      if (id.startsWith("soon:")) return pressed.halt(Number(id.slice(5)))
       const it = handover(id)
       if (it) (button === 0 ? pressed.continue : pressed.keep)(it.tab, it.since)
     })
@@ -51,6 +52,8 @@ export class Notices {
       void chrome.notifications.create(id, { type: "basic", iconUrl: ICON, title, message, requireInteraction: true, ...more }).catch(() => {})
     }
     for (const q of questions) tell(`ask:${q.ask}`, words.notice.ask(q.agent, siteText(q.site)), words.notice.askBody(q.action, plain(q.text || q.name, 80).text))
+    // Without a sound: the user need not do anything, and there may be many.
+    for (const p of now.pauses) tell(`soon:${p.ask}`, words.notice.soon(p.agent, siteText(p.site)), words.notice.soonBody(p.action, plain(p.text || p.name, 80).text), { silent: true, buttons: [{ title: words.soon.stop }] })
     for (const k of knocks) tell(`knock:${k.knock}`, words.notice.knock(k.agent), words.notice.knockBody)
     for (const h of handovers) tell(`user:${h.tab}:${h.since}`, words.notice.user(h.agent, siteText(h.site)), words.notice.userBody(h.agent, plain(h.message, 240).text), { buttons: [{ title: words.handover.continue }, { title: words.handover.keep }] })
     for (const u of unheard) tell(`unheard:${u.tab}:${u.since}`, words.unheard.title(u.agent), words.unheard.text(u.agent))

@@ -60,7 +60,7 @@ export async function giveKey(rules: Rules, keeper: Keeper, id: string, finals: 
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "halt" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
@@ -140,7 +140,7 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
   }
   // One at a time: two changes at once could each write the other's away. Stop waits for nobody, and neither does
   // its end: held back, it would lift a stop that was pressed after it. A pause is the same for one agent.
-  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "turnAway", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"])
+  const AT_ONCE = new Set<Message["type"]>(["status", "stop", "resume", "pauseAgent", "resumeAgent", "answer", "halt", "turnAway", "history", "sites", "realClicks", "necessaryCookies", "message", "tryMessage", "language", "asksWhere"])
   let last: Promise<unknown> = Promise.resolve()
   chrome.runtime.onMessage.addListener((message: Message | null, sender, reply) => {
     if (typeof message !== "object" || message === null || !Object.hasOwn(handlers, message.type) || !fromOurPage(sender)) return

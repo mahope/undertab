@@ -76,7 +76,7 @@ Agents reach the host on loopback with a key each. That port is not a boundary; 
 
 **Final actions (decided 2026-12-23):** the user chooses per agent, in the extension only.
 
-- **Never ask:** the agent works on its own. Final actions are carried out without asking, and recorded as final. The user hears from it only when it cannot go on without them.
+- **Never ask:** the agent works on its own. Final actions are carried out without asking, and recorded as final. Before each there are three seconds in which the user can stop it (decided 2026-12-28). The user hears from it only when it cannot go on without them.
 - **Ask first:** every final action waits for the user.
 
 The first-run page asks which one new agents get, and says what each means. Until the user has chosen, agents ask. The block list, the narrowing per agent, stop and the record are the same in both.
@@ -123,7 +123,7 @@ A window that comes up under the pointer must not decide anything by accident. S
 | A page tells the agent to do something | Rights come only from the extension's settings. No page text, agent message or tool argument can widen them | The agent can misuse rights it has, and by default they are wide |
 | Agent opens the bank or password manager | Block list for all agents, checked before opening and against the live address before every action | A redirect loads the page once in the background; its content is not returned |
 | Data taken from one site to another | Block list; code from agents only with a right of its own, and on a copy of the page; sending asks, for an agent that asks first; agents can be narrowed to a list of sites | **Large with the default rights.** A fooled agent can read one site and put the text into a field or an address on another. Sites that save while you type send it without a submit button |
-| Purchase, sending, deletion, publishing | For an agent that asks first, final actions wait for the user, and unknown submit buttons count as final. For one on its own: the record, stop, and narrowing it to the sites it needs | **On its own, a fooled agent can buy, send and delete on every open site.** With asking, word lists miss things, so the rule is "ask unless known harmless" |
+| Purchase, sending, deletion, publishing | For an agent that asks first, final actions wait for the user, and unknown submit buttons count as final. For one on its own: three seconds in which the user can stop each, the record, stop, and narrowing it to the sites it needs | **On its own, a fooled agent can buy, send and delete on every open site, unless the user is there and quick.** With asking, word lists miss things, so the rule is "ask unless known harmless" |
 | Approval given for one thing, used for another | Covers one agent, tab, button and page state, and expires | |
 | The browser's own windows take the user's keyboard | Links to other programs are not clicked. In agents' tabs the usual ways to print or call another program are stopped | A page that does so in its first line, or with a frame in its own text, gets through. In Vivaldi that takes the keyboard until the user answers |
 | Agent or page clicks the approval itself | Approval happens in an extension window. Agents cannot open or act on extension pages, and pages cannot embed it | A program with control of the desktop can click it |
