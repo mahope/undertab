@@ -14,8 +14,8 @@ case "$1" in before|keyguards|all?)
   show() { for r in build/results/*.json; do jq -c --arg n "$(basename $r .json)" '.cases//{}|to_entries[]|select(.value.pass==false)|[$n,.key,.value]' $r 2>/dev/null | cut -c1-900; jq -c --arg n "$(basename $r .json)" 'select(.user.untouched==false)|[$n,"USER",.user]' $r 2>/dev/null | cut -c1-600; done; }
   if [ "$1" = before ]; then
     # The new test with the program as it was.
-    git fetch -q --depth 1 origin c57dc8934057f6301eb951c77f4ee1a560dcf9e5 && git checkout -q FETCH_HEAD -- extension/src extension/ui && (cd extension && npm run --silent build)
-    tests/browser/run-all.sh keys </dev/null; show; exit 0
+    git fetch -q --depth 1 origin 881ac81c2a8aa0d887a6969a63085fda223f1c77 && git checkout -q FETCH_HEAD -- extension/src extension/ui && (cd extension && npm run --silent build)
+    tests/browser/run-all.sh keys </dev/null; show; for r in build/results/*.err; do tail -5 $r | cut -c1-300; done; exit 0
   fi
   if [ "$1" = keyguards ]; then
     for n in "real clicks in Vivaldi" "real clicks on everywhere" "nothing is done for a tab that is not drawn" "an empty tab for a minimized window" "a small window that the user opens" "no guard for new tabs"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
