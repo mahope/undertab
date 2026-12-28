@@ -127,7 +127,10 @@ if ($Remove -and $still) {
 }
 if ($Remove) { Write-Output "Removed: the key for $Agent no longer opens this computer. A connection that is open lasts until it is closed. Remove the agent in Undertab too, and its next call is refused." }
 else {
-    Write-Output "Added: that key can start Undertab for the agent $Agent, and nothing else. The first call asks you here in the browser. To take it away, run this with -Remove."
+    # The program asks to be let in only when there is no key for the name.
+    $first = if ([IO.File]::Exists("$env:APPDATA\undertab\$Agent.key")) { "There is a key for an agent called $Agent on this computer already. If that agent is still let in, the other machine gets what it may, WITHOUT asking you. If that is not what you want, run this with -Remove, and choose another name." } else { 'The first call asks you here in the browser.' }
+    Write-Output "Added: that key can start Undertab for the agent $Agent, and nothing else. $first To take it away, run this with -Remove."
     if ($common) { Write-Output 'Windows has one list for all administrators of this computer, so the key can sign in as any of them. It starts this same program then too.' }
+    if ($admin) { Write-Output "You are an administrator, so Windows starts the program over ssh with full rights. Any program of yours that can write in $(Split-Path $Program) can put another file in its place and get them. It is safer when the account you use the browser in is not an administrator." }
 }
 exit 0

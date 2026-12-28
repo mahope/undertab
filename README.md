@@ -2,7 +2,7 @@
 
 A layer that lets AI agents work in background tabs of the browser you already use, under rules you set.
 
-**Not ready to use.** An agent can read, fill, click, send, take pictures and move files in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It has only been tried on test pages in empty profiles, and in a browser only on Linux. Do not install this in your own browser.
+**Not ready to use.** An agent can read, fill, click, send, take pictures and move files in tabs of its own, on its own or asking you first, and hand a tab to you when only you can go on. You have windows for all of it. It has only been tried on test pages in empty profiles, in a browser on Linux, and in some parts on Windows. Do not install this in your own browser.
 
 - [SPEC.md](SPEC.md): what we are building and why
 - [docs/protocol.md](docs/protocol.md): how the parts talk to each other
@@ -94,7 +94,9 @@ The browser and `undertab` stay on your computer, and the other machine only nee
 restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 AAAA… build-server
 ```
 
-`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer, and its first call asks you there. The client on the other machine then starts `ssh`:
+`command=` runs the MCP server whatever the other side asks for, and `restrict` refuses a terminal and all forwarding. The agent's key stays on your computer. The first call asks you there, unless an agent of that name has been let in already: then the other machine gets what that agent may, at once. So use a name of its own for each machine.
+
+**What it opens:** the browser, with your logins, for as much as you let that agent do. It can open any site that is not closed to it, also what runs on your computer or in your network, and a file it downloads ends in your folder for downloads. Opening and reading pages never asks. With *Never ask*, downloads and what cannot be undone do not either. You can narrow the agent to the sites it needs in the settings. The client on the other machine then starts `ssh`:
 
 ```json
 {
@@ -106,7 +108,9 @@ restrict,command="/home/you/bin/undertab --agent build-server mcp" ssh-ed25519 A
 
 To stop that machine, remove the line, and the agent in the extension. A connection that is already open lasts until it is closed, but the extension refuses its calls once the agent is removed.
 
-`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused. It has not been tried between two machines.
+If the other machine closes the connection, or its program ends, a question that was open goes away. If the network just stops, your computer does not hear of it: the question can stay for up to five minutes, and a yes is still carried out, though the agent never gets the answer and may try again. `ClientAliveInterval 15` in `sshd_config`, above any `Match`, makes the ssh server notice within a minute once it has been restarted.
+
+`tests/mcp-ssh.test.mjs` tries this with a real `sshd` on Linux: the tools work, another command is not run, and a terminal and forwarding are refused.
 
 On Windows, `scripts/windows-ssh.ps1` writes that line for you, once the ssh server of Windows is installed and started. It installs nothing, opens no port and changes no setting. If you are an administrator, open PowerShell as administrator:
 
@@ -121,7 +125,7 @@ It refuses a key that somebody else's line in the list has already, a shell othe
 restrict,command="\"C:\Users\Your name\AppData\Local\Undertab\undertab-windows\undertab.exe\" --agent build-server mcp" ssh-ed25519 AAAA… undertab-build-server
 ```
 
-Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked first, and both removing the agent and removing the line shut it out.
+Windows has one list for all administrators, so such a key can sign in as any of them, and starts Undertab then too. **For an administrator, Windows starts a program over ssh with full rights.** Undertab lies in a folder where any program of yours can write, so one that puts another file in its place gets those rights the next time the agent connects. It is safer when the account you use the browser in is not an administrator. `tests/browser/ssh.mjs` tries it with Windows' own `sshd` in Vivaldi and Chrome, on one machine: only the MCP server starts, the user is asked before the agent is let in and, with *Ask first*, before what cannot be undone, a connection that ends takes its question with it, and both removing the agent and removing the line shut it out. The same has been tried once from a Linux with a kernel and an address of its own (WSL 2 on the same computer), and never between two computers.
 
 ## Build and test
 
@@ -136,7 +140,7 @@ tests/browser/sandbox/run.sh tests/browser/run-all.sh    # every browser test, i
 
 Add names to run some of the browser tests: `messaging keys frames typing clicks outline fill press steps cookies recover hostile newtabs popups hangs away open calls nested price ask soon handoff message stop chain alone windows moments screens speed picture many redraw stacks upload download script through attack secrets paused guess late dialogs knock`. `knock` is an agent that is let in with one press, and those who would like to misuse that. `message` tells an address on this computer that an agent waits, and looks for what must not be in it. `cookies` has boxes with and without the button for only the necessary ones. `speed` measures how soon the windows are drawn, so run it with nothing beside it. `through` uses the last actions with the real program, `attack` is a false host, a hostile page and two agents, and `secrets` looks for test secrets everywhere. `script` runs an agent's code, and tries the ways in which such code could see what the user types. `alone` is a whole task by an agent on its own, with a login on the way, and `chain` is the button collection through everything. `tests/browser/broken.mjs` breaks one rule at a time and checks that a test notices.
 
-`scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. The browser tests have not been run there.
+`scripts/package.sh` makes a folder for Linux and one for Windows, to [try on an empty profile](docs/install.md). `scripts/windows-spike.ps1` links and tests the host on Windows. It passed on Windows 11. Of the browser tests, only the update and the way in over ssh are run on Windows.
 
 ## Security
 
