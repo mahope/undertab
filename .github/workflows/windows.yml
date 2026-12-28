@@ -1,13 +1,13 @@
-# Tries what the guide says about real clicks, with the package that was made before, in an ordinary window.
+# Tries whose the user's keys are after a real click, with the package that was made before, in an ordinary window.
 name: Windows
-on: { push: { branches: ["windows/self-clicks"] } }
+on: { push: { branches: ["windows/self-keys"] } }
 permissions: { contents: read, actions: read }
 env: { MADE: "52215421309", VIVALDI: 8.3.4191.64, CHROME: 159.0.8154.112, GH_TOKEN: "${{ github.token }}" }
 jobs:
   self:
     runs-on: windows-2025
     timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { browser: [vivaldi, chrome], from: ["0.0.1", "0.0.4"] } }
+    strategy: { fail-fast: false, matrix: { browser: [vivaldi, chrome] } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -18,11 +18,9 @@ jobs:
         shell: pwsh
         run: |
           curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o package.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18017514992/zip"
-          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o second.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/17987029056/zip"
-          Expand-Archive second.zip made/0.0.4
-          Rename-Item made/parts-before 0.0.1
-          (Get-FileHash package.zip).Hash
+          Expand-Archive package.zip now
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:plain.exe self\plain.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:user.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll self\user.cs
           exit $LASTEXITCODE
       - name: Get the browser
         shell: pwsh
@@ -40,8 +38,8 @@ jobs:
         timeout-minutes: 12
         shell: pwsh
         run: |
-          node tests/browser/self-clicks.mjs ${{ matrix.browser }} made/${{ matrix.from }} package.zip "$PWD\plain.exe"
+          node tests/browser/self-keys.mjs ${{ matrix.browser }} now self/changed "$PWD\plain.exe" "$PWD\user.exe"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: "pictures-${{ matrix.browser }}-${{ matrix.from }}", path: pictures, retention-days: 7 }
+        with: { name: "pictures-${{ matrix.browser }}", path: pictures, retention-days: 7 }
