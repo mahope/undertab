@@ -18,7 +18,7 @@ case "$1" in before|fields|fieldguards)
     tests/browser/run-all.sh outline </dev/null && { echo "GREEN WITHOUT THE FIX"; f=1; }; show; exit $f
   fi
   if [ "$1" = fieldguards ]; then
-    for n in "the labels are gone through for every field" "the small fields are counted for every one of them" "every element is asked for its animations" "passwords in closed parts of a page not marked"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
+    for n in "only the nearest label is asked" "the labels are gone through for every field" "the small fields are counted for every one of them" "every element is asked for its animations" "passwords in closed parts of a page not marked"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
     exit $f
   fi
   for t in 1 2 3; do tests/browser/run-all.sh outline </dev/null || f=1; show; done
