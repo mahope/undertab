@@ -101,8 +101,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // `setup` on a computer where the extension is there already: the same question, and then what `doctor` says.
     fs.mkdirSync(path.join(lab.env.HOME, ".config", kind === "vivaldi" ? "vivaldi" : "google-chrome"), { recursive: true })
     const sets = newcomer("sirius").text("setup", "--agent", "sirius", "--timeout", "30")
-    await knock("sirius"); await panel.until("document.querySelector('.knock .allow.main:not(:disabled)')")
-    await panel.tap(".knock .allow.main")
+    await knock("sirius"); await yes(panel, ".knock .allow.main", sets)
     const told = await sets
     same("`setup` lets an agent in the same way, and ends with what `doctor` finds", [/The extension answers/.test(told), told.trim().split("\n").slice(-3), files().includes("sirius.key")], [true, (await newcomer("sirius").text("doctor", "--agent", "sirius")).trim().split("\n").slice(-3), true])
     await welcome.until("document.querySelector('#door').innerText.includes('sirius is in')", "the yes from the other window")
