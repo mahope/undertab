@@ -14,7 +14,7 @@ async function devtools(lab) {
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
   socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = calls.get(m.id); if (m.method) events.push(m); calls.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
   socket.onclose = () => { for (const { no } of calls.values()) no(new Error("devtools has closed")) }
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${params.expression ? params.expression.slice(0, 80) : JSON.stringify(params)}`); // Further in there may be a key.
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${params.expression ? params.expression.slice(0, 50) : JSON.stringify(params)}`); // Further in there may be a key.
     calls.set(++ids, { ok: (r) => { over(); ok(r) }, no: (e) => { over(); no(e) } }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
   return { send, events, close: () => socket.close() }
 }
@@ -81,8 +81,12 @@ export async function ours(lab) {
       return p ?? undefined
     },
     /** The page of the first time. Where the browser has just started on a new computer, Vivaldi now and then loses the
-        tab that the extension opened, and shows none. Then it is opened as from the settings. */
-    first: () => until(() => us.find("welcome.html"), "the first page", 8000).catch((e) => { console.error(`${e.message}: it is opened again`); return page("welcome.html") }),
+        tab that the extension opened, and shows none. Then it is opened again. In Chrome it has to be there. */
+    first: () => until(() => us.find("welcome.html"), "the first page", lab.kind === "vivaldi" ? 8000 : 20_000).catch((e) => {
+      if (lab.kind !== "vivaldi") throw e
+      console.error(`${e.message}: it is opened again`)
+      return page("welcome.html#1") // It gives itself the number of the step.
+    }),
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
