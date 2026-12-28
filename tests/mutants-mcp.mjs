@@ -25,6 +25,8 @@ const MUTANTS = [
   ["the browser goes before a cancellation that is there", "mcp.blood", "        while inbox.try_recv() is .Ok(item) {", "        for event in events { for p in mut s.pending { if p.serial == event.token.raw { p.call.turn(mut poll, event) } } }\n        while inbox.try_recv() is .Ok(item) {", "cancelled after the browser's first answer", "cancel"],
   ["a click cancelled before the browser's first answer goes on", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', 'p.id = ""', "cancelled first, then the browser", "cancel"],
   ["a cancelled call that waits to be written goes out", "call.blood", "(c.cancelled || c.tx.len() == 0)", "true", "cancelled after the browser's first answer", "cancel"],
+  ["what is read and not taken has no limit", "mcp.blood", "while waiting > WAITING_MAX {", "while false {", "a client that sends", "flood"],
+  ["answers that are not read have no limit", "mcp.blood", "if s.out.len() > LINE_MAX {", "if false {", "a client that sends", "flood"],
   ["a cancelled call is answered", "mcp.blood", 'p.id = ""; p.call.cancel(mut poll, p.serial)', "p.call.cancel(mut poll, p.serial)", "a cancelled request"],
   ["calls on one tab overtake each other", "mcp.blood", "if p.begun || !free ||", "if p.begun ||", "calls that change one tab"],
   ["the `cancel` tool does not look among calls that wait", "mcp.blood", 'request.action == "cancel" && s.recall', "false && s.recall", "the `cancel` tool stops a call that waits"],
