@@ -12,8 +12,8 @@ source scripts/env.sh 2>/dev/null; set +e
 export DEBIAN_FRONTEND=noninteractive
 if [ "$1" = clicks ] || [ "$1" = clickguards ]; then
   if [ "$1" = clickguards ]; then
-    node --test tests/drawn.test.mjs tests/redraw.test.mjs >out/node.txt 2>&1; rc=$?; grep -E '^ℹ (pass|fail)|✖' out/node.txt; [ $rc = 0 ] || f=1
-    for n in "a real click is made twice" "a real click that was not made is said to be" "an empty tab for a minimized window" "nothing is done for a tab that is not drawn" "a window that is not drawn gets no picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
+    node --test tests/approved.test.mjs tests/drawn.test.mjs tests/redraw.test.mjs >out/node.txt 2>&1; rc=$?; grep -E '^ℹ (pass|fail)|✖' out/node.txt; [ $rc = 0 ] || f=1
+    for n in "a real click is made twice" "a real click that was not made is said to be" "the pointer is not said to have come" "not looked at again after a yes" "an empty tab for a minimized window" "nothing is done for a tab that is not drawn" "a window that is not drawn gets no picture"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done
     exit $f
   fi
   for t in $(seq 10); do
