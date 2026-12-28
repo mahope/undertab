@@ -156,6 +156,9 @@ reg delete HKCU\Software\Google\Chrome\NativeMessagingHosts\undertab.host
 ## When something is wrong
 
 - **`undertab doctor`** names what is missing, and what to do.
+- **The introduction does not come** after the installation: Vivaldi now and then loses it the very first time it is
+  started. Undertab then opens it again within a minute, behind the tab you are in. It is also under Settings, as
+  "See the introduction again".
 - **The first page never loads in Chrome** after the extension was reloaded in developer mode and Chrome was started
   again: press F5. Chrome 159 does this with any unpacked extension that may see requests.
 - **Files an agent downloads** go to the profile's folder for downloads. If the browser asks where to save each file,

@@ -322,7 +322,7 @@ const M = [
   ["letting in can be pressed at once", "knock", ["user"], "guard.js", /const ARM_MS = 1000/, "const ARM_MS = 0", "document.querySelector('.knock .allow:not(:disabled)')"],
   ["letting in can be pressed as the window comes to the front", "knock", ["user"], "guard.js", /it\.at = NaN;/, ";"],
   ["letting in can be pressed as a window over it goes away", "knock", ["user"], "guard.js", /window\.addEventListener\("focus", again\);/, ""],
-  ["the first page does not come by itself", "knock", ["first"], "main.js", /reason === "install"/, "false", "the first page"],
+  ["the first page does not come by itself", "knock", ["first"], "first-page.js", /reason === "install"/, "false", "the first page"],
   ["letting in can be pressed as its step comes up", "knock", ["first"], "welcome.js", /scrollTo\(0, 0\);[^]*?arm\(\);/, "scrollTo(0, 0);"],
   ["the question is hidden with the other steps", "knock", ["first"], "welcome.js", /:scope > section/, "section", "the question on the first page"],
   ["letting in chosen beforehand", "knock", ["user"], "panel.js", /querySelector\("\.no"\)\.focus\(\)/, 'querySelector(".allow, .yes").focus()'],
