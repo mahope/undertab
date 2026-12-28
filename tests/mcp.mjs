@@ -44,6 +44,8 @@ export function startServer(b, { args = ["mcp"], env = {}, version = MODERN } = 
     },
     tell: (method, params) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`),
     call: (name, args = {}, more = {}) => s.ask("tools/call", { name, arguments: args, ...more }),
+    /** Comes when the server has read all it was sent before: the blank line is more than a pipe has room for. */
+    read: () => new Promise((r) => child.stdin.write(`${" ".repeat(4_000_000)}\n`, r)),
     stop: async () => { child.stdin.end(); return exit },
   }
   if (version !== MODERN) s.ready = s.ask("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "test", version: "1" } }).then((m) => { s.tell("notifications/initialized"); return m })
