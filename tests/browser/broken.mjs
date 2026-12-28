@@ -75,6 +75,7 @@ const M = [
   ["a call that has ended acts anyway", "calls", [], "page-access.js", /let until = 0/, "let until = Date.now() + 200"],
   ["an old yes still counts", "calls", [], "page.js", /Date\.now\(\) >= until/, "!until"],
   ["an editor filled after the call has ended", "calls", [], "page-fill.js", /if \(ended\?\.code === "cancelled"\)/, "if (false)"],
+  ["real clicks in Vivaldi", "keys", ["vivaldi"], "browser.js", /"vivExtData" in of/, "false"],
   ["real clicks on everywhere", "calls", [], "settings.js", /return \/\^https[^\n]*/, "return true;"],
   ["position ignored", "calls", [], "page-click.js", /if \(position\)/, "if (false)"],
   ["any frame for a named one", "outline", [], "page-access.js", /!only \|\| f\.document === only\.document/, "true"],

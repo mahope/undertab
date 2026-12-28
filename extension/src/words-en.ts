@@ -129,7 +129,9 @@ export const en = {
     message: "Message when you are away", messageText: "When an agent has waited for you for a minute, Undertab can send a message to a webhook address of your own, such as one from Discord. It says only that an agent needs you and in a few words why, never which site or what is on it. It is off until you give an address.",
     messageAddress: "Webhook address", messageSave: "Save the address", messageOn: "On", messageOff: "Off", messageTry: "Send a test", messageTaken: "Sent. Look where you get your messages.", messageNone: "There was no answer from the address.", messageRefused: (status: string) => `The address did not take the message (${status}).`, messageBad: "This cannot be used. The address has to begin with https://.",
     asksWhere: "Agents cannot download", asksWhereText: "This browser asks where to save each file, and that box would open over what you are doing. Turn the question off in the browser’s own settings for downloads first.", tryDownloads: "Let agents download again",
-    clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
+    clicksAdd: "Turn on for a site", clicksNone: "Off everywhere", clicksNever: "Not used in Vivaldi",
+    clicksNeverText: "In Vivaldi such a click moves your keyboard to the agent’s tab, so what you type next would end up there. So Undertab never makes one here, not even on sites where you have turned it on. The agent hands you the tab instead.",
+    clicksOn: (sites: string[]) => `On for ${list(sites)}`, turnOn: "Turn on", turnOff: "Turn off",
     languages: { auto: "Same as the browser", en: "English", da: "Dansk" }, intro: "See the introduction again", more: "Seldom needed",
   },
   /** By the id in the shipped list. The list has its own titles, for a group that is not here. */

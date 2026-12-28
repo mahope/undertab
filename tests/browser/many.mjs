@@ -1,4 +1,4 @@
-// Pictures and real clicks while the user has many tabs open. Vivaldi then does not draw some pages with frames from
+// Pictures, and in Chrome real clicks, while the user has many tabs open. Vivaldi then does not draw some pages with frames from
 // other sites until another tab has come and gone. Every page must be drawn, and nothing of the user's may
 // have changed. `slow` counts those that took longer than the first try. node many.mjs <vivaldi|chrome>
 import { load, report, sleep, suite, withLab } from "./lab.mjs"
@@ -8,7 +8,7 @@ import { serve } from "./own-site.mjs"
 const [kind] = process.argv.slice(2), MANY = 25
 const site = await serve({
   "/one": () => "<title>one</title><h1>A page of the user's</h1>",
-  "/shop": (u) => `<title>shop</title><h1>Shop</h1><button id=b>Go</button> <p id=o></p><script>b.onclick=(e)=>o.textContent=e.isTrusted?"pressed for real":"pressed"</script><iframe width=500 height=300 src="http://pay.test:${u.port}/middle"></iframe>`,
+  "/shop": (u) => `<title>shop</title><h1>Shop</h1><button id=b>Go</button> <p id=o></p><script>let n=0;b.onclick=(e)=>{n++;o.textContent=(e.isTrusted?"pressed for real ":"pressed ")+(n===1?"once":n)}</script><iframe width=500 height=300 src="http://pay.test:${u.port}/middle"></iframe>`,
   "/middle": (u) => `<title>middle</title><iframe width=420 height=160 src="http://card.test:${u.port}/inner"></iframe>`,
   "/inner": () => "<title>inner</title><h1>Pay here</h1>",
 })
@@ -39,20 +39,18 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     all += slow
     return { pass: !answers.length, of: times, slow, slowest, answers }
   }
-  const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real")]
+  const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real once")]
   cases["pictures with few tabs"] = await rounds(6, ...picture)
   await us.inHidden(`for(let i=0;i<${MANY};i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
   await sleep(2000)
   cases["pictures with many tabs"] = await rounds(16, ...picture)
   // Now the tab of the agent has tabs on both sides, and the one after it is the user's.
   cases["pictures of a tab among the user's own"] = await rounds(8, ...picture, true)
-  // A real click takes the keyboard in Vivaldi, as the user has been told, so nobody types from here on.
-  const told = await user()
-  cases["real clicks with many tabs"] = await rounds(12, ...press)
+  if (kind !== "vivaldi") cases["real clicks with many tabs"] = await rounds(12, ...press) // Never made in Vivaldi.
   // Or nothing here was tried. If a new Vivaldi draws them all at once, redraw.ts can go.
   if (kind === "vivaldi") cases["some were not drawn at first"] = { pass: all > 2, all }
   cases["every tab is where it was, and in front as before"] = { pass: same }
-  return { kind, version: lab.version, load: load(), user: told, cases }
+  return { kind, version: lab.version, load: load(), user: await user(), cases }
 })
 report(out)
 site.close()

@@ -50,12 +50,14 @@ const out = await withLab(kind, {}, async (lab) => {
   const NOT_FOUND = "not_found"
   tab = await open({ empty: 1, decoy: 1, frame: [allowed("one", { empty: 1 }), allowed("two")] })
   const [, one, two] = (await a.must({ do: "read", tab })).frames.map((f) => f.frame)
-  await check("debugger_click, named frame lacks it, another has it", tab, { do: "debugger_click", selector: "#t", frame: one }, NOT_FOUND, [])
-  await check("debugger_click, named frame has it", tab, { do: "debugger_click", selector: "#t", frame: two }, "ok", ["two:click"])
+  // In Vivaldi such a click is never made, wherever the element is.
+  const real = (name, request, want, hits) => check(name, tab, { do: "debugger_click", selector: "#t", ...request }, ...(kind === "vivaldi" ? ["not_supported", []] : [want, hits]))
+  await real("debugger_click, named frame lacks it, another has it", { frame: one }, NOT_FOUND, [])
+  await real("debugger_click, named frame has it", { frame: two }, "ok", ["two:click"])
   await check("click, named frame has it", tab, { do: "click", selector: "#t", frame: two }, "ok", ["two:click"])
   await check("fill, named frame has it", tab, { do: "fill", selector: "#i", frame: two, text: "x" }, "ok", ["two:x"])
-  await check("debugger_click, no frame named, hit in a frame", tab, { do: "debugger_click", selector: "#t" }, "ok", ["two:click"])
-  await check("debugger_click, no such frame", tab, { do: "debugger_click", selector: "#t", frame: "nobody" }, "frame_gone", [])
+  await real("debugger_click, no frame named, hit in a frame", {}, "ok", ["two:click"])
+  await real("debugger_click, no such frame", { frame: "nobody" }, "frame_gone", [])
   await check("debugger_type, missing element", tab, { do: "debugger_type", selector: "#missing", text: "x" }, NOT_FOUND, [])
 
   tab = await open()

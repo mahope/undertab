@@ -1,4 +1,5 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
+import { isVivaldi } from "./browser.js"
 import { Failure, type Needs } from "./calls.js"
 import { attached, drawn, UNDRAWN, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
@@ -257,10 +258,14 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
 }
 
 /**
- * The debugger takes the keyboard from the user's page, in Vivaldi with every click and in Chrome with some.
- * So it stays away until the user has turned it on for the site they see in the tab.
+ * In Vivaldi every such click moves the keyboard to the agent's tab, which stays behind: what the user types next
+ * goes there, a password too, and a space presses the same button again. Only a click of their own brings it back.
+ * No other way to send the press leaves it alone, so there it is never made. In Chrome a click that opens something
+ * can take the keyboard, so there it waits until the user has turned it on for the site they see in the tab.
  */
 export async function mayPress({ tab }: Target): Promise<void> {
+  if (await isVivaldi())
+    throw new Failure("not_supported", "in Vivaldi a click with the browser's own input moves the user's keyboard to this tab, so what they type next would end up here. It is never made there, and the user cannot turn it on. Use handoff to let the user click", "click")
   if (!realClicksOn(await readSettings(), (await chrome.tabs.get(tab)).url ?? ""))
     throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click", "click")
 }
