@@ -3,7 +3,7 @@ namespace host
 
 /// Drive background tabs in the user's own browser, under the user's rules.
 @derive(cli.Command)
-@cli.Command(name: "undertab", version: "0.0.5", after_help: """
+@cli.Command(name: "undertab", version: "0.0.6", after_help: """
 How it works:
   You work in tabs of your own, in the background of the user's browser. You never see the user's tabs.
   1. undertab open https://shop.example     prints the number of your new tab
