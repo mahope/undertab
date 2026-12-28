@@ -45,7 +45,7 @@ const connect = async () => {
     names: async () => (await ask("tools/list", {})).result.tools.length,
     tool: async (name, args = {}) => { const { result } = await ask("tools/call", { name, arguments: args }), text = result.content.map((c) => c.text ?? "").join("\n"); return { ok: !result.isError, text, error: /^error: (\w+)/m.exec(text)?.[1] } },
     stop: () => new Promise((ok) => { child.once("close", ok); child.stdin.end() }),
-    /** As when the other machine goes away: its program is ended, and nothing is said. */
+    /** The program on the other side is ended, and its computer closes the connection. */
     cut: () => child.kill(),
   }
 }
@@ -93,6 +93,7 @@ try {
     if (place !== "for administrators") { fs.writeFileSync(settings, asWas.replace(/^(Match Group administrators|[ \t]+AuthorizedKeysFile __PROGRAMDATA__.*)$/gm, "#$1")); powershell("Restart-Service sshd") }
     const added = await keys("-Key", publicKey)
     if (added.code) throw new Error(added.out)
+    same(`${place}: it says whether the first call asks, and what an administrator should know`, [/The first call asks you here/.test(added.out), /WITHOUT asking you/.test(added.out), /with full rights/.test(added.out)], place === "for administrators" ? [true, false, true] : [false, true, true])
     same(`${place}: one line is added`, [added.code, fs.readFileSync(list, "utf8").split("\n").length, fs.readFileSync(list, "utf8").includes(`--agent ${AGENT} mcp" ssh-ed25519 `)], [0, 2, true])
     const ping = await run(SSH, ssh(["-T"]), PING)
     same(`${place}: the key starts the MCP server`, [ping.out.trim(), ping.code], [PONG, 0])

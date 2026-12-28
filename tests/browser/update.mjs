@@ -22,6 +22,8 @@ let last = "the start"
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 600)}`}`) }
 const version = (folder) => fs.readFileSync(path.join(folder, "VERSION.txt"), "utf8").trim(), OLD = version(before), NEW = version(ready)
 const number = (text) => /\d+\.\d+\.\d+/.exec(text)[0], WAS = number(OLD), NOW = number(NEW)
+// Or nobody could tell which of them runs.
+if (WAS === NOW) throw new Error(`both are ${NOW}`)
 // 0.0.1 speaks another protocol. Those after 0.0.3 speak the same, so until the reload an old half and a new one work together.
 const SAME = !["0.0.1", "0.0.2", "0.0.3"].includes(WAS)
 
