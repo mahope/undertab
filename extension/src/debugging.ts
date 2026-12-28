@@ -1,6 +1,7 @@
 /** The browser's debugger, on a tab for as long as one step needs it and no longer. */
 
 import { Failure } from "./calls.js"
+import { redraw } from "./redraw.js"
 
 /** Sends a command to the tab. `ms`: how long it may take, if not as long as the others. */
 export type Send = <T = unknown>(method: string, params?: object, ms?: number) => Promise<T>
@@ -43,6 +44,27 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
     signal?.removeEventListener("abort", leave)
     await leave()
     debugged.delete(tab)
+  }
+}
+
+/** How long a tab gets to be drawn, before another tab comes and goes and it is tried again. */
+export const TRY_MS = 1500
+/** Whether to give up after so many tries. Sooner when the window is minimized: nothing helps there until it is back. */
+export async function enough(tries: number, tab: number): Promise<boolean> {
+  if (tries < 3 || tries >= 6) return tries >= 6
+  const away = async () => (await chrome.windows.get((await chrome.tabs.get(tab)).windowId)).state === "minimized"
+  return away().catch(() => true)
+}
+
+/** Comes when the tab is drawn. It only looks, so it does no harm to do it many times: what is done to the page comes after. */
+export async function untilDrawn(send: Send, tab: number, signal: AbortSignal): Promise<void> {
+  const seen = drawn(send, { format: "jpeg", quality: 1 }, 60_000).then(() => true)
+  const soon = () => Promise.race([seen, new Promise<false>((ok) => setTimeout(ok, TRY_MS, false))])
+  for (let tries = 1; !await soon(); tries++) {
+    signal.throwIfAborted()
+    if (await enough(tries, tab)) throw new Failure("failed", UNDRAWN)
+    await redraw(tab, signal)
+    signal.throwIfAborted()
   }
 }
 
