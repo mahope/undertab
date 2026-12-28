@@ -3,7 +3,7 @@
  * longer. Fields whose content is never shown are painted over here, before the picture leaves the extension.
  */
 import { Failure } from "./calls.js"
-import { attached, drawn, Silent, UNDRAWN } from "./debugging.js"
+import { attached, drawn, enough, Silent, TRY_MS, UNDRAWN } from "./debugging.js"
 import { mustAsk, type Target } from "./page-access.js"
 import { redraw } from "./redraw.js"
 import { refuseMixed } from "./tabs.js"
@@ -38,9 +38,6 @@ const asText = (blob: Blob) => new Promise<string>((ok, no) => {
   reader.readAsDataURL(blob)
 })
 
-/** How long each try may take. Now and then the browser never draws a tab in the background, and does at once when it is asked anew. */
-const WAITS = [1500, 1500, 1500]
-
 export async function picture(target: Target, format: "png" | "jpeg"): Promise<Picture> {
   const { tab, signal } = target
   // A frame can come and go between two looks. The browser tells of each.
@@ -51,8 +48,8 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
     for (let tries = 1; ; ) {
       moved = false
       const before = await cover(target)
-      const taken = await attached(tab, (send) => drawn(send, { format: "png" }), { signal, limitMs: WAITS[silent]! }).catch((e: unknown) => { if (!(e instanceof Silent)) throw e
-        if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
+      const taken = await attached(tab, (send) => drawn(send, { format: "png" }), { signal, limitMs: TRY_MS }).catch(async (e: unknown) => { if (!(e instanceof Silent)) throw e
+        if (await enough(++silent, tab)) throw new Failure("failed", UNDRAWN)
         return undefined
       })
       if (!taken) { signal.throwIfAborted(); await redraw(tab, signal); continue }

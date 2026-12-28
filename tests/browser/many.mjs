@@ -8,7 +8,7 @@ import { serve } from "./own-site.mjs"
 const [kind] = process.argv.slice(2), MANY = 25
 const site = await serve({
   "/one": () => "<title>one</title><h1>A page of the user's</h1>",
-  "/shop": (u) => `<title>shop</title><h1>Shop</h1><button id=b>Go</button> <p id=o></p><script>b.onclick=(e)=>o.textContent=e.isTrusted?"pressed for real":"pressed"</script><iframe width=500 height=300 src="http://pay.test:${u.port}/middle"></iframe>`,
+  "/shop": (u) => `<title>shop</title><h1>Shop</h1><button id=b>Go</button> <p id=o></p><script>let n=0;b.onclick=(e)=>o.textContent=(e.isTrusted?"pressed for real ":"pressed ")+ ++n</script><iframe width=500 height=300 src="http://pay.test:${u.port}/middle"></iframe>`,
   "/middle": (u) => `<title>middle</title><iframe width=420 height=160 src="http://card.test:${u.port}/inner"></iframe>`,
   "/inner": () => "<title>inner</title><h1>Pay here</h1>",
 })
@@ -39,7 +39,7 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
     all += slow
     return { pass: !answers.length, of: times, slow, slowest, answers }
   }
-  const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real")]
+  const picture = [{ do: "screenshot", format: "png" }, (r) => r.data?.length > 500], press = [{ do: "click", selector: "#b", real: true }, (r) => r.changed && JSON.stringify(r).includes("pressed for real 1")]
   cases["pictures with few tabs"] = await rounds(6, ...picture)
   await us.inHidden(`for(let i=0;i<${MANY};i++)await chrome.tabs.create({url:${JSON.stringify(site.at("user.test", "/one"))},active:false})`)
   await sleep(2000)

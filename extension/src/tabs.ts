@@ -1,9 +1,8 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
-import { attached, drawn, UNDRAWN, UNKNOWN } from "./debugging.js"
+import { attached, UNKNOWN, untilDrawn } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
-import { redraw } from "./redraw.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
@@ -277,18 +276,11 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   // page can see it, so it is held only where it means nothing else: never on a list or a plain link.
   const modifiers = facts.newTab || (facts.kind === "button" && !facts.deed.target.href) ? 2 : 0
   await mayPress(target) // The tab may have moved to another site while we looked.
-  target.begin()
+  target.signal.throwIfAborted()
   const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
-    // once a whole frame exists.
-    const seen = drawn(send, { format: "jpeg", quality: 1 }, 20_000).then(() => true)
-    const soon = (ms: number) => Promise.race([seen, pause(ms).then(() => false)])
-    for (let tries = 1; !await soon(1500); tries++) {
-      if (tries === 3) throw new Failure("failed", UNDRAWN)
-      target.signal.throwIfAborted()
-      await redraw(tab, target.signal)
-      target.signal.throwIfAborted()
-    }
+    // once a whole frame exists. All tries are over before the press, and there is only one of those.
+    await untilDrawn(send, tab, target.signal)
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.
     let at = await pointOf(target, frame, where)
@@ -301,7 +293,7 @@ export async function debuggerClick(target: Target, where: Where, token?: string
       at = now
     }
     await mustAsk(target, frame, { do: "arm", ...which(where) })
-    // The last look at whether the call still stands. What is pressed must also be let go.
+    // The last look at whether the call still stands. Up to here nothing is done, and the answer says so. What is pressed must also be let go.
     target.begin()
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, modifiers, button: "left", clickCount: 1 })
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, modifiers, button: "left", clickCount: 1 })
