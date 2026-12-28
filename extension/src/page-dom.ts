@@ -84,14 +84,17 @@ namespace Page {
   }
   /** The animations in each tree, and by the element they are on once that has been asked for, while `still` runs. */
   let moving: Map<Node, { all: Animation[]; on?: Map<Element, Animation[]> }> | null = null
+  /** The labels in each tree by the `id` they are for, and how many fields of one character each element holds, while `still` runs. */
+  let labels: Map<Node, Map<string, Element[]>> | null = null, digits: Map<Node, number> | null = null
   /**
    * For work that looks at many elements and changes nothing on the page. The browser goes through every animation there is
-   * each time an element is asked for its own, so here they are all asked for once.
+   * each time an element is asked for its own, so here they are all asked for once. So are the labels, which else are gone
+   * through for every field: 4,000 fields took four seconds, and twice as many four times as long.
    */
   export function still<T>(work: () => T): T {
     if (moving) return work()
-    moving = new Map()
-    try { return work() } finally { moving = null }
+    moving = new Map(); labels = new Map(); digits = new Map()
+    try { return work() } finally { moving = labels = digits = null }
   }
   function tree(root: Document | ShadowRoot): { all: Animation[]; on?: Map<Element, Animation[]> } {
     let known = moving?.get(root)
@@ -320,14 +323,21 @@ namespace Page {
     const parts = ids ? ids.split(/\s+/).map((id) => byId(rootOf(el), id)).filter((x) => x !== null).map((x) => attr(x, "aria-label") || textOf(x) || clean(get.text(x))) : []
     return clean(parts.join(" ")) || clean(attr(el, "aria-label"))
   }
+  function labelsFor(root: Document | ShadowRoot, id: string): Element[] {
+    let known = labels?.get(root)
+    if (!known) {
+      known = new Map()
+      for (const l of all(root, "label[for]")) { const to = attr(l, "for")!, of = known.get(to); if (of) of.push(l); else known.set(to, [l]) }
+      labels?.set(root, known)
+    }
+    return known.get(id) ?? []
+  }
   const labelled = (el: Element): string => {
     if (el instanceof HTMLFormElement || !("labels" in el)) return ""
     // `el.labels` walks the whole document for every element: seven seconds on a page with 9,000 buttons.
-    const id = attr(el, "id"), found: Element[] = []
+    const id = attr(el, "id"), root = rootOf(el), found: Element[] = []
     for (let at = up(el); at; at = up(at)) if (at instanceof HTMLLabelElement) { if (at.control === (el as Element)) found.push(at); break }
-    if (id && rootOf(el) === document) {
-      for (const l of Document.prototype.getElementsByTagName.call(document, "label")) if (attr(l, "for") === id && !found.includes(l)) found.push(l)
-    } else if (id) found.push(...[...((el as HTMLInputElement).labels ?? [])].filter((l) => !found.includes(l)))
+    if (id && (root instanceof Document || root instanceof ShadowRoot)) found.push(...labelsFor(root, id).filter((l) => !found.includes(l)))
     return clean(found.map((l) => textOf(l)).join(" "))
   }
   /** Every name it goes by, the one to show first. A page can give a button one text and another label. */
@@ -356,7 +366,12 @@ namespace Page {
   /** A code typed into one small field per digit. */
   const digitBox = (el: Element): boolean => {
     if (!(el instanceof HTMLInputElement) || el.maxLength !== 1) return false
-    const around = el.form ?? up(up(el) ?? el), root = rootOf(el), boxes = (inside: Root | Element | null) => (inside ? all(inside, "input[maxlength='1']").length : 0)
+    const around = el.form ?? up(up(el) ?? el), root = rootOf(el), boxes = (inside: Root | Element | null): number => {
+      if (!inside) return 0
+      const known = digits?.get(inside), count = known ?? all(inside, "input[maxlength='1']").length
+      if (known === undefined) digits?.set(inside, count)
+      return count
+    }
     // An element of the page's own may hold only the code. A whole page in one has many small fields of other kinds.
     const alone = root instanceof ShadowRoot ? boxes(root) : 0
     return boxes(around) >= 4 || (alone >= 4 && alone <= 12)
@@ -381,19 +396,21 @@ namespace Page {
     for (const el of all(root, "*")) { const inside = shadow(el); if (inside) yield* every(css, inside) }
   }
   /** Notes which fields hold secrets now, before the user can make the page show one of them as plain text. */
-  export const markSecrets = (): void => { for (const el of every("input,textarea")) secret(el) }
+  export const markSecrets = (): void => still(() => { for (const el of every("input,textarea")) secret(el) })
 
   const CODE_NAME = /one.?time|\botp\b|engangs|verification.?code|bekræftelses.?kode|\b(2fa|mfa|totp)\b/i
   const ROBOT = /^https:\/\/([^/]+\.)?(recaptcha\.net|google\.com\/recaptcha|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//
   /** What on this page only the user can do. A guess, for the advice in an error; nothing is allowed or refused by it. */
-  export function onlyUser(): "login" | "code" | "robot" | undefined {
+  export const onlyUser = (): "login" | "code" | "robot" | undefined => still(needed)
+  function needed(): "login" | "code" | "robot" | undefined {
     const shown = (el: Element, least = 1) => { const b = box(el); return b.width >= least && b.height >= least && getComputedStyle(el).visibility === "visible" }
     if ([...all(document, "iframe[src]")].some((f) => ROBOT.test((f as HTMLIFrameElement).src) && shown(f, 40)) || [...all(document, ".g-recaptcha,.h-captcha,.cf-turnstile")].some((f) => shown(f, 40))) return "robot"
     const fields = [...all(document, "input")].filter((f): f is HTMLInputElement => f instanceof HTMLInputElement && shown(f) && !matches(f, ":disabled"))
     if (fields.some((f) => attr(f, "autocomplete") === "one-time-code" || digitBox(f) || CODE_NAME.test([attr(f, "name"), attr(f, "id"), spoken(f), labelled(f)].join(" ").replace(/[_-]+/g, " ")))) return "code"
     // Beside many other fields it is a form to fill in, and not what stands in the way.
-    const beside = (f: HTMLInputElement) => fields.filter((x) => x.form === f.form && !/^(checkbox|radio|submit|button|image|reset)$/.test(x.type)).length
-    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password" && beside(f) <= 4) ? "login" : undefined
+    const beside = new Map<HTMLFormElement | null, number>()
+    for (const f of fields) if (!/^(checkbox|radio|submit|button|image|reset)$/.test(f.type)) beside.set(f.form, (beside.get(f.form) ?? 0) + 1)
+    return fields.some((f) => f.type === "password" && attr(f, "autocomplete") !== "new-password" && beside.get(f.form)! <= 4) ? "login" : undefined
   }
 
   // ---- References

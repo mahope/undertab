@@ -66,7 +66,8 @@ namespace Page {
   }
 
   /** As text, since the browser carries no more than so many levels of anything else. Undefined if it is too much. */
-  export function copy(): { title: string; address: string; page: string } | undefined {
+  export const copy = (): { title: string; address: string; page: string } | undefined => still(copied)
+  function copied(): { title: string; address: string; page: string } | undefined {
     let size = 0
     const secrets = hidden()
     const nodes = (parent: Node): Copied[] => {
