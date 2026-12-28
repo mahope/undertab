@@ -39,19 +39,19 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     // A window that gets the focus takes no yes for a second, and a press can be what gives it the focus. Nor does a
     // button that has just moved. So such a press does nothing, and the user presses again. Nothing else may keep a
     // press from being a yes.
-    const lost = [], notYet = (seen) => seen.includes("not yet")
+    const lost = [], notYet = (seen) => seen.includes("not yet"), forNoReason = () => lost.filter(({ seen }) => !seen.includes("focus") && !seen.includes("shown")).length
     const yes = async (page, selector, answer) => {
       const before = await agents()
       for (let tries = 1; ; tries++) {
         await page.until(`document.querySelector(${JSON.stringify(selector)}+':not(:disabled)')`, "a yes that can be pressed")
-        await page.run(`window.seen=[];if(!window.hears){window.hears=1;addEventListener('focus',(e)=>{if(e.target===window)seen.push('focus')},true)}const b=document.querySelector(${JSON.stringify(selector)});new MutationObserver(()=>seen.push(b.disabled?'not yet':'ready')).observe(b,{attributeFilter:['disabled']});b.addEventListener('click',()=>seen.push('click'))`)
+        await page.run(`window.seen=[];if(!window.hears){window.hears=1;addEventListener('focus',(e)=>{if(e.target===window)seen.push('focus')},true);document.addEventListener('visibilitychange',()=>seen.push(document.hidden?'hidden':'shown'))}const b=document.querySelector(${JSON.stringify(selector)});new MutationObserver(()=>seen.push(b.disabled?'not yet':'ready')).observe(b,{attributeFilter:['disabled']});b.addEventListener('click',()=>seen.push('click'))`)
         await page.tap(selector)
         if (await Promise.race([answer.then(() => true), sleep(4000)])) return
         const seen = await page.run("return window.seen")
         if (seen.includes("click")) return // It was heard, and the answer is only slow.
         const had = await agents()
         lost.push({ seen, letIn: JSON.stringify(had) !== JSON.stringify(before) })
-        if (tries === 3 || lost.at(-1).letIn || !notYet(seen)) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
+        if (tries === 3 || lost.at(-1).letIn || !notYet(seen) || forNoReason() > 1) throw new Error(`a press was lost: ${JSON.stringify({ seen, had, page: await page.run("return [document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,400)]") })}`)
       }
     }
     await yes(panel, ".knock .allow.main", call)
@@ -85,7 +85,7 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     same("a press that comes with the focus is no yes: nobody is let in, and the question stays", [await agents(), files(), (await status()).knocks.map((k) => k.agent)], [asked, ["nova.key"], ["orion"]])
     await yes(welcome, "#door .knock .allow.main", over)
     same("the call over MCP goes on too", (await over).error, undefined)
-        await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
+    await welcome.until("document.querySelector('#door').innerText.includes('orion is in')")
     same("and the next call asks nobody", [(await orion.tool("list")).error, (await status()).knocks], [undefined, []])
     orion.stop()
     same("the history says that the user let them in", (await us.tell("history", { limit: 50 })).filter((e) => e.action === "admit").map((e) => [e.by, e.agent]).sort(), [["user", "nova"], ["user", "orion"]])
@@ -102,7 +102,6 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     const sets = newcomer("sirius").text("setup", "--agent", "sirius", "--timeout", "30")
     await knock("sirius"); await yes(panel, ".knock .allow.main", sets)
     const told = await sets
-    same("every press that was lost met a button that was not ready, and let nobody in", lost.filter((l) => l.letIn || !notYet(l.seen)), [])
     if (lost.length) console.error(`presses lost: ${JSON.stringify(lost)}`)
     same("`setup` lets an agent in the same way, and ends with what `doctor` finds", [/The extension answers/.test(told), told.trim().split("\n").slice(-3), files().includes("sirius.key")], [true, (await newcomer("sirius").text("doctor", "--agent", "sirius")).trim().split("\n").slice(-3), true])
     await welcome.until("document.querySelector('#door').innerText.includes('sirius is in')", "the yes from the other window")

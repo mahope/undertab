@@ -14,7 +14,8 @@ async function devtools(lab) {
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
   socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = calls.get(m.id); if (m.method) events.push(m); calls.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
   socket.onclose = () => { for (const { no } of calls.values()) no(new Error("devtools has closed")) }
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${JSON.stringify(params)}`); calls.set(++ids, { ok: (r) => { over(); ok(r) }, no: (e) => { over(); no(e) } }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const over = waiting(`${method} ${params.expression ? params.expression.slice(0, 80) : JSON.stringify(params)}`); // Further in there may be a key.
+    calls.set(++ids, { ok: (r) => { over(); ok(r) }, no: (e) => { over(); no(e) } }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
   return { send, events, close: () => socket.close() }
 }
 
@@ -73,7 +74,12 @@ export async function ours(lab) {
   return {
     page, attach,
     /** The page that opens under the icon or at start, if it is there. */
-    find: async (name) => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)); return t && attach(t.targetId) },
+    find: async (name) => {
+      const found = async () => { const t = (await targets()).find((t) => t.url.startsWith(`${lab.origin}${name}`)), p = t && await attach(t.targetId); await p?.run("return 1"); return p ?? null }
+      const p = await Promise.race([found(), sleep(3000)]) // As in `until`: the tab may have been put in place of another.
+      if (p === undefined) console.error(`${name} did not answer, and is looked for again`)
+      return p ?? undefined
+    },
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },

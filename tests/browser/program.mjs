@@ -7,9 +7,6 @@ import { waiting } from "./lab.mjs"
 
 const windows = process.platform === "win32"
 
-/** Starts the program. While it runs, it is among what the test waits for. */
-const started = (args, options) => { const child = spawn(program, args, options); child.on("close", waiting(`undertab ${args.join(" ")}`)); return child }
-
 /** Saves an agent's key the way a user does. */
 export function saveKey(env, agent) {
   const r = spawnSync(program, ["key", agent.id, "--replace"], { env, input: agent.secret, encoding: "utf8", timeout: 30_000 })
@@ -18,7 +15,7 @@ export function saveKey(env, agent) {
 
 /** Talks to a program as an MCP client does. */
 export async function mcpClient(child) {
-  const waiting = new Map()
+  const asked = new Map()
   let rest = "", ids = 0, said = ""
   child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
   const ended = new Promise((_, no) => child.on("close", (code) => no(new Error(`the server ended with ${code}: ${said.trim().slice(0, 500) || "nothing was said"}`))))
@@ -26,10 +23,10 @@ export async function mcpClient(child) {
   child.stdout.setEncoding("utf8").on("data", (d) => {
     const lines = (rest + d).split("\n")
     rest = lines.pop()
-    for (const m of lines.map((l) => JSON.parse(l))) { waiting.get(m.id)?.(m); waiting.delete(m.id) }
+    for (const m of lines.map((l) => JSON.parse(l))) { asked.get(m.id)?.(m); asked.delete(m.id) }
   })
   const send = (m) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`)
-  const ask = (method, params) => Promise.race([ended, new Promise((r) => { waiting.set(++ids, r); send({ id: ids, method, params }) })])
+  const ask = (method, params) => { const over = waiting(`the MCP server: ${method} ${params?.name ?? ""}`); return Promise.race([ended, new Promise((r) => { asked.set(++ids, r); send({ id: ids, method, params }) })]).finally(over) }
   await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } })
   send({ method: "notifications/initialized" })
   return ask
@@ -37,7 +34,7 @@ export async function mcpClient(child) {
 
 /** `agent` is one of the lab's, and its key is saved where the program looks for it. One without a secret has to ask to be let in, from the `home` where the lab's host saves keys. */
 export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))) {
-  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => started(args, { env, stdio: ["pipe", "pipe", "pipe"] }) // On somebody's computer it would ask them to answer.
+  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "pipe"] }) // On somebody's computer it would ask them to answer.
   if (agent.secret) saveKey(env, agent)
   return {
     /** One command: its value, or `error` with the code. */
@@ -47,7 +44,7 @@ export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirna
       child.stderr.setEncoding("utf8").on("data", (d) => (said += d))
       child.stdout.setEncoding("utf8").on("data", (d) => (out += d))
       child.stdin.end()
-      const code = await new Promise((r) => child.on("close", r))
+      const over = waiting(`undertab ${args.join(" ")}`), code = await new Promise((r) => child.on("close", r)); over()
       let answer
       try { answer = JSON.parse(out) } catch { throw new Error(`undertab ${args[0]} ended with ${code} and no answer: ${`${said}${out}`.trim().slice(0, 500) || "nothing was said"}`) }
       const { ok, value, error } = answer
@@ -55,11 +52,12 @@ export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirna
     },
     /** What one command prints for a reader, answer or error. */
     text: async (...args) => {
-      const child = started(args, { env })
+      const child = spawn(program, args, { env })
       let out = ""
       for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", (d) => (out += d))
       child.stdin.end()
-      await new Promise((r) => child.on("close", r))
+      const over = waiting(`undertab ${args.join(" ")}`)
+      await new Promise((r) => child.on("close", r)); over()
       return out
     },
     /** A server. `tool` gives the text that the model gets, and `error` with the code. */
