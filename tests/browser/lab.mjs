@@ -277,6 +277,19 @@ export function share(lab) { shared = lab; lab.shared = true; lab.reports = [] }
 export async function withLab(kind, options, body) {
   if (shared) return body(shared)
   const lab = await startLab(kind, options)
-  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, (options.limitMs ?? 100_000) * SLOWER)
+  const timer = setTimeout(async () => { console.error(`time limit reached after: ${lab.last}`); await (async () => {
+    const d = globalThis.diag ?? {}, now = Date.now(), s = (t) => ((now - t) / 1000).toFixed(1), read = (f) => { try { return fs.readFileSync(f, "utf8").trim() } catch { return "" } }
+    for (const w of d.sends?.values() ?? []) console.error(`DIAG devtools waits ${s(w.at)}s ${w.method} ${w.what}`)
+    for (const c of d.children ?? []) if (!c.closed) console.error(`DIAG program ${s(c.at)}s exit=${c.exit} ${c.args} | ${read(`/proc/${c.pid}/wchan`)} ${read(`/proc/${c.pid}/stat`).slice(0, 60)} | ${JSON.stringify(c.out.slice(-500))}`)
+    if (!d.send) return
+    const quick = (p) => Promise.race([p.catch((e) => `ERROR ${e.message}`), sleep(3000).then(() => "NO ANSWER")])
+    const all = await quick(d.send("Target.getTargets")); if (!all.targetInfos) return console.error(`DIAG targets ${all}`)
+    for (const t of all.targetInfos.filter((t) => t.type === "page")) {
+      const at = await quick(d.send("Target.attachToTarget", { targetId: t.targetId, flatten: true }))
+      const code = "(async()=>{const st=chrome.runtime?.sendMessage?await Promise.race([chrome.runtime.sendMessage({type:'status'}).then(r=>JSON.stringify(r?.value?.knocks??r)),new Promise(r=>setTimeout(()=>r('worker silent'),2000))]):'';return [document.visibilityState,document.hasFocus(),document.readyState,JSON.stringify(window.seen),st,[...document.querySelectorAll('.knock button')].map(b=>b.textContent+(b.disabled?' off':' on')).join()].join(' ; ')})()"
+      const r = at.sessionId ? await quick(d.send("Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true }, at.sessionId)) : at
+      console.error(`DIAG page ${t.url} ${typeof r === "string" ? r : r.result?.value ?? JSON.stringify(r).slice(0, 200)}`)
+    }
+  })().catch((e) => console.error(`DIAG broke ${e.stack}`)); try { lab.screenshot(`/tmp/lab-${kind}-timeout.png`) } catch {} await lab.stop(); process.exit(2) }, (options.limitMs ?? 100_000) * SLOWER)
   try { return await body(lab) } catch (e) { console.error(`after: ${lab.last}`); throw e } finally { clearTimeout(timer); await lab.stop() }
 }

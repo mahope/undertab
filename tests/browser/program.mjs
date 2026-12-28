@@ -6,6 +6,8 @@ import { HOST as program } from "../host.mjs"
 
 const windows = process.platform === "win32"
 
+const kept = (child, args) => { const e = { args: args.join(" "), pid: child.pid, at: Date.now(), out: "" }; ((globalThis.diag ??= {}).children ??= []).push(e); child.stdout.on("data", (d) => (e.out += d)); child.stderr.on("data", (d) => (e.out += d)); child.on("exit", (c) => (e.exit = c)); child.on("close", () => (e.closed = true)); return child }
+
 /** Saves an agent's key the way a user does. */
 export function saveKey(env, agent) {
   const r = spawnSync(program, ["key", agent.id, "--replace"], { env, input: agent.secret, encoding: "utf8", timeout: 30_000 })
@@ -33,7 +35,7 @@ export async function mcpClient(child) {
 
 /** `agent` is one of the lab's, and its key is saved where the program looks for it. One without a secret has to ask to be let in, from the `home` where the lab's host saves keys. */
 export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirname(lab.portFile), "agent-"))) {
-  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => spawn(program, args, { env, stdio: ["pipe", "pipe", "pipe"] }) // On somebody's computer it would ask them to answer.
+  const env = { ...(windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, APPDATA: home, LOCALAPPDATA: home } : { PATH: process.env.PATH, HOME: home }), UNDERTAB_PORT_FILE: lab.portFile, UNDERTAB_AGENT: agent.id }, start = (args) => kept(spawn(program, args, { env, stdio: ["pipe", "pipe", "pipe"] }), args) // On somebody's computer it would ask them to answer.
   if (agent.secret) saveKey(env, agent)
   return {
     /** One command: its value, or `error` with the code. */
@@ -51,7 +53,7 @@ export function asProgram(lab, agent, home = fs.mkdtempSync(path.join(path.dirna
     },
     /** What one command prints for a reader, answer or error. */
     text: async (...args) => {
-      const child = spawn(program, args, { env })
+      const child = kept(spawn(program, args, { env }), args)
       let out = ""
       for (const from of [child.stdout, child.stderr]) from.setEncoding("utf8").on("data", (d) => (out += d))
       child.stdin.end()

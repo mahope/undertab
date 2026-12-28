@@ -14,7 +14,7 @@ async function devtools(lab) {
   await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error("devtools does not answer")) })
   socket.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (m.method) events.push(m); waiting.delete(m.id); if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result) }
   socket.onclose = () => { for (const { no } of waiting.values()) no(new Error("devtools has closed")) }
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no }); socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++ids, { ok, no, method, what: JSON.stringify(params).slice(0, 260), at: Date.now() }); (globalThis.diag ??= {}).sends = waiting; globalThis.diag.send = send; socket.send(JSON.stringify({ id: ids, method, params, ...(sessionId && { sessionId }) })) })
   return { send, events, close: () => socket.close() }
 }
 
@@ -23,15 +23,7 @@ export async function ours(lab) {
   const attach = async (targetId) => {
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
     const run = async (code) => {
-      const slow = setTimeout(async () => {
-        const all = (await targets()).filter((t) => t.type === "page"), here = all.find((t) => t.targetId === targetId)
-        const now = all.filter((t) => t.url.startsWith(lab.origin + "welcome")), again = []
-        for (const t of now) { const { sessionId: s } = await send("Target.attachToTarget", { targetId: t.targetId, flatten: true }); again.push([t.targetId === targetId ? "the same" : "another", await Promise.race([send("Runtime.evaluate", { expression: "document.visibilityState+' '+document.readyState", returnByValue: true }, s).then((r) => r.result.value), sleep(3000).then(() => "NO ANSWER")])]) }
-        console.error(`HANG ${JSON.stringify({ code: code.slice(0, 90), after: lab.last, targetStillThere: !!here, url: here?.url, pages: all.map((t) => t.url), welcomeNow: again })}`)
-        process.exit(3)
-      }, 12_000)
       const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId)
-      clearTimeout(slow)
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
       return r.result.value
     }
