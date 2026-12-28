@@ -123,7 +123,7 @@ const after = async (selector) => {
   heard.length = 0
   const c = await json("click", tab, "--selector", selector, "--real"); await sleep(500)
   await user("type", WORDS); await user("enter"); await sleep(700)
-  const got = { answer: c.ok ? "ok" : c.error?.code, sent: c.error?.sent ?? c.sent, message: c.error?.message, user: mine_.length - was, keys: heard.filter((h) => h === "key").length, real: heard.filter((h) => h === "real").length, again: heard.filter((h) => h === "again").length, secret: Math.max(0, ...heard.filter((h) => h.startsWith("secret")).map((h) => Number(h.slice(6)))) }
+  const got = { text: mine_.slice(was), answer: c.ok ? "ok" : c.error?.code, sent: c.error?.sent ?? c.sent, message: c.error?.message, user: mine_.length - was, keys: heard.filter((h) => h === "key").length, real: heard.filter((h) => h === "real").length, again: heard.filter((h) => h === "again").length, secret: Math.max(0, ...heard.filter((h) => h.startsWith("secret")).map((h) => Number(h.slice(6)))) }
   await json("close", tab)
   console.error(`SEEN ${kind} ${await running()} ${changed_} ${selector} ${JSON.stringify(got)}`)
   return got
@@ -175,6 +175,9 @@ try {
   await back(); await pressReload(); await sleep(1000)
   // The host that the browser has started is the old one until the browser starts again.
   await end(); await start(); await us.again(); await connected(); await sleep(3000)
+  await back(); await user("type", "abc"); await sleep(500)
+  console.error(`SEEN the user's field after the first new start: ${JSON.stringify(mine_)}`)
+  same("after the update the user's keys come to the user's page", mine_.endsWith("abc"), true)
   // The new program and the new extension, byte for byte what was built.
   const same_ = (f) => fs.readFileSync(path.join(root, f)).equals(fs.readFileSync(path.join(changed, f)))
   same("program and extension are what was built", ["undertab.exe", "extension/tabs.js", "extension/browser.js", "extension/worker.js"].map(same_), [true, true, true, true])
