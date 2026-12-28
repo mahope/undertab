@@ -392,9 +392,10 @@ pub fn Call.late(mut c: Call, now: u64) {
     if !(c.stage is .Idle) && c.answer is .None && now >= c.until { c.lose("no answer came in time") }
 }
 
-/// Gives up a call that has not been sent, and says whether it could.
+/// Gives up a call that the browser has not got, and says whether it could. One that is only sent in part is given up too:
+/// the connection ends with the call, and the host passes on nothing but whole messages.
 pub fn Call.recall(mut c: Call) -> bool {
-    if (c.answer is .Some(_)) || (c.stage is .Sent) { return false }
+    if (c.answer is .Some(_)) || (c.stage is .Sent && (c.cancelled || c.tx.len() == 0)) { return false }
     c.answer = .Some(.Refused { code: "cancelled", message: "", sent: .Some(false), needs: "", steps: .None })
     true
 }

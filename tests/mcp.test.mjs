@@ -177,7 +177,7 @@ test("the model hears of every step that failed or was skipped, and what became 
   await s.stop(); await b.stop()
 })
 
-test("a cancelled request stops the call and is never answered", limit, async () => {
+test("a cancelled request stops the call and is never answered", { ...limit, skip: process.platform === "win32" }, async () => {
   const ends = [], b = await startBrowser({ helper }, async ({ fields, begin, signal }) => {
     if (fields.tab === 9) return { met: true }
     begin(); await new Promise((_, no) => signal.addEventListener("abort", () => { ends.push(signal.reason.message); no(signal.reason) }))
@@ -191,11 +191,15 @@ test("a cancelled request stops the call and is never answered", limit, async ()
     await until(() => ends.length > VERSIONS.indexOf(version))
     // Our own `cancel`, and not that the connection was closed.
     assert.equal(ends.at(-1), "cancelled by the agent")
-    // Cancelled in the same breath, before there is a session.
+    // Cancelled before there is a session: the host says nothing until the server has read it. On a busy machine it
+    // may otherwise read the cancellation after the call has been sent, and then the browser is told.
+    b.host.child.kill("SIGSTOP")
     const hasty = s.call("wait", { tab: 1, for: "load" })
     s.tell("notifications/cancelled", { requestId: hasty.id })
     for (const params of [{ requestId: 999 }, { requestId: null }, { requestId: {} }, {}]) s.tell("notifications/cancelled", params)
     s.tell("notifications/cancelled")
+    await s.read()
+    b.host.child.kill("SIGCONT")
     assert.equal((await s.call("wait", { tab: 9, for: "load" })).result.isError, false)
     await new Promise((r) => setTimeout(r, 200))
     assert.ok(!s.lines.some((l) => [slow.id, hasty.id].includes(JSON.parse(l).id)))

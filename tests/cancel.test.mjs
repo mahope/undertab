@@ -2,7 +2,7 @@
 // one that has its key. What a click does is only counted here.
 import assert from "node:assert/strict"
 import test from "node:test"
-import { key, startBrowser } from "./cli.mjs"
+import { key, printed, startBrowser } from "./cli.mjs"
 import { startServer, until } from "./mcp.mjs"
 
 const limit = { timeout: 30_000, skip: process.platform !== "linux" }, sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -17,11 +17,8 @@ async function heldUp(s, meanwhile) {
   s.child.stdout.resume()
   await long
 }
-/** Tells the server, and waits until it has read it: the blank line after it is more than a pipe has room for. */
-const cancel = async (s, { id }) => {
-  s.tell("notifications/cancelled", { requestId: id })
-  await new Promise((r) => s.child.stdin.write(`${" ".repeat(4_000_000)}\n`, r))
-}
+/** Tells the server, and waits until it has read it. */
+const cancel = async (s, { id }) => { s.tell("notifications/cancelled", { requestId: id }); await s.read() }
 /** The browser, with a click that counts as done after `takes`, unless it is stopped before. */
 async function start(known, takes = 0) {
   const done = [], ends = []
@@ -59,6 +56,30 @@ test("cancelled first, then the browser answers an agent with a key: the click i
   const gone = s.call("click", CLICK)
   await sleep(200) // For the hello to be sent. Without this and the next one the test is easier to pass, never harder.
   await heldUp(s, async () => { await cancel(s, gone); b.host.child.kill("SIGCONT"); await sleep(200) })
+  await over(gone)
+  assert.deepEqual([done, b.seen.map((w) => w.action)], [[], ["list"]])
+})
+
+test("cancelled after the browser's first answer, before the click is written: the click is not made", limit, async () => {
+  const { b, s, done, over } = await start(true), out = s.child.stdout
+  b.host.child.kill("SIGSTOP")
+  const gone = s.call("click", CLICK)
+  await s.ask("ping"); await s.ask("ping") // After the first the server has connected, after the second its hello is written.
+  // The server is held up twice. In between it reads the browser's answer, and is held up again before it writes the click.
+  out.pause()
+  const first = s.ask("ping", {}, "x".repeat(2_000_000)), stop = first.then(() => out.pause())
+  await until(() => out.readableLength)
+  const before = printed.length, second = s.ask("ping", {}, "y".repeat(2_000_000))
+  await s.read()
+  b.host.child.kill("SIGCONT")
+  await until(() => printed.slice(before).some((text) => text.includes('"type":"welcome"')))
+  await sleep(200) // For the browser's answer to get from the host to the server.
+  out.resume()
+  await stop
+  await until(() => out.readableLength)
+  await cancel(s, gone)
+  out.resume()
+  await second
   await over(gone)
   assert.deepEqual([done, b.seen.map((w) => w.action)], [[], ["list"]])
 })
