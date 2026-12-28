@@ -7,6 +7,9 @@ import type { Group } from "./status.js"
 import { ask, begin, button, copyable, fault, fill, follow, h, mark, page, renew, setUp } from "./ui.js"
 import { loadWords, words } from "./words.js"
 
+const ran = [document.visibilityState, document.hasFocus()]
+void chrome.storage.local.set({ diagRan: ran })
+requestAnimationFrame(() => requestAnimationFrame(() => void chrome.storage.local.set({ diagDrawn: [document.visibilityState, innerWidth, innerHeight] })))
 const shortcuts = chrome.commands.getAll().catch(() => [])
 await loadWords()
 const w = words.welcome, s = words.settings, main = document.querySelector("main")!
