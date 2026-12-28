@@ -49,6 +49,7 @@ let mine_ = ""
 const site = http.createServer(async (q, r) => {
   if (q.url.startsWith("/heard")) heard.push(q.url.split("?")[1])
   if (q.url === "/mine") { let t = ""; for await (const d of q) t += d; mine_ = t }
+  if (q.url === "/user") mine_ = ""
   r.writeHead(200, { "content-type": "text/html" }).end(q.url === "/user" ? `<title>mine</title><textarea id=t style="position:fixed;inset:0;width:100%;height:100%"></textarea><script>t.oninput=()=>fetch('/mine',{method:'POST',body:t.value})</script>` : SHOP)
 })
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok))
@@ -110,8 +111,9 @@ const server = async () => {
 const user = (...args) => run(hand, args)
 /** The user clicks in their own page and is then the one who has the keyboard. */
 const back = async () => {
-  await us.inHidden(`const all=await chrome.tabs.query({}),mine=all.find(t=>(t.url||t.pendingUrl||"").endsWith("/user"));for(const t of all)if((t.url||"").includes("welcome.html"))await chrome.tabs.remove(t.id);if(mine)await chrome.tabs.update(mine.id,{active:true,...(mine.title!=="mine"&&{url:mine.url})});else await chrome.tabs.create({url:${JSON.stringify(url("/user"))},active:true})`)
-  await sleep(1000); await user("click", "600", "450"); await sleep(400)
+  await us.inHidden(`const all=await chrome.tabs.query({}),mine=all.find(t=>(t.url||t.pendingUrl||"").endsWith("/user"));for(const t of all)if((t.url||"").includes("welcome.html"))await chrome.tabs.remove(t.id);if(mine)await chrome.tabs.update(mine.id,{active:true,...(mine.title!=="mine"&&{url:${JSON.stringify(url("/user"))}})});else await chrome.tabs.create({url:${JSON.stringify(url("/user"))},active:true})`)
+  await until(async () => us.inHidden("const [t]=await chrome.tabs.query({active:true});return t.title==='mine'&&t.status==='complete'"), "the user's page", 10_000)
+  await sleep(700); await user("click", "600", "450"); await sleep(400)
 }
 const WORDS = "secret word"
 /** A real click by the agent, and then the user goes on typing. What did each of the two pages get? */
