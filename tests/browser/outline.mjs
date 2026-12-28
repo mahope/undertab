@@ -113,6 +113,11 @@ const out = await withLab(kind, {}, async (lab) => {
   same("5000 lines that fade in are all told", [r.outline?.split("\n").length, r.unfinished], [5000, undefined])
   await a.ask({ do: "close", tab })
 
+  tab = await open("/two-labels")
+  r = await a.ask({ do: "read", tab })
+  same("a field with one label in another is hidden by what either says", [r.outline?.includes("1234"), r.outline?.match(/\(hidden\)/g)?.length], [false, 2])
+  await a.ask({ do: "close", tab })
+
   // What a field is called and whether it is one of many small ones is looked up once, and not for each. Twice as many take twice as long.
   for (const [path, lines, selector, answer] of [["/many-fields?n=8000", 8000, "input[value=v7999]", '[*] textbox "Name 7999" = "v7999"'], ["/many-digits?n=20000", 20000, "[value=x]", "not_found"]]) {
     tab = await open(path)
