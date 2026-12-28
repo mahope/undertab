@@ -64,7 +64,7 @@ test("cancelled after the browser's first answer, before the click is written: t
   const { b, s, done, over } = await start(true), out = s.child.stdout
   b.host.child.kill("SIGSTOP")
   const gone = s.call("click", CLICK)
-  await sleep(200) // For the hello to be sent.
+  await s.ask("ping"); await s.ask("ping") // After the first the server has connected, after the second its hello is written.
   // The server is held up twice. In between it reads the browser's answer, and is held up again before it writes the click.
   out.pause()
   const first = s.ask("ping", {}, "x".repeat(2_000_000)), stop = first.then(() => out.pause())
