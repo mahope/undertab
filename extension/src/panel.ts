@@ -73,7 +73,7 @@ function soon(p: Asked): HTMLElement {
       h("h2", { id: title }, w.title(p.agent, p.action)),
       h("p", { className: "subject" }, p.text || p.name ? theirs(p.text || p.name, 160) : h("span", { className: "ours" }, p.action === "Submit" ? words.ask.form : words.ask.noText)),
       to && to !== p.site && h("p", { className: "warn" }, ...fill(sends ? words.ask.elsewhere.form : words.ask.elsewhere.link, { site: host(to) })),
-      p.files && h("dl", {}, row(words.ask.files, theirs(p.files, 400))),
+      (p.context || p.files) && h("dl", {}, p.context && row(words.ask.context, theirs(p.context, 240)), p.files && row(words.ask.files, theirs(p.files, 400))),
       h("div", { className: "buttons pair" }, stop), left)))
     soons.set(p.ask, it = { el, left })
   }

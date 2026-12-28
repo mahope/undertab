@@ -52,9 +52,9 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   same("the agent can go on with other things", said(await a.ask({ do: "read", tab })), "ok")
 
   // Others who can end it, and a page that uses the time.
-  const ended = async (name, between, want) => {
+  const ended = async (name, between, want, selector = "#delete") => {
     await fresh()
-    const call = click("#delete", { id: name.slice(0, 40) }), p = await next()
+    const call = click(selector, { id: name.slice(0, 40) }), p = await next()
     await between(p, name.slice(0, 40))
     const r = await call
     await sleep(Math.max(0, p.until + 300 - Date.now()))
@@ -63,6 +63,8 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await ended("cancelled by the agent", (p, id) => a.must({ do: "cancel", call: id }), "cancelled")
   await ended("the button has got another text", () => inPage("del.textContent='Delete everything'"), "approval_void")
   await ended("another button has taken its place", () => inPage("const n=del.cloneNode(true);n.onclick=()=>report('hit',{id:'other'});del.replaceWith(n)"), "approval_void")
+  await ended("the amount in the form has changed", () => inPage("amount.value='900'"), "approval_void", "#buy")
+  await ended("the box around it asks about something else", () => inPage("box.firstElementChild.textContent='This empties your account.'"), "approval_void", "#sure")
   await ended("the user has it ask from now on", () => us.tell("setFinals", { id: a.id, finals: "AskFirst" }), "approval_void")
   await us.tell("setFinals", { id: a.id, finals: "OnItsOwn" })
   await ended("the user closes the site", () => us.tell("setSite", { site: "localhost", closed: true }), "blocked_site")
@@ -71,6 +73,13 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await us.tell("resume")
   await ended("the user pauses the agent", () => us.tell("pauseAgent", { id: a.id }), "agent_paused")
   await us.tell("resumeAgent", { id: a.id })
+
+  // A clock in the box around it goes on.
+  await fresh(); await inPage("box.firstElementChild.textContent='This cannot be undone. Your seat is kept for 4:59'")
+  call = click("#sure"); p = await next()
+  same("the user sees what the box around it says", p.context.includes("This cannot be undone"), true)
+  await inPage("box.firstElementChild.textContent='This cannot be undone. Your seat is kept for 4:57'")
+  same("a clock in the box does not end it", [said(await call), await hits()], ["ok", ["sure"]])
 
   // In steps, and with a time limit that is shorter than the pause.
   await fresh(); from = Date.now()

@@ -14,7 +14,7 @@ export const da: Words = {
   notice: {
     ask: (agent, site) => `${agent} beder om lov på ${site}`,
     soon: (agent, site) => `${agent} er lige ved at gøre noget på ${site}`,
-    soonBody: (action, text) => `${{ Click: "Klik", Check: "Ændring", Submit: "Send formularen", Upload: "Upload af filer", Download: "Download af en fil" }[action]}${text ? `: »${text}«` : ""}. Det sker om tre sekunder.`,
+    soonBody: (action, text, around) => `${{ Click: "Klik", Check: "Ændring", Submit: "Send formularen", Upload: "Upload af filer", Download: "Download af en fil" }[action]}${text ? `: »${text}«` : ""}${around ? `. Omkring den står: »${around}«` : ""}. Det sker om tre sekunder.`,
     askBody: (action, text) => `${{ Click: "Klik", Check: "Ændring", Submit: "Send formularen", Upload: "Upload af filer", Download: "Download af en fil" }[action]}${text ? `: »${text}«` : ""}. Åbn Undertab for at svare.`,
     knock: (agent) => `${agent} vil bruge denne browser`, knockBody: "Åbn Undertab for at svare. Sig kun ja, hvis du lige har bedt en agent om noget.",
     user: (agent, site) => `${agent} har brug for dig${site ? ` på ${site}` : ""}`,
@@ -75,7 +75,7 @@ export const da: Words = {
     reasons: {
       always_asks: "Det bliver der altid spurgt om.", final_word: "Teksten tyder på, at den køber, sender, sletter eller offentliggør noget.", final_target: "Adressen tyder på, at den køber, sender, sletter eller offentliggør noget.",
       final_context: "Boksen omkring den handler om noget, der ikke kan fortrydes.", changed_form: "Den sender en formular, der er udfyldt eller ændret.", no_label: "Den har ingen tekst, der siger, hvad den gør.",
-      unplaced: "Undertab kan ikke se, hvad den gør.", unnamed_image: "Den viser et billede uden navn.", loose_changes: "Der er ændret felter på siden, og den kan sende dem.",
+      hidden_signs: "Dens tekst har tegn i sig, som ingen kan se.", price: "Der står en pris på den.", unplaced: "Undertab kan ikke se, hvad den gør.", unnamed_image: "Den viser et billede uden navn.", loose_changes: "Der er ændret felter på siden, og den kan sende dem.",
     },
   },
   soon: {
@@ -95,7 +95,7 @@ export const da: Words = {
     text: (agent) => `Du gav fanen tilbage, men ${agent} ventede ikke. Skriv til den, at den kan gå videre. Den finder selv fanen.`,
   },
   finals: {
-    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Før det venter den tre sekunder, så du kan stoppe den. Ellers hører du kun fra den, når den ikke kan komme videre uden dig." },
+    OnItsOwn: { title: "Spørg aldrig", text: "Klarer hele opgaven selv, også når den køber, sender, sletter eller offentliggør. Når Undertab kan se, at det er på vej, venter den tre sekunder, så du kan stoppe den. Undertab ser ikke det hele. Ellers hører du kun fra den, når den ikke kan komme videre uden dig." },
     AskFirst: { title: "Spørg først", text: "Venter på dit ja, før den køber, sender, sletter eller offentliggør noget." },
   },
   settings: {
@@ -167,7 +167,7 @@ export const da: Words = {
     step: (n, of) => `Trin ${n} af ${of}`,
     title: "Må agenter gøre ting færdige uden dig?", lead: "Agenter bruger denne browser med dine logins, i deres egne faner under dine. Køb, afsendelse, sletning og offentliggørelse kan ikke fortrydes.",
     finals: {
-      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du har kun tre sekunder til at stoppe det.",
+      OnItsOwn: "Den gør hele opgaven færdig og giver dig kun en fane, når den ikke kan komme videre uden dig, for eksempel ved et login. Men hvis en side narrer den, kan den købe, sende eller slette på alle websteder, der er åbne for den, og du har højst tre sekunder til at stoppe det.",
       AskFirst: "Den venter hver gang, til du har sagt ja, så en fejl kan stoppes, før den sker. Men arbejdet står stille, til du svarer, og den spørger ikke om det, der ser harmløst ud.",
     },
     finalsNone: "Hvis du ikke vælger, spørger agenter først. Du kan ændre det for hver agent senere.",

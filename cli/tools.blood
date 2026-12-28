@@ -288,7 +288,7 @@ pub fn advice(code: str) -> str {
         "too_many_knocks" => "Other agents wait to be let in. Tell the user to answer them in the browser, and make the call again then."
         "ask_expired" => "The user did not answer. Find out whether they are there before you try again."
         "too_many_asks" => "Five of your questions wait for the user already. Wait until one is answered."
-        "approval_void" => "The page or the button changed while the user decided. Read the page, and make the call again only if it still makes sense."
+        "approval_void" => "The page or the button changed while the user decided, or in the three seconds before it was done. Read the page, and make the call again only if it still makes sense."
         "with_user" => "The user has this tab. Wait for it with `wait` and `for: \"user\"`, or do something else meanwhile."
         "foreign_tab" => "This is not one of your tabs. `list` shows them, and `open` makes a new one."
         "malformed" | "not_web" => "Give a full web address with https://, or name the element or the file."

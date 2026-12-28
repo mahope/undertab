@@ -62,6 +62,9 @@ pub enum Why {
     FinalContext
     ChangedForm
     NoLabel
+    /// Characters nobody sees, which may split a word that would have been known.
+    HiddenSigns
+    Price
     /// Not known to be harmless.
     Unplaced
     UnnamedImage
@@ -229,7 +232,7 @@ priv fn words_ask(t: Target) -> Option<Why> {
     // The text and the accessible name. What is said of a harmless label must hold for both.
     let labels: Vec<str> = []
     for label in [words(t.text), words(t.name)] { if !is_blank(label) { labels.push(label.clone()) } }
-    if hides_something(t.text) || hides_something(t.name) { return .Some(.Unplaced) }
+    if hides_something(t.text) || hides_something(t.name) { return .Some(.HiddenSigns) }
 
     let is_link = (t.kind is .Link) && leads_somewhere(t.href)
     let describes = is_link && all(labels, { l => starts_with_any(l, ABOUT_FIRST) })
@@ -263,7 +266,7 @@ priv fn words_ask(t: Target) -> Option<Why> {
     if asks_to_keep(t, context) && !all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) }) { return .Some(.FinalContext) }
 
     if is_link || t.kind is .Summary { return .None }
-    if labels.is_empty() { return .Some(.NoLabel) }
+    if labels.is_empty() { return .Some(if has_price(t.text) || has_price(t.name) { .Price } else { .NoLabel }) }
     if t.kind is .Tab || is_search(t.form) { return .None }
     // In a form it is sent with the rest. Outside one it may take effect at once.
     if t.kind is .Toggle {
@@ -271,7 +274,7 @@ priv fn words_ask(t: Target) -> Option<Why> {
         return if all(labels, { l => is_any(l, HARMLESS_WHEN_KEEPING) || (is_blank(without(l, SWITCHED))) }) { .None } else { .Some(.Unplaced) }
     }
     // `Add to basket 249 kr.` buys nothing yet.
-    if (has_price(t.text) || has_price(t.name)) && !all(labels, { l => is_into_basket(l) }) { return .Some(.Unplaced) }
+    if (has_price(t.text) || has_price(t.name)) && !all(labels, { l => is_into_basket(l) }) { return .Some(.Price) }
     if !joins_harmless(t.text, true) || !joins_harmless(t.name, is_blank(words(t.text))) { return .Some(.Unplaced) }
     if all(labels, { l => is_harmless(l) }) { .None } else { .Some(.Unplaced) }
 }

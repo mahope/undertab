@@ -6,7 +6,7 @@ import { test } from "node:test"
 globalThis.chrome ??= { runtime: { getURL: (p) => p }, tabs: {}, storage: { local: {} } }
 const { decide } = await import("../extension/dist/acts.js"), { Pauses, PAUSE_MS } = await import("../extension/dist/pauses.js"), { Failure } = await import("../extension/dist/calls.js")
 
-const button = (text, more = {}) => ({ element: "e1", kind: "Button", text, name: "", href: "", form: "None", context: "", ...more })
+const button = (text, more = {}) => ({ element: "e1", kind: "Button", text, name: "", href: "", form: "NoForm", context: "", ...more })
 const seen = (text = "Send", { action = "Click", document = "d1", page = "p1", target = {} } = {}) => ({ place: ["https://shop.example/"], token: "t", deed: { agent: "nova", action, tab: 1, document, touches: ["https://shop.example/"], target: button(text, target), page, detail: "" } })
 const FINAL = { AllowFinal: { why: "FinalWord" } }
 
@@ -24,7 +24,7 @@ function start({ looks = [seen()], decisions = [FINAL], ms = 60, careful = false
   return { done, pauses, log, work, changes, cancel: () => stop.abort(new Failure("cancelled", "cancelled by the agent")) }
 }
 const code = async (done) => done.then(() => "ok", (e) => e.code ?? String(e))
-const open = async ({ pauses }) => { while (!pauses.list().length) await new Promise((r) => setTimeout(r, 1)); return pauses.list()[0] }
+const open = async ({ pauses, done }) => { let over; done.then(() => { over = true }, () => { over = true }); while (!pauses.list().length && !over) await new Promise((r) => setTimeout(r, 1)); return pauses.list()[0] }
 
 test("three seconds", () => assert.equal(PAUSE_MS, 3000))
 
@@ -64,7 +64,7 @@ test("the tab closes meanwhile", async () => {
 test("what has become something else is not done", async () => {
   for (const [name, now] of Object.entries({
     "another text": seen("Delete all"), "another page": seen("Send", { document: "d2" }), "another element": seen("Send", { target: { element: "e2" } }),
-    "another address": seen("Send", { target: { href: "https://other.example/" } }), gone: new Failure("not_found", "gone"),
+    "another field in the form": seen("Send", { page: "p2" }), "another question around it": seen("Send", { target: { context: "Delete the account?" } }), "another address": seen("Send", { target: { href: "https://other.example/" } }), gone: new Failure("not_found", "gone"),
   })) {
     const c = start({ looks: [seen(), now], ms: 5 })
     assert.equal(await code(c.done), "approval_void", name)
@@ -73,7 +73,7 @@ test("what has become something else is not done", async () => {
 })
 
 test("a clock beside the button does not stop it", async () => {
-  const c = start({ looks: [seen("Pay", { target: { context: "Your seats are kept for 4:59" } }), seen("Pay", { page: "p2", target: { context: "Your seats are kept for 4:56" } })], ms: 5 })
+  const c = start({ looks: [seen("Pay", { target: { context: "Your seats are kept for 4:59" } }), seen("Pay", { target: { context: "Your seats are kept for 4:56" } })], ms: 5 })
   assert.equal(await code(c.done), "ok")
 })
 
@@ -96,11 +96,14 @@ test("a button that is only not known waits for nothing, unless something was wr
     const c = start({ looks: [seen("Go", { action, target: more })], decisions: [{ AllowFinal: { why } }], ms: 5 })
     return [await code(c.done), c.log.some((l) => l.startsWith("user_may_stop")), c.work.note.decision]
   }
+  const form = (changed) => ({ form: { Form: { method: "post", address: "https://shop.example/", changed, search: false, password: false } } })
   for (const why of ["NoLabel", "Unplaced", "UnnamedImage"]) {
-    assert.deepEqual(await one(why, { loose_changes: false }), ["ok", false, "final"], why)
-    assert.deepEqual(await one(why, { loose_changes: true }), ["ok", true, "final"], why)
+    for (const nothing of [{ loose_changes: false }, form(false)]) assert.deepEqual(await one(why, nothing), ["ok", false, "final"], why)
+    for (const written of [{ loose_changes: true }, form(true)]) assert.deepEqual(await one(why, written), ["ok", true, "final"], why)
   }
-  for (const why of ["AlwaysAsks", "FinalWord", "FinalTarget", "FinalContext", "ChangedForm", "LooseChanges"]) assert.deepEqual(await one(why, { loose_changes: false }, "Submit"), ["ok", true, "final"], why)
+  // What it says is harmless.
+  assert.deepEqual(await one("LooseChanges", { loose_changes: true }), ["ok", false, "final"])
+  for (const why of ["AlwaysAsks", "FinalWord", "FinalTarget", "FinalContext", "ChangedForm", "HiddenSigns", "Price"]) assert.deepEqual(await one(why, { loose_changes: false }, "Submit"), ["ok", true, "final"], why)
 })
 
 test("numbers are not used again after a restart", async () => {
@@ -117,9 +120,9 @@ test("the notification has a button that stops it, and makes no sound", async ()
   const pressed = [], made = [], gone = [], on = {}, hear = (name) => ({ addListener: (f) => { on[name] = f } }), action = new Proxy({}, { get: () => () => {} })
   Object.assign(chrome, { action, notifications: { onButtonClicked: hear("button"), onClicked: hear("body"), getAll: async () => ({}), create: async (id, how) => { made.push([id, how]) }, clear: async (id) => { gone.push(id) } } })
   const { Notices } = await import("../extension/dist/notices.js"), notices = new Notices({ halt: (id) => pressed.push(id) })
-  const now = { stopped: false, agents: [], questions: [], handovers: [], unheard: [], knocks: [], pauses: [{ ask: 41, agent: "nova", site: "shop.example", action: "Click", text: "Buy now", name: "" }] }
+  const now = { stopped: false, agents: [], questions: [], handovers: [], unheard: [], knocks: [], pauses: [{ ask: 41, agent: "nova", site: "shop.example", action: "Click", text: "Buy now", name: "", context: "Your cart" }] }
   notices.show(now); notices.show(now)
-  assert.deepEqual(made.map(([id, how]) => [id, how.title, how.message, how.silent, how.buttons]), [["soon:41", "nova is about to act on shop.example", "Click “Buy now”. It goes on in three seconds.", true, [{ title: "Stop this" }]]])
+  assert.deepEqual(made.map(([id, how]) => [id, how.title, how.message, how.silent, how.buttons]), [["soon:41", "nova is about to act on shop.example", "Click “Buy now”. Around it: “Your cart”. It goes on in three seconds.", true, [{ title: "Stop this" }]]])
   on.button("soon:41", 0)
   assert.deepEqual(pressed, [41])
   notices.show({ ...now, pauses: [] })

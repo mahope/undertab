@@ -37,7 +37,7 @@ export interface Deed {
   page: string
   detail: string
 }
-export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "Unplaced" | "UnnamedImage" | "LooseChanges"
+export type Why = "AlwaysAsks" | "FinalWord" | "FinalTarget" | "FinalContext" | "ChangedForm" | "NoLabel" | "HiddenSigns" | "Price" | "Unplaced" | "UnnamedImage" | "LooseChanges"
 export type Refusal =
   | "Stopped" | "UnknownAgent" | "AgentExpired" | "AgentPaused" | "ForeignTab" | "WithUser" | "Malformed" | "NotWeb" | "BlockedSite" | "OutsideSites"
   | "ReadOnly" | "ScriptOff" | "UseDownload" | "TooManyAsks" | "ApprovalVoid" | "NotNecessary"
