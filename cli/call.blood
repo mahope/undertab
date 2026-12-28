@@ -320,7 +320,8 @@ priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock, std.sys.Env, 
         .Result(answer) => c.answer = .Some(answer)
         .Waiting { reason, ms } => {
             // Once, or once for each step, or a false host could keep the call open for ever.
-            if c.asked < (if c.request.action == "steps" { STEPS_MAX } else { 1 }) {
+            // One that is cancelled has its three seconds, whatever the extension still says.
+            if !c.cancelled && c.asked < (if c.request.action == "steps" { STEPS_MAX } else { 1 }) {
                 c.asked += 1
                 c.waits = .Some(reason)
                 c.until = std.sys.Clock.now() + if c.request.is_for_user() { NO_LIMIT_NS } else { (std.num.min(ms, USER_MS) + c.request.timeout_ms) * 1_000_000 + GRACE_NS }
