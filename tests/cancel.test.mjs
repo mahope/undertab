@@ -2,7 +2,7 @@
 // one that has its key. What a click does is only counted here.
 import assert from "node:assert/strict"
 import test from "node:test"
-import { key, startBrowser } from "./cli.mjs"
+import { key, printed, startBrowser } from "./cli.mjs"
 import { startServer, until } from "./mcp.mjs"
 
 const limit = { timeout: 30_000, skip: process.platform !== "linux" }, sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -69,10 +69,11 @@ test("cancelled after the browser's first answer, before the click is written: t
   out.pause()
   const first = s.ask("ping", {}, "x".repeat(2_000_000)), stop = first.then(() => out.pause())
   await until(() => out.readableLength)
-  b.host.child.kill("SIGCONT")
-  const second = s.ask("ping", {}, "y".repeat(2_000_000))
+  const before = printed.length, second = s.ask("ping", {}, "y".repeat(2_000_000))
   await s.read()
-  await sleep(200) // For the browser's answer to get there.
+  b.host.child.kill("SIGCONT")
+  await until(() => printed.slice(before).some((text) => text.includes('"type":"welcome"')))
+  await sleep(200) // For the browser's answer to get from the host to the server.
   out.resume()
   await stop
   await until(() => out.readableLength)
