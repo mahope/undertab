@@ -1,6 +1,7 @@
 // Whose the user's keys are after an agent has asked for a click with the browser's own input, on a site where the user
 // has turned it on. The user goes on typing in their own page. node keys.mjs <vivaldi|chrome>
-import { load, report, said, sleep, withLab } from "./lab.mjs"
+import { load, report, said, sleep, until, withLab } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
 import { serve } from "./own-site.mjs"
 
 const [kind] = process.argv.slice(2), WORDS = "secret word", VIVALDI = kind === "vivaldi", told = []
@@ -10,11 +11,22 @@ form.onsubmit=(e)=>{e.preventDefault();fetch("/told?submit")};onclick=(e)=>{if(e
   "/told": (u) => { told.push(u.search.slice(1)); return "ok" },
 })
 
-const out = await withLab(kind, {}, async (lab) => {
+const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), { x } = lab, cases = {}, users = () => lab.site.user.value
   await a.must({ do: "real_clicks", sites: ["shop.test"] })
+  /** The user presses in their own field, and has the keyboard from there on. Without that, nothing here would say anything. */
+  const { tab: first } = await a.must({ do: "first_tab" })
+  const back = async () => {
+    for (let i = 0; i < 6; i++) {
+      lab.site.user.focused = false
+      x("mousemove", ...lab.field, "click", "1")
+      if (await until(() => lab.site.user.focused, "", 1000).catch(() => false)) return
+      await a.must({ do: "show", tab: first }); await sleep(500)
+    }
+    throw new Error("the user cannot get the keyboard")
+  }
   for (const [name, selector] of [["a button", "#b"], ["a text field", "#text"], ["a password field", "#pass"], ["the button of a form", "#send"]]) {
-    x("mousemove", ...lab.field, "click", "1"); await sleep(400)
+    await back()
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/page") }), before = users()
     told.length = 0
     const r = await a.ask({ do: "click", tab, selector, real: true })
@@ -26,6 +38,13 @@ const out = await withLab(kind, {}, async (lab) => {
     const plain = await a.ask({ do: "click", tab, selector })
     cases[`${name}: an ordinary click works`] = { pass: !plain.error, answer: said(plain) }
     await a.ask({ do: "close", tab })
+  }
+  if (VIVALDI) {
+    // An agent that asks first: the user is not asked about what cannot be done.
+    const us = await ours(lab), { tab } = await a.must({ do: "open", url: site.at("shop.test", "/page") })
+    await us.tell("setFinals", { id: a.id, finals: "AskFirst" })
+    const r = await a.ask({ do: "click", tab, selector: "#b", real: true, timeoutMs: 5000 }), { questions } = await us.tell("status")
+    cases["the user is not asked about a click that is never made"] = { pass: r.error === "not_supported" && !questions.length, answer: said(r), questions: questions.length }
   }
   return { kind, version: lab.version, load: load(), cases }
 })
