@@ -332,14 +332,16 @@ namespace Page {
     }
     return known.get(id) ?? []
   }
-  const labelled = (el: Element): string => {
-    if (el instanceof HTMLFormElement || !("labels" in el)) return ""
+  /** Those around it and those that name it, also if a page has more than one. */
+  export function labelsOf(el: Element): Element[] {
+    if (el instanceof HTMLFormElement || !("labels" in el)) return []
     // `el.labels` walks the whole document for every element: seven seconds on a page with 9,000 buttons.
     const id = attr(el, "id"), root = rootOf(el), found: Element[] = []
-    for (let at = up(el); at; at = up(at)) if (at instanceof HTMLLabelElement) { if (at.control === (el as Element)) found.push(at); break }
+    for (let at = up(el); at; at = up(at)) if (at instanceof HTMLLabelElement && at.control === (el as Element)) found.push(at)
     if (id && (root instanceof Document || root instanceof ShadowRoot)) found.push(...labelsFor(root, id).filter((l) => !found.includes(l)))
-    return clean(found.map((l) => textOf(l)).join(" "))
+    return found
   }
+  const labelled = (el: Element): string => clean(labelsOf(el).map((l) => textOf(l)).join(" "))
   /** Every name it goes by, the one to show first. A page can give a button one text and another label. */
   export function names(el: Element): { all: string[]; images: string[]; text: string } {
     const images: string[] = [], button = el instanceof HTMLInputElement && BUTTON_TYPES.has(el.type)
