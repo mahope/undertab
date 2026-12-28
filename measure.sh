@@ -9,7 +9,7 @@ export VIVALDI=/opt/vivaldi/vivaldi CHROME_FOR_TESTING=$HOME/chrome-linux64/chro
 ( source scripts/env.sh && scripts/build.sh ) >out/build.txt 2>&1 || { tail -40 out/build.txt; exit 1; }
 source scripts/env.sh 2>/dev/null; set +e
 (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
-show() { for r in build/results/*.json; do jq -c --arg n "$(basename $r .json)" '.cases//{}|to_entries[]|select(.value.pass==false)|[$n,.key,.value]' $r 2>/dev/null | cut -c1-900; jq -c --arg n "$(basename $r .json)" 'select(.user.untouched==false)|[$n,"USER",.user]' $r 2>/dev/null | cut -c1-600; done; for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -5 $r | cut -c1-400; }; done; }
+show() { for r in build/results/*.json; do jq -c --arg n "$(basename $r .json)" '.cases//{}|to_entries[]|select(.value.pass==false)|[$n,.key,.value]' $r 2>/dev/null | cut -c1-900; jq -c --arg n "$(basename $r .json)" 'select(.user.untouched==false)|[$n,"USER",.user]' $r 2>/dev/null | cut -c1-600; done; for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -5 $r | cut -c1-2500; }; done; }
 case "$1" in
   h*)
     for i in $(seq 16); do node tests/browser/knock.mjs chrome first >/dev/null 2>&1 & s=$(date +%s); timeout 130 node tests/browser/knock.mjs vivaldi first >out/$i.json 2>out/$i.err; c=$?; echo "RUN $i exit=$c $(( $(date +%s) - s ))s"; grep -E "HANG|time limit|after:|opened again" out/$i.err | cut -c1-900; sleep 1; done; exit 0;;
