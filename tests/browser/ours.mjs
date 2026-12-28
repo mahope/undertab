@@ -82,7 +82,7 @@ export async function ours(lab) {
     },
     /** The page of the first time. Where the browser has just started on a new computer, Vivaldi now and then loses the
         tab that the extension opened, and the extension opens it again after 20 seconds. */
-    first: () => until(() => us.find("welcome.html"), "the first page", 45_000),
+    first: () => until(() => us.find("welcome.html"), "the first page", 60_000),
     targets,
     /** Ends the worker as the browser does when it has been idle. The next event starts another. */
     stopWorker: async () => { hidden ??= await page("panel.html#test"); await hidden.send("ServiceWorker.enable"); await hidden.send("ServiceWorker.stopAllWorkers") },
