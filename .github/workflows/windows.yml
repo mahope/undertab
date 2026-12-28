@@ -1,6 +1,6 @@
-# Tries the guide for updating by hand, with the package that was made before, in an ordinary window.
+# Tries what the guide says about real clicks, with the package that was made before, in an ordinary window.
 name: Windows
-on: { push: { branches: ["windows/self"] } }
+on: { push: { branches: ["windows/self-clicks"] } }
 permissions: { contents: read, actions: read }
 env: { MADE: "52215421309", VIVALDI: 8.3.4191.64, CHROME: 159.0.8154.112, GH_TOKEN: "${{ github.token }}" }
 jobs:
@@ -40,5 +40,8 @@ jobs:
         timeout-minutes: 12
         shell: pwsh
         run: |
-          node tests/browser/self.mjs ${{ matrix.browser }} made/${{ matrix.from }} package.zip "$PWD\plain.exe"
+          node tests/browser/self-clicks.mjs ${{ matrix.browser }} made/${{ matrix.from }} package.zip "$PWD\plain.exe"
           exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: "pictures-${{ matrix.browser }}-${{ matrix.from }}", path: pictures, retention-days: 7 }
