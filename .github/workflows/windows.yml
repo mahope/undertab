@@ -9,6 +9,7 @@ on:
     branches: ["windows/**"]
 permissions:
   contents: read
+  actions: read
 env:
   # The version before, which the update is tried from.
   BEFORE: ed515391d3679383616aa17a4905e386b706ea6e
@@ -124,13 +125,47 @@ jobs:
       - name: Let an agent in over ssh, and shut it out again
         timeout-minutes: 7
         run: node tests/browser/ssh.mjs ${{ matrix.browser }} made/ready
-  ready:
-    needs: [cut, update, ssh]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  keys:
+    needs: link
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env: { GH_TOKEN: "${{ github.token }}" }
+    strategy: { fail-fast: false, matrix: { browser: [vivaldi, chrome] } }
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: linked, path: made }
-      - run: cd made/ready && sha256sum --quiet -c FILES.txt && cat VERSION.txt
+      - name: Get 0.0.5, and make the programs for an ordinary window and for the user's hands
+        shell: pwsh
+        run: |
+          curl.exe -sSL --fail -H "Authorization: Bearer $env:GH_TOKEN" -o package.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18017514992/zip"
+          if ((Get-FileHash package.zip).Hash -ne 'FC7128497DEDF4FED4D23A96B67DBF8B1EA6C27C58AB47C50E09BA7E59973467') { Write-Output 'another package'; exit 1 }
+          Expand-Archive package.zip now
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:plain.exe self\plain.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:user.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll self\user.cs
+          Get-Content made\ready\VERSION.txt
+          exit $LASTEXITCODE
+      - name: Get the browser
+        shell: pwsh
+        run: |
+          if ('${{ matrix.browser }}' -eq 'vivaldi') {
+            choco install vivaldi --version $env:VIVALDI -y --no-progress
+            $program = Get-ChildItem "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          } else {
+            npx --yes @puppeteer/browsers@2.13.2 install "chrome@$env:CHROME" --path chrome
+            $program = Get-ChildItem chrome -Recurse -Filter chrome.exe | Select-Object -First 1
+          }
+          if (-not $program) { exit 1 }
+          "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
+          $program.VersionInfo.ProductVersion
+      - name: Whose the user's keys are, before and after the update
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          node tests/browser/self-keys.mjs ${{ matrix.browser }} now made\ready "$PWD\plain.exe" "$PWD\user.exe"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: undertab-windows-ready, path: made/ready, retention-days: 7, include-hidden-files: true }
+        if: always()
+        with: { name: "pictures-${{ matrix.browser }}", path: pictures, retention-days: 7 }
