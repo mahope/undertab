@@ -17,11 +17,8 @@ async function heldUp(s, meanwhile) {
   s.child.stdout.resume()
   await long
 }
-/** Tells the server, and waits until it has read it: the blank line after it is more than a pipe has room for. */
-const cancel = async (s, { id }) => {
-  s.tell("notifications/cancelled", { requestId: id })
-  await new Promise((r) => s.child.stdin.write(`${" ".repeat(4_000_000)}\n`, r))
-}
+/** Tells the server, and waits until it has read it. */
+const cancel = async (s, { id }) => { s.tell("notifications/cancelled", { requestId: id }); await s.read() }
 /** The browser, with a click that counts as done after `takes`, unless it is stopped before. */
 async function start(known, takes = 0) {
   const done = [], ends = []
