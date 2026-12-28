@@ -13,6 +13,8 @@ import { asProgram } from "./program.mjs"
 
 const [kind, part = "first"] = process.argv.slice(2)
 const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distrusted: part === "host" }, async (lab) => {
+  const untouched = part === "first" && process.env.ARM === "untouched"
+  if (untouched) await sleep(32_000)
   const { site } = lab, us = await ours(lab), cases = {}, url = (path) => `http://shop.test:${site.port}${path}`
   const same = (name, got, want, all = cases) => { const pass = JSON.stringify(got) === JSON.stringify(want); all[lab.last = name] = { pass, got, ...(!pass && { want }) } }
   const keys = path.join(lab.env.HOME, ".config/undertab"), keyFile = (id) => path.join(keys, `${id}.key`), files = () => (fs.existsSync(keys) ? fs.readdirSync(keys).filter((f) => f !== "port").sort() : [])
@@ -29,7 +31,10 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
   if (part === "first") {
     const { agents: known, knocks, newAgents } = await status()
     same("nobody has set anything up", [known, knocks, newAgents, files()], [[], [], null, []])
+    const say = (n, v) => process.env.ARM && console.error(`DIAG ${process.env.ARM} ${kind} ${n} ${JSON.stringify(v)}`)
+    if (untouched) say("before", (await us.targets()).filter((t) => t.url.startsWith(`${lab.origin}welcome.html`)).map((t) => t.url.split("/").pop()))
     const welcome = await us.first() // It has to be there before the first yes, which it tells of further down.
+    say("tabs", (await us.inHidden("return (await chrome.tabs.query({})).map(t=>[t.status,(t.url||'-').split('/').pop(),(t.pendingUrl||'-').split('/').pop(),t.active].join(' '))")))
     const nova = newcomer("nova"), call = nova.cli("open", url("/shop?quiet")), panel = await us.page("panel.html#test")
     await panel.until("document.querySelector('.knock')")
     await panel.send("Page.bringToFront")
