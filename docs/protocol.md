@@ -210,7 +210,7 @@ All but `open` and `list` take `tab`. "Element" means `ref`, or `selector` with 
 | `cancel` | `call`: the `id` of another call by the same agent, in any session. No `tab` | `cancelled` | |
 
 - `click` and `submit` say that the click was sent and whether the page changed. They never say that it worked.
-- `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`.
+- `click` with `real` is for pages that check for a real click. It can take the keyboard focus from the user, so it answers `real_click_off` until the user has turned it on for the site. Then use `handoff`. In Vivaldi every such click moves the keyboard to the agent's tab, and what the user types next ends up there until they click in a page of their own. So it is never made in Vivaldi, whatever the user has turned on: the answer is `not_supported` with `needs: "click"`, and nothing was sent.
 - `click` is refused if it could get to more than one link or submit button, and the error names them. It says what could happen, not what would: the browser may stop before some of them.
 - `changes` says what was seen to change within a second: `content`, `address`, `value`, `focus`, or `left` when the page went away. `changed` is whether there was anything. A page that changes by itself counts too.
 - `unclicked` is `true` if what was pressed was gone before the click, so that it only got the press. A list of suggestions takes a choice like that. Other pages may not have done anything with it: look at what is new. In `steps` it holds the numbers of those steps.
@@ -311,7 +311,7 @@ Clients act on `code`:
 | `approval_void` | The page or the button changed while the user decided | After reading the page again |
 | `cancelled`, `timeout` | It may have been carried out; `sent` says whether anything was | See `sent` |
 | `not_found`, `frame_gone`, `frame_ambiguous` | The element or frame | After reading again |
-| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it or a click could set off more than one thing, or this build cannot do it; the page went away | After reading again |
+| `not_kept`, `not_supported`, `page_gone` | The page changed the value; the element cannot take it, also because something covers it or a click could set off more than one thing, or this build cannot do it; the page went away | After reading again. With `needs`, only the user can do it: use `handoff` |
 | `failed` | Anything else | |
 
 The codes from `stopped` to `approval_void`, except `denied` and `ask_expired`, are the core's refusals, `ForeignTab` written as `foreign_tab`.
@@ -427,8 +427,9 @@ What lasts, in `chrome.storage.local`. No call can change any of it:
 | `stopped` | `true` after a stop. Anything but `false` or nothing at all is a stop |
 | `paused` | The names of the agents the user has paused. If it is there and is not a list of names, every call is refused |
 | `sites` | The user's own choices: `opened`, `closed`, `openedGroups`, `closedGroups` |
-| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start. The site is that of the page in the tab, whatever frame the element is in. `necessaryCookies`: whether boxes about cookies are answered, `true` unless the user has turned it off. `language`: `auto`, `en` or `da`, and anything else is `auto` |
+| `settings` | `newAgents`: what new agents get, `null` until the user has chosen, and then they ask. `realClicks`: sites where `click` may use the browser's own input, each with everything under it, empty from the start, and without effect in Vivaldi. The site is that of the page in the tab, whatever frame the element is in. `necessaryCookies`: whether boxes about cookies are answered, `true` unless the user has turned it off. `language`: `auto`, `en` or `da`, and anything else is `auto` |
 | `tabs`, `kept` | Which tab is whose, with the document it showed, and what was handed over. After a restart a tab is the agent's only if it still shows the same document |
+| `vivaldi` | `true` when this browser has been seen to be Vivaldi, where no click is made with the browser's own input |
 | `asksWhere` | `true` when the browser has turned out to ask where to save each file: its box was seen, or two files in a row got no name in time. Then nothing is downloaded. `"once"` after the first that got no name and no box was seen: the call ends with `timeout`, and the next download is tried |
 | `message` | `address`: the address of the user's own that is told when an agent waits. Not there until the user gives one |
 | `told` | `things`: what the address has been told of, the last 200, and `at`: when, for the last hour. So a restart tells nothing twice, and no more than ten an hour |

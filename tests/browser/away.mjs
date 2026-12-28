@@ -22,7 +22,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       ["fill", { do: "fill", selector: "#f", text: "x" }, (r) => !r.error],
       ["click", { do: "click", selector: "#b" }, (r) => r.changed],
       ["a picture", { do: "screenshot", format: "jpeg" }, (r) => (drawn ? r.data?.length > 500 : /^failed: the browser does not draw this tab.*[Uu]se read/.test(`${r.error}: ${r.message}`))],
-      ["a click with the browser's own input", { do: "click", selector: "#b", real: true }, (r) => (drawn ? r.changed : /^failed: the browser does not draw this tab.*[Uu]se read/.test(`${r.error}: ${r.message}`))],
+      ["a click with the browser's own input", { do: "click", selector: "#b", real: true }, (r) => (kind === "vivaldi" ? r.error === "not_supported" : r.changed)],
     ]) {
       const from = performance.now(), r = await a.ask({ ...request, tab }), ms = Math.round(performance.now() - from)
       cases[`${what}, in ${which}`] = { pass: !!good(r) && ms < (drawn ? 3000 : 6000), ms, answer: said(r) }

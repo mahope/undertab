@@ -19,15 +19,20 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const found = (from) => until(async () => us.inHidden(`const t=(await chrome.tabs.query({})).find(t=>t.title===${JSON.stringify(`login ${from}`)});return t&&{tab:t.id,window:t.windowId}`), `the window from ${from}`, 6000)
   const mine = async (tab) => (await a.must({ do: "list" })).tabs.some((t) => t.tab === tab), windowOf = (tab) => us.inHidden(`return (await chrome.tabs.get(${tab})).windowId`)
 
-  // The agent's own, while the user types: with the browser's own input, or the browser would stop the window.
+  // The agent's own, while the user types: with the browser's own input, or the browser would stop the window. In Vivaldi
+  // that is never made, so there an agent opens none.
   await a.must({ do: "real_clicks", sites: ["shop.test"] })
-  const own = await open("agent", "width=500,height=500"), clicked = await a.ask({ do: "click", tab: own, selector: "#b", real: true }), theirs = await found("agent")
-  await sleep(600)
-  same("a small window that an agent's click opens is the agent's", [said(clicked), await mine(theirs.tab)], ["ok", true])
-  same("and it can be read", said(await a.ask({ do: "read", tab: theirs.tab })), "ok")
-  await a.must({ do: "close", tab: theirs.tab }).catch(() => {})
+  const own = await open("agent", "width=500,height=500"), clicked = await a.ask({ do: "click", tab: own, selector: "#b", real: true })
+  if (kind === "vivaldi") same("a real click is refused", said(clicked), "not_supported")
+  else {
+    const theirs = await found("agent")
+    await sleep(600)
+    same("a small window that an agent's click opens is the agent's", [said(clicked), await mine(theirs.tab)], ["ok", true])
+    same("and it can be read", said(await a.ask({ do: "read", tab: theirs.tab })), "ok")
+    await a.must({ do: "close", tab: theirs.tab }).catch(() => {})
+  }
   const told = await user()
-  delete told.untouched // A real click may take the focus. `newtabs` is about that.
+  if (kind !== "vivaldi") delete told.untouched // A real click that opens a window may take the focus. `newtabs` is about that.
 
   // The user goes to the agent's tab and presses there.
   for (const [name, features] of [["a small window", "width=500,height=500"], ["a tab", ""]]) {

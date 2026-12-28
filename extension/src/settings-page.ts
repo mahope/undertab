@@ -1,4 +1,5 @@
 /** Agents and what they may do, sites, and what is seldom needed. */
+import { isVivaldi } from "./browser.js"
 import type { Agent, Finals } from "./policy.js"
 import type { Sites, Status } from "./status.js"
 import { ask, begin, button, clock, copyable, date, dayOf, fault, fill, follow, h, host, mark, pageHead, press, say, setUp } from "./ui.js"
@@ -197,9 +198,11 @@ function look(): void {
 const openGroups = new Set<string>()
 
 async function showClicks(): Promise<void> {
-  const on = await ask("realClicks")
-  by("clicks-list").replaceChildren(...on.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); by("clicks-site").focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
-  by("clicks-now").textContent = on.length ? w.clicksOn(on) : w.clicksNone
+  const on = await ask("realClicks"), never = await isVivaldi()
+  by("clicks-list").replaceChildren(...on.map((site) => { const b = button(w.turnOff, async () => { await ask("setRealClicks", { site, on: false }); await showClicks(); (never ? by("clicks").querySelector("summary")! : by("clicks-site")).focus() }); b.setAttribute("aria-label", `${w.turnOff}: ${site}`); return h("li", {}, h("strong", {}, site), b) }))
+  by("clicks-now").textContent = never ? w.clicksNever : on.length ? w.clicksOn(on) : w.clicksNone
+  by("clicks-text").textContent = never ? w.clicksNeverText : w.clicksText
+  by("clicks-form").hidden = never
 }
 /** The address is typed as a password is, and does not come back from the worker. */
 async function showMessage(): Promise<void> {

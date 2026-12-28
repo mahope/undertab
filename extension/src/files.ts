@@ -2,6 +2,7 @@
  * Files on their way to the user's disk. `download` fetches one, and every address it comes from is judged.
  * Nothing else in an agent's tab becomes a file: the browser would ask where to put it, in front of the user.
  */
+import { isVivaldi } from "./browser.js"
 import { refused } from "./acts.js"
 import { Failure } from "./calls.js"
 import type { State } from "./policy.js"
@@ -105,9 +106,6 @@ export function ledToFile(tab: number, judge: (url: string) => string | undefine
   const why = judge(url)
   return why ? refused(why) : new Failure("use_download", `this address was not opened, because it is a file, leads to another program, or the browser blocks it. If it is a file, use download with url ${url.slice(0, 2000)}`)
 }
-
-/** Vivaldi puts a box over the user's tab where Chrome only makes a note, and the browser does not say its name. It adds a field of its own to a window. */
-const boxes = async (): Promise<boolean> => (await chrome.windows.getAll()).some((w) => "vivExtData" in w)
 
 /**
  * What a page does by itself that the browser would show in front of the user, wherever the page is: a file it makes,
@@ -231,7 +229,7 @@ export async function fetchFile(address: string, name: string, { judge, begin, s
   if (await asksWhere()) throw new Failure("not_supported", ASKS)
   const { promise: failed, reject } = Promise.withResolvers<never>(), { promise: done, resolve } = Promise.withResolvers<{ name: string; size: number }>()
   const ended = () => reject(signal.reason), must = (url: string) => { const why = judge(url); if (why) reject(refused(why)) }
-  const filename = fileName(name), warned = !(await boxes()) ? undefined : (await chrome.runtime.getPlatformInfo()).os === "linux" ? WARNED : WARNED_ELSEWHERE
+  const filename = fileName(name), warned = !(await isVivaldi()) ? undefined : (await chrome.runtime.getPlatformInfo()).os === "linux" ? WARNED : WARNED_ELSEWHERE
   let id: number | undefined, request: string | undefined, unnamed: ReturnType<typeof setTimeout> | undefined, theirs = false
   const asked = ({ initiator, requestId, url, type }: { initiator?: string; requestId: string; url: string; type: string }): undefined => {
     if (initiator !== ours() || type !== "other") return

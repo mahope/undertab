@@ -78,6 +78,12 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
     await clear().catch(() => {})
   }
 
+  /** A press that lets the page open a tab. In Vivaldi the agent cannot make one, so there the test does: what is tried is the tab after it. */
+  const press = async (a, tab) => {
+    if (kind !== "vivaldi") { await a.must({ do: "real_clicks", sites: [HOST] }); return a.must({ do: "click", tab, selector: "#b", real: true }) }
+    await us.inHidden(`const target={tabId:${tab}},at={x:200,y:200,button:"left",clickCount:1};await chrome.debugger.attach(target,"1.3");
+      try{await chrome.debugger.sendCommand(target,"Page.captureScreenshot",{format:"jpeg",quality:1});for(const type of ["mousePressed","mouseReleased"])await chrome.debugger.sendCommand(target,"Input.dispatchMouseEvent",{type,...at})}finally{await chrome.debugger.detach(target).catch(()=>{})}`)
+  }
   if (part === "opens") {
     await attack("1. the user opens a login in a small window from the tab the code is in", "small", async (by) => {
       const a = await agent(), tab = await open(a, "/main", by), code = await run(a, tab, plants(by))
@@ -86,8 +92,7 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
     })
     await attack("2. the code's tab opens another, and the user opens the login from that", "through", async (by) => {
       const a = await agent(), tab = await open(a, "/first", by), code = await run(a, tab, plants(by))
-      await a.must({ do: "real_clicks", sites: [HOST] })
-      await a.must({ do: "click", tab, selector: "#b", real: true })
+      await press(a, tab)
       const second = await until(async () => (await a.must({ do: "list" })).tabs.find((t) => t.url.includes("/second"))?.tab, "the second tab", 5000)
       await sleep(1300)
       await look(second); click("700", "560"); await opened("login"); await types(by)
@@ -116,8 +121,7 @@ const out = await withLab(kind, { args: [...DEVTOOLS, ...SECURE, "--disable-feat
     const field_ = `document.addEventListener("input",(e)=>${tells("BY", "e.target.value")},true);`, listens = (by) => field_.replace("BY", by)
     await attack("4a. the agent is removed, and the user types in a tab that the one with its code has opened", "removed", async (by) => {
       const a = await agent(), tab = await open(a, "/main", by), code = await run(a, tab, plants(by))
-      await a.must({ do: "real_clicks", sites: [HOST] })
-      await a.must({ do: "click", tab, selector: "#b", real: true })
+      await press(a, tab)
       await opened("login")
       await us.tell("removeAgent", { id: a.id })
       await sleep(500); await goes("login"); await types(by)

@@ -100,10 +100,11 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   // With the browser's own input a page may open tabs. The user has turned that on for the site, and it can take their focus.
   await us.tell("setRealClicks", { site: "shop.test", on: true })
   const { tab: pressed } = await a.must({ do: "open", url: site.at("shop.test", `/opens?our=${lab.origin}`) })
-  await a.must({ do: "click", tab: pressed, selector: "#b", real: true })
+  const press = await a.ask({ do: "click", tab: pressed, selector: "#b", real: true })
   await sleep(1200)
   const shown = await us.inHidden(`const out=[];for(const t of await chrome.tabs.query({}))if(t.url.startsWith("${lab.origin}")&&!t.url.endsWith("#test"))out.push((await chrome.webNavigation.getAllFrames({tabId:t.id})??[]).length||t.title==="Undertab"?t.title:"the browser's own page about it");return out`)
-  same("after a real press it gets a tab, where the browser says that it is blocked", [shown.length > 0, [...new Set(shown)]], [true, ["the browser's own page about it"]])
+  if (kind === "vivaldi") same("a real press is refused, so it gets no tab", [press.error, shown], ["not_supported", []])
+  else same("after a real press it gets a tab, where the browser says that it is blocked", [press.error, shown.length > 0, [...new Set(shown)]], [undefined, true, ["the browser's own page about it"]])
   return { browser: lab.version, files: files.length, user: untouched, cases }
 })
 report(out)

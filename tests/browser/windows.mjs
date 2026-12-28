@@ -112,8 +112,17 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   await us.tell("setFinals", { id: "helper", finals: "OnItsOwn" })
   const real = async () => { const r = await a.ask({ do: "click", tab, selector: "#more", real: true }); return [said(r), r.needs ?? ""] }
   const off = await real()
+  if (kind === "vivaldi") {
+    // One that was turned on in an older version. It has no effect, and can still be taken away.
+    await us.tell("setRealClicks", { site: "shop.test", on: true }); await page.send("Page.reload"); await page.until("document.querySelectorAll('#clicks-list li').length===1")
+    const looks = () => page.run("return [document.querySelector('#clicks-now').textContent,document.querySelector('#clicks-form').hidden,document.querySelectorAll('#clicks-list li').length]")
+    const there = await looks(), refused = await real()
+    await page.run("document.querySelector('#clicks-list button').click()"); await until(async () => !(await us.tell("realClicks")).length, "the site to go"); await page.until("!document.querySelectorAll('#clicks-list li').length")
+    same("clicks with the browser's own input are never made in Vivaldi, and the settings say so", [off, there, refused, await looks()], [["not_supported", "click"], ["Not used in Vivaldi", true, 1], ["not_supported", "click"], ["Not used in Vivaldi", true, 0]])
+  } else {
   await type("#clicks-site", "shop.test"); await page.run("document.querySelector('#clicks-form button').click()"); await until(async () => (await us.tell("realClicks")).length, "real clicks")
   same("clicks with the browser's own input are off until the user turns them on for the site", [off, (await real())[0], await us.tell("realClicks")], [["real_click_off", "click"], "ok", ["shop.test"]])
+  }
 
   // The history and its file.
   await a.must({ do: "fill", tab, selector: "#note", text: "private words" })
