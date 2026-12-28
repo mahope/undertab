@@ -2,13 +2,13 @@
 
 import { Failure } from "./calls.js"
 
-/** Sends a command to the tab. */
-export type Send = <T = unknown>(method: string, params?: object) => Promise<T>
+/** Sends a command to the tab. `ms`: how long it may take, if not as long as the others. */
+export type Send = <T = unknown>(method: string, params?: object, ms?: number) => Promise<T>
 
 /** The browser did not answer in time. */
 export class Silent extends Error {}
 /** Vivaldi can draw a tab that has come since. */
-export const UNDRAWN = "the browser does not draw this tab now. Its window may be minimized, or the computer locked. Open the address again in a new tab, or use read"
+export const UNDRAWN = "the browser does not draw this tab now. Its window may be minimized, or the computer locked. Use read, or try again later. Open no new tab for it: in Vivaldi that shows a minimized window again, over what the user is doing"
 export const UNKNOWN = "a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff"
 /** Tabs with a debugger from here. */
 const debugged = new Map<number, () => Promise<unknown>>()
@@ -19,12 +19,12 @@ export const detachAll = (which: (tab: number) => boolean = () => true): Promise
 export async function attached<T>(tab: number, work: (send: Send) => Promise<T>, { signal, limitMs = 3000 }: { signal?: AbortSignal; limitMs?: number } = {}): Promise<T> {
   const target = { tabId: tab }
   const leave = () => chrome.debugger.detach(target).catch(() => {})
-  const send: Send = async <R>(method: string, params: object = {}) => {
+  const send: Send = async <R>(method: string, params: object = {}, ms = limitMs) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
         chrome.debugger.sendCommand(target, method, params as Record<string, unknown>) as Promise<R>,
-        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${limitMs / 1000} s`)), limitMs) }),
+        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Silent(`${method} ${(params as { type?: string }).type ?? ""} got no answer in ${ms / 1000} s`)), ms) }),
       ])
     } finally { clearTimeout(timer) }
   }
@@ -47,9 +47,9 @@ export async function attached<T>(tab: number, work: (send: Send) => Promise<T>,
 }
 
 /** A picture of a tab in the background, which has drawn nothing yet and draws for this without coming to the front. */
-export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }): Promise<string> {
-  await send("Emulation.setFocusEmulationEnabled", { enabled: true })
+export async function drawn(send: Send, format: { format: "png" } | { format: "jpeg"; quality: number }, ms?: number): Promise<string> {
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }, ms)
   // Where the window itself is not drawn, Chrome gives no first picture without this. It ends with the debugger.
-  await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 })
-  return (await send<{ data: string }>("Page.captureScreenshot", format)).data
+  await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 }, ms)
+  return (await send<{ data: string }>("Page.captureScreenshot", format, ms)).data
 }

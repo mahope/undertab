@@ -149,7 +149,7 @@ try {
   const early = await update(third)
   same("a second update has to wait for the reload", [early.code, /still runs/.test(early.out), version(root), version(previous)], [2, true, NEW, OLD])
   await pressReload(); await connected()
-  same("after the reload the new version works with the same key", [await running(), ...(await works())], ["0.0.4", true, true, true, true])
+  same("after the reload the new version works with the same key", [await running(), ...(await works())], ["0.0.5", true, true, true, true])
   same("the agent may do what it could", await rights(), had)
   const stale = await oldServer.list()
   same("an MCP server that still runs says that it is not from the same version", [stale.ok, /unsupported_version/.test(stale.text)], [false, true])
@@ -188,7 +188,7 @@ try {
   const again = await update(previous, "-Back")
   same("and forward again", [again.code, version(root), version(previous)], [0, NEW, OLD])
   await end(); await start(); await us.again(); await connected()
-  same("a browser that starts again needs no reload", [await running(), ...(await works())], ["0.0.4", true, true, true, true])
+  same("a browser that starts again needs no reload", [await running(), ...(await works())], ["0.0.5", true, true, true, true])
 
   await end()
   same("the installation can be taken away", [(await undertab("uninstall")).code, registry()], [0, ""])

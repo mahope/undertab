@@ -1,8 +1,9 @@
 /** Page access. Everything that depends on how a browser drives its tabs is in this file. */
 import { Failure, type Needs } from "./calls.js"
-import { attached, drawn, Silent, UNDRAWN, UNKNOWN } from "./debugging.js"
+import { attached, drawn, UNDRAWN, UNKNOWN } from "./debugging.js"
 import { askPage, confirmCheck, follow, framesOf, limited, mustAsk, onlyUser, pause, moves, stirred, turns, within, type Frame, type Target } from "./page-access.js"
 import { readSettings, realClicksOn } from "./settings.js"
+import { redraw } from "./redraw.js"
 
 /** Which element: a reference from an outline, or a selector. `frame` limits a selector to one document. */
 export interface Where { ref?: string | undefined; selector?: string | undefined; frame?: string | undefined; position?: { x: number; y: number } | undefined }
@@ -280,7 +281,14 @@ export async function debuggerClick(target: Target, where: Where, token?: string
   const came = await attached(tab, async (send) => {
     // A tab opened in the background has drawn nothing, so a click there hits nothing. The picture comes only
     // once a whole frame exists.
-    await drawn(send, { format: "jpeg", quality: 1 }).catch((e: unknown) => { throw e instanceof Silent ? new Failure("failed", UNDRAWN) : e })
+    const seen = drawn(send, { format: "jpeg", quality: 1 }, 20_000).then(() => true)
+    const soon = (ms: number) => Promise.race([seen, pause(ms).then(() => false)])
+    for (let tries = 1; !await soon(1500); tries++) {
+      if (tries === 3) throw new Failure("failed", UNDRAWN)
+      target.signal.throwIfAborted()
+      await redraw(tab, target.signal)
+      target.signal.throwIfAborted()
+    }
     // The page may have moved things since: it can notice the debugger, the drawing and the pointer.
     // So the place is found again with the pointer already on it, as the last thing before the press.
     let at = await pointOf(target, frame, where)

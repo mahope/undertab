@@ -5,6 +5,7 @@
 import { Failure } from "./calls.js"
 import { attached, drawn, Silent, UNDRAWN } from "./debugging.js"
 import { mustAsk, type Target } from "./page-access.js"
+import { redraw } from "./redraw.js"
 import { refuseMixed } from "./tabs.js"
 
 export interface Picture { mime: string; data: string; width: number; height: number }
@@ -38,7 +39,7 @@ const asText = (blob: Blob) => new Promise<string>((ok, no) => {
 })
 
 /** How long each try may take. Now and then the browser never draws a tab in the background, and does at once when it is asked anew. */
-const WAITS = [1500, 1500, 2000]
+const WAITS = [1500, 1500, 1500]
 
 export async function picture(target: Target, format: "png" | "jpeg"): Promise<Picture> {
   const { tab, signal } = target
@@ -54,7 +55,7 @@ export async function picture(target: Target, format: "png" | "jpeg"): Promise<P
         if (++silent === WAITS.length) throw new Failure("failed", UNDRAWN)
         return undefined
       })
-      if (!taken) continue
+      if (!taken) { signal.throwIfAborted(); await redraw(tab, signal); continue }
       const after = await cover(target)
       if (moved || JSON.stringify(before) !== JSON.stringify(after)) {
         if (tries++ === 3) throw new Failure("failed", "the page does not hold still, so nobody can say what a picture of it shows")

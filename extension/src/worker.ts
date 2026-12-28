@@ -16,6 +16,7 @@ import { picture } from "./picture.js"
 import type { Action, Deed } from "./policy.js"
 import { ASK_MS, Questions, type Question } from "./questions.js"
 import { entries, entry, keep } from "./records.js"
+import { closeHelpers } from "./redraw.js"
 import { Rules } from "./rules.js"
 import { readSettings } from "./settings.js"
 import type { Asked, Status } from "./status.js"
@@ -775,6 +776,8 @@ answerPages()
 endCode()
 watchFiles(() => ready?.core.state.tabs.filter((t) => !t.with_user).map((t) => t.tab) ?? [])
 void discardOld().catch(() => {})
+// The browser may open its tabs again a while after the worker has started.
+for (const ms of [0, 5000]) setTimeout(() => void closeHelpers().catch(() => {}), ms)
 // The page scripts run beside pages and have no business in the settings.
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
 // What opens from a tab that the user has is the user's own.

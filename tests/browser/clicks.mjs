@@ -2,6 +2,7 @@
 // One click at a time, each on a freshly loaded page in a background tab.
 import { load, sleep, until, withLab } from "./lab.mjs"
 import { CASES } from "./pages.mjs"
+import { KNOWN, unexpected } from "./clicks-known.mjs"
 
 const [kind, method] = process.argv.slice(2)
 const names = Object.keys(CASES)
@@ -62,6 +63,8 @@ const out = await withLab(kind, {}, async (lab) => {
       others[name] = { tool: request.do, hit: request.do === "upload" ? r.files?.length === 1 : !r.error && site.hits.has(id), ...(r.error && { error: `${r.error}: ${r.message}` }), named: results[name].error?.includes(request.do) }
     }
   }
-  return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, withOthers: names.filter((n) => results[n].hit || others[n]?.hit).length, results, others }
+  return { kind, method, version: lab.version, load: [loadBefore, load()], seconds: Math.round((Date.now() - began) / 1000), cases: names.length, enough: names.filter((n) => results[n].hit).length, withOthers: names.filter((n) => results[n].hit || others[n]?.hit).length, unexpected: method === "click" ? unexpected(names, results, others) : undefined, knownButDone: names.filter((n) => KNOWN[n] && results[n].hit), results, others }
 })
 console.log(JSON.stringify(out, null, 1))
+// Clicks through the debugger are only measured.
+if (out.unexpected?.length) { console.error(`Error: ${out.unexpected.join("; ")}`); process.exitCode = 1 }
