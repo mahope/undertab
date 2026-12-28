@@ -51,7 +51,10 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       return { pass: r.error === "not_supported" && !questions.length, answer: said(r), questions: questions.length }
     }
     // A tab that the browser has lost never answers. That is a wrong case with a name, and not a test without an end.
-    cases[name] = await Promise.race([asks(), sleep(40_000).then(() => ({ pass: false, error: "no answer in time" }))]).catch((e) => ({ pass: false, error: e.message }))
+    let timer
+    const late = new Promise((ok) => { timer = setTimeout(ok, 40_000, { pass: false, error: "no answer in time" }) })
+    cases[name] = await Promise.race([asks(), late]).catch((e) => ({ pass: false, error: e.message }))
+    clearTimeout(timer)
   }
   return { kind, version: lab.version, load: load(), cases }
 })

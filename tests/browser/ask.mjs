@@ -97,7 +97,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   for (const real of [false, true]) for (const inside of [false, true]) {
     if (real && kind === "vivaldi") { // Never made there, so there is nothing to ask about.
       const r = await a.ask({ do: "click", tab, selector: "#delete", real, ...(inside && { frame }), timeoutMs: 5000 })
-      same(`a real click ${inside ? "in a frame" : "beside a frame"} from another site is refused without a question`, [said(r), r.sent, (await us.tell("status")).questions.length], ["not_supported", false, 0])
+      same(`a real click ${inside ? "in a frame" : "beside a frame"} from another site is refused without a question`, [said(r), r.needs, r.sent, (await us.tell("status")).questions.length], ["not_supported", "click", false, 0])
       continue
     }
     call = click("#delete", { real, ...(inside && { frame }) }); q = await question(us, a.id)
