@@ -119,8 +119,9 @@ const each = async (does) => { const all = []; for (const s of SHOPS) all.push(a
 const openSettings = async () => {
   const panel = await us.page("panel.html#test"); await panel.send("Page.bringToFront")
   await panel.until("document.querySelector('footer a')")
-  const link = await panel.press("Indstillinger", "footer"), page = await until(() => us.find("settings.html"), "the settings")
-  await page.until("document.querySelector('#clicks-now')?.textContent")
+  const link = await panel.press("Indstillinger", "footer"); await sleep(1000)
+  // Vivaldi gives the tab another id right after it is made, so it is found again until it answers.
+  const page = await until(async () => { const p = await us.find("settings.html"); return p && (await Promise.race([p.run("return document.querySelector('#clicks-now')?.textContent").catch(() => ""), sleep(1500)])) ? p : undefined }, "the settings", 30_000)
   await page.send("Page.bringToFront"); await sleep(500)
   if (!(await page.run("return document.querySelector('#clicks').open"))) await page.tap("#clicks > summary")
   await page.until("document.querySelector('#clicks').open")
