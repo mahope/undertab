@@ -151,7 +151,9 @@ try {
   const put = await paste(1)
   same("1 puts the new version in", [/RDIG: Undertab 0\.0\.5/.test(put.out), /STOP/.test(put.out), version(root), version(previous), temp()], [true, false, NEW, OLD, []])
   const soon = await paste(2)
-  same("2 before the arrow", [/STOP: Udvidelsen/.test(soon.out), keys()], [true, [true, false]])
+  // 0.0.4 speaks the same protocol, so the old extension takes the call and asks. Nobody answers, and the key is put back.
+  same("2 before the arrow", [(WAS === "0.0.4" ? /STOP: N.{1,2}glen blev ikke skiftet/ : /STOP: Udvidelsen/).test(soon.out), keys()], [true, [true, false]])
+  if (WAS === "0.0.4") same("the old extension runs until the arrow is pressed", await running(), WAS)
   await pressReload(); await connected()
   const more = await paste(1)
   same("1 once more", [/0\.0\.5 er allerede/.test(more.out), version(previous)], [true, OLD])
