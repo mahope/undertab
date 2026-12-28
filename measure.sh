@@ -12,7 +12,7 @@ source scripts/env.sh 2>/dev/null; set +e
 show() { for r in build/results/*.json; do jq -c --arg n "$(basename $r .json)" '.cases//{}|to_entries[]|select(.value.pass==false)|[$n,.key,.value]' $r 2>/dev/null | cut -c1-900; jq -c --arg n "$(basename $r .json)" 'select(.user.untouched==false)|[$n,"USER",.user]' $r 2>/dev/null | cut -c1-600; done; for r in build/results/*.err; do [ -s $r ] && { echo "== $r"; tail -5 $r | cut -c1-400; }; done; }
 case "$1" in
   node) sudo apt-get install -y -qq --no-install-recommends openssh-server openssh-client >/dev/null; sudo install -d -m 755 /run/sshd; node --test tests/*.test.mjs >out/node.txt 2>&1 || f=1; grep -E "^ℹ (tests|pass|fail|skipped)|^✖" out/node.txt | sort -u; [ $f = 0 ] || grep -A25 -E "^✖" out/node.txt | cut -c1-400 | head -120; exit $f;;
-  broken) for n in "what is final done at once" "stop comes too late" "not looked at again after" "something else done than" "the user is not told what is about" "a yes that is void" "final actions not marked"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done; exit $f;;
+  broken) for n in "what is final done at once" "stop comes too late" "not looked at again after" "something else done than" "any number in the dialog" "the user is not told what is about" "a yes that is void" "final actions not marked"; do node tests/browser/broken.mjs "$n" </dev/null 2>&1 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] || f=1; done; exit $f;;
   g1) n="soon alone ask handoff message moments steps";;
   g2) n="messaging typing keys frames clicks outline fill press cookies recover";;
   g3) n="hostile newtabs popups hangs away open calls price screens";;
