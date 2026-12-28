@@ -14,19 +14,20 @@ form.onsubmit=(e)=>{e.preventDefault();fetch("/told?submit")};onclick=(e)=>{if(e
 const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   const a = await lab.agent(), { x } = lab, cases = {}, users = () => lab.site.user.value
   await a.must({ do: "real_clicks", sites: ["shop.test"] })
-  /** The user presses in their own field, and has the keyboard from there on. Without that, nothing here would say anything. */
+  /** The user presses in their own field and types there until a letter arrives. Without that, nothing here would say anything. */
   const { tab: first } = await a.must({ do: "first_tab" })
   const back = async () => {
-    for (let i = 0; i < 6; i++) {
-      lab.site.user.focused = false
-      x("mousemove", ...lab.field, "click", "1")
-      if (await until(() => lab.site.user.focused, "", 1000).catch(() => false)) return
+    for (let i = 0; i < 5; i++) {
+      const before = users().length
+      x("mousemove", ...lab.field, "click", "1"); await sleep(150); x("key", "x")
+      if (await until(() => users().length > before, "", 1000).catch(() => false)) return true
       await a.must({ do: "show", tab: first }); await sleep(500)
     }
-    throw new Error("the user cannot get the keyboard")
+    return false
   }
   for (const [name, selector] of [["a button", "#b"], ["a text field", "#text"], ["a password field", "#pass"], ["the button of a form", "#send"]]) {
-    await back()
+    lab.last = name
+    if (!await back()) { cases[`${name}: the user has the keyboard in their own page`] = { pass: false }; break }
     const { tab } = await a.must({ do: "open", url: site.at("shop.test", "/page") }), before = users()
     told.length = 0
     const r = await a.ask({ do: "click", tab, selector, real: true })
