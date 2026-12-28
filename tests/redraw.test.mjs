@@ -68,6 +68,14 @@ test("in a minimized window none comes", async () => {
   b.minimized = true
   await redraw(1)
   assert.deepEqual(b.made, [])
+  // Nor when the user puts it away while a call waits for the next one.
+  b.minimized = false
+  const first = redraw(1)
+  await sleep(50)
+  const second = redraw(2)
+  await sleep(10); b.minimized = true
+  await Promise.all([first, second])
+  assert.deepEqual([b.made.length, urls(b)], [1, ["a", "b"]])
 })
 
 test("one that cannot be found while the browser changes it goes a moment later", async () => {
