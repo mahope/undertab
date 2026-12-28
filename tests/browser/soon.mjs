@@ -65,6 +65,7 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
   await ended("another button has taken its place", () => inPage("const n=del.cloneNode(true);n.onclick=()=>report('hit',{id:'other'});del.replaceWith(n)"), "approval_void")
   await ended("the amount in the form has changed", () => inPage("amount.value='900'"), "approval_void", "#buy", "amount.value=5")
   await ended("the box around it asks about something else", () => inPage("box.firstElementChild.textContent='This empties your account.'"), "approval_void", "#sure")
+  await ended("the time in the box around it is another", () => inPage("box.firstElementChild.textContent='This cannot be undone. You leave at 20:30'"), "approval_void", "#sure", "box.firstElementChild.textContent='This cannot be undone. You leave at 18:00'")
   await ended("the user has it ask from now on", () => us.tell("setFinals", { id: a.id, finals: "AskFirst" }), "approval_void")
   await us.tell("setFinals", { id: a.id, finals: "OnItsOwn" })
   await ended("the user closes the site", () => us.tell("setSite", { site: "localhost", closed: true }), "blocked_site")

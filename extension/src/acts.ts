@@ -56,10 +56,19 @@ export interface Allowed { target: Target; seen: Seen }
 
 export interface Request { action: Extract<Action, "Click" | "Check" | "Submit" | "Upload" | "Download">; what: NonNullable<Page.Ask["what"]>; where: Where; value?: string; files?: Page.Upload[]; detail?: string }
 
-/** `4:59`, `59 seconds`, `5 min`. */
-const CLOCK = /\d{1,2}(:\d{2}){1,2}|\d+(?= ?(s|sec|secs|seconds?|sek|sekund|sekunder|m|min|mins|minutes?|minut|minutter)\b)/gi
-/** What must still be the same after the three seconds: all that was judged, but for a clock in the dialog and which sites have frames in the tab. */
-const shown = ({ deed, place }: Seen): string => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: deed.target.context.replace(CLOCK, "0") } }, place])
+/** `4:59`, `59s`, `59 seconds`, `5 min`. Not `3 m`, which may be metres, nor a number that belongs to a word, a sum or a longer number. */
+const CLOCK = /(?<![\p{L}\p{N}\p{Sc}:.,-])(?:\d{1,2}(?::\d{2}){1,2}(?![\p{N}:])|\d+(?=(?:s| ?(?:secs?|seconds?|sek|sekunder|sekund|(mins?|minutes?|minutter|minut)))(?![\p{L}\p{N}])))/gu
+/** Whether the text is the same, but for clocks that have gone on for as long as this takes. */
+function sameButClocks(a: string, b: string): boolean {
+  const read = (text: string) => { const clocks: [number, number][] = []; return { clocks, rest: text.replace(CLOCK, (m, minutes) => { clocks.push([m.split(":").reduce((sum, n) => sum * 60 + Number(n), 0), minutes ? 1 : 5]); return m.replace(/\d+/g, "0") }) } }
+  const was = read(a), is = read(b)
+  return was.rest === is.rest && was.clocks.every(([n, most], i) => Math.abs(n - is.clocks[i]![0]) <= most)
+}
+/** Whether it is what was shown before the three seconds: all that was judged, but for a clock in the dialog and which sites have frames in the tab. */
+function sameAsShown(before: Seen, now: Seen): boolean {
+  const rest = ({ deed, place }: Seen) => JSON.stringify([{ ...deed, touches: [], target: deed.target && { ...deed.target, context: "" } }, place])
+  return rest(before) === rest(now) && sameButClocks(before.deed.target?.context ?? "", now.deed.target?.context ?? "")
+}
 
 /** Reasons that say no more than that it is not known what the button does. `LooseChanges` is only said of a text that is harmless. */
 const UNKNOWN: ReadonlySet<Why> = new Set(["NoLabel", "Unplaced", "UnnamedImage", "LooseChanges"])
@@ -122,13 +131,13 @@ export async function decide(work: Work, target: Target, rules: Rules, questions
       decision = core.call(seen.deed, Date.now(), id)
     } finally { question.leave() }
   } else if (decision !== "Allow" && "AllowFinal" in decision && waits(seen.deed, decision.AllowFinal.why)) {
-    const { why } = decision.AllowFinal, before = shown(seen), pause = pauses.begin(seen.deed, why, seen.place)
+    const { why } = decision.AllowFinal, before = seen, pause = pauses.begin(seen.deed, why, seen.place)
     final(why, "final")
     try { await work.wait("user_may_stop", pause.over, PAUSE_MS) } finally { pause.leave() }
     // What the user let pass is what was there then.
     seen = await again()
     if (!seen) return undefined
-    if (shown(seen) !== before) throw new Failure("approval_void", VOID)
+    if (!sameAsShown(before, seen)) throw new Failure("approval_void", VOID)
     decision = core.call(seen.deed, Date.now())
   }
   if (decision !== "Allow") {
