@@ -92,7 +92,7 @@ priv fn read_lines(sink: std.sync.Channel<Line>, taken: std.sync.Channel<u64>, w
                 wake.wake()
             }
             while taken.try_recv() is .Ok(n) { waiting -= n }
-            while waiting > WAITING_MAX { waiting -= (try taken.recv()) ?? { return } }
+            while waiting > WAITING_MAX { waiting -= taken.recv() ?? { return } }
             skipping = false
             buffer.consume(end + 1)
             looked = 0
