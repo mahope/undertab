@@ -110,8 +110,8 @@ const server = async () => {
 const user = (...args) => run(hand, args)
 /** The user clicks in their own page and is then the one who has the keyboard. */
 const back = async () => {
-  await us.inHidden(`const all=await chrome.tabs.query({}),mine=all.find(t=>(t.url||t.pendingUrl||"").endsWith("/user"));for(const t of all)if((t.url||"").includes("welcome.html"))await chrome.tabs.remove(t.id);if(mine)await chrome.tabs.update(mine.id,{active:true});else await chrome.tabs.create({url:${JSON.stringify(url("/user"))},active:true})`)
-  await sleep(700); await user("click", "600", "450"); await sleep(400)
+  await us.inHidden(`const all=await chrome.tabs.query({}),mine=all.find(t=>(t.url||t.pendingUrl||"").endsWith("/user"));for(const t of all)if((t.url||"").includes("welcome.html"))await chrome.tabs.remove(t.id);if(mine)await chrome.tabs.update(mine.id,{active:true,...(mine.title!=="mine"&&{url:mine.url})});else await chrome.tabs.create({url:${JSON.stringify(url("/user"))},active:true})`)
+  await sleep(1000); await user("click", "600", "450"); await sleep(400)
 }
 const WORDS = "secret word"
 /** A real click by the agent, and then the user goes on typing. What did each of the two pages get? */
@@ -156,6 +156,7 @@ try {
   await connected(); await sleep(3000)
   await back(); await user("type", "abc"); await sleep(500)
   fs.mkdirSync("pictures", { recursive: true }); await user("picture", path.resolve(`pictures/${kind}-screen.png`))
+  console.error(`tabs: ${await us.inHidden("return JSON.stringify((await chrome.tabs.query({})).map(t=>[t.title,t.url,t.active,t.status]))")}`)
   same("the user's keys come to the user's page", mine_, "abc")
   await us.tell("setRealClicks", { site: SHOPS[0], on: true })
 
