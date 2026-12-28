@@ -44,7 +44,7 @@ export async function send(what: Reason | number | "trial"): Promise<string> {
 interface Waiting { reason: Reason; since: number }
 /** What waits for the user, but not for an agent that is stopped or paused. */
 function waitingIn({ stopped, agents, questions, handovers, knocks }: Status, before: Map<string, Waiting>): Map<string, Waiting> {
-  const paused = new Set(agents.filter((a) => a.paused).map((a) => a.id)), seen = (id: string) => before.get(id)?.since ?? Date.now()
+  const paused = new Set(agents.filter((a) => a.paused).map((a) => a.id)), at = Date.now(), seen = (id: string) => before.get(id)?.since ?? at
   const all: [string, Waiting][] = stopped ? [] : [
     ...questions.map((q) => [`ask:${q.ask}`, "answer"] as const),
     ...handovers.filter((h) => !paused.has(h.agent)).map((h) => [`user:${h.tab}:${h.since}`, h.needs ?? "other"] as const),

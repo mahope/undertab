@@ -56,6 +56,12 @@ const out = await withLab(kind, { args: DEVTOOLS, limitMs: 160_000 }, async (lab
   for (const id of stack) await put(id, -1)
   await sleep(500)
   await trial("last, right after the stack")
+  // Vivaldi opens a new tab beside the user's own, so also the agent's is in the stack then.
+  for (const [i, id] of stack.entries()) {
+    await us.inHidden(`await chrome.tabs.update(${id},{active:true})`)
+    await sleep(500)
+    await trial(`the user is in the stack, at ${i + 1} of 3`, undefined, true)
+  }
   // Or the reading above could find nothing. A step in between two of them, and Vivaldi takes it in.
   const tab = await mine(() => index(stack[1]))
   cases["a tab that comes in between two of them is taken in"] = { pass: (await row(tab)).some(([who, g]) => who === "ours" && g !== null) }

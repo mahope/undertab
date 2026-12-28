@@ -8,7 +8,7 @@ export type Send = <T = unknown>(method: string, params?: object, ms?: number) =
 /** The browser did not answer in time. */
 export class Silent extends Error {}
 /** Vivaldi can draw a tab that has come since. */
-export const UNDRAWN = "the browser does not draw this tab now. Its window may be minimized, or the computer locked. Open the address again in a new tab, or use read"
+export const UNDRAWN = "the browser does not draw this tab now. Its window may be minimized, or the computer locked. Use read, or try again later. Open no new tab for it: in Vivaldi that shows a minimized window again, over what the user is doing"
 export const UNKNOWN = "a frame in the tab belongs to the browser or to another extension, and nobody can say what it shows. Use read, or handoff"
 /** Tabs with a debugger from here. */
 const debugged = new Map<number, () => Promise<unknown>>()

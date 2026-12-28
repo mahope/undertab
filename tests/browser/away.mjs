@@ -21,15 +21,20 @@ const out = await withLab(kind, { args: DEVTOOLS }, async (lab) => {
       ["read", { do: "read" }, (r) => r.outline?.includes("Go")],
       ["fill", { do: "fill", selector: "#f", text: "x" }, (r) => !r.error],
       ["click", { do: "click", selector: "#b" }, (r) => r.changed],
-      ["a picture", { do: "screenshot", format: "jpeg" }, (r) => (drawn ? r.data?.length > 500 : /^failed: the browser does not draw this tab.*[Oo]pen the address again/.test(`${r.error}: ${r.message}`))],
-      ["a click with the browser's own input", { do: "click", selector: "#b", real: true }, (r) => (drawn ? r.changed : /^failed: the browser does not draw this tab.*[Oo]pen the address again/.test(`${r.error}: ${r.message}`))],
+      ["a picture", { do: "screenshot", format: "jpeg" }, (r) => (drawn ? r.data?.length > 500 : /^failed: the browser does not draw this tab.*[Uu]se read/.test(`${r.error}: ${r.message}`))],
+      ["a click with the browser's own input", { do: "click", selector: "#b", real: true }, (r) => (drawn ? r.changed : /^failed: the browser does not draw this tab.*[Uu]se read/.test(`${r.error}: ${r.message}`))],
     ]) {
       const from = performance.now(), r = await a.ask({ ...request, tab }), ms = Math.round(performance.now() - from)
       cases[`${what}, in ${which}`] = { pass: !!good(r) && ms < (drawn ? 3000 : 6000), ms, answer: said(r) }
     }
   }
   await tried("a tab from before", already, kind !== "vivaldi")
+  const away = async () => { await sleep(1000); return (await us.inHidden("return (await chrome.windows.getAll()).map(w=>w.state)")).every((s) => s === "minimized") }
+  cases["the window stays away for all of that"] = { pass: await away() }
   await tried("a tab from after", await open(), true)
+  // Vivaldi shows its window again for any new tab, and nothing we know of stops it. docs/protocol.md says so. If this
+  // case fails there, Vivaldi has changed, and the text and the two rules in redraw.ts and debugging.ts can go.
+  cases[kind === "vivaldi" ? "a new tab shows Vivaldi's window again, as is known" : "a new tab leaves the window away"] = { pass: await away() === (kind !== "vivaldi") }
   return { kind, version: lab.version, load: load(), cases }
 })
 report(out)
