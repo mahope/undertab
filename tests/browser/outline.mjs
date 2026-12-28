@@ -114,7 +114,7 @@ const out = await withLab(kind, {}, async (lab) => {
   await a.ask({ do: "close", tab })
 
   // What a field is called and whether it is one of many small ones is looked up once, and not for each. Twice as many take twice as long.
-  for (const [path, lines, selector, answer] of [["/fields?n=8000", 8000, "input[value=v7999]", '[*] textbox "Name 7999" = "v7999"'], ["/digits?n=8000", 8000, "#none,[value=x]", "not_supported"]]) {
+  for (const [path, lines, selector, answer] of [["/many-fields?n=8000", 8000, "input[value=v7999]", '[*] textbox "Name 7999" = "v7999"'], ["/many-digits?n=20000", 20000, "[value=x]", "not_found"]]) {
     tab = await open(path)
     from = performance.now(); r = await a.ask({ do: "read", tab, limit: 1e6 })
     const all = Math.round(performance.now() - from)

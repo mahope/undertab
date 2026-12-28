@@ -190,9 +190,10 @@ export function scene(url, port) {
     case "/outline-frame": return { title: `frame ${q.get("n")}`, body: `<p>text in ${q.get("n")} frame</p><input aria-label="Field in ${q.get("n")}" value=${q.get("n")}-value>`, script: "" }
     case "/fading": return fading
     case "/fades": return { title: "fades", body: `<style>@keyframes in{from{opacity:0}}p{animation:in 9s step-end}</style>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<p>Line ${i}</p>`).join("")}`, script: "" }
+    case "/many-fields": return { title: "fields", body: `<form>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<label for=f${i}>Name ${i}</label><input id=f${i} value=v${i}>`).join("")}</form>`, script: "" }
+    // In a tree of its own, and too many to be a code, so that they are counted for each look and not kept as secret.
+    case "/many-digits": return { title: "digits", body: "<div id=host></div>", script: `host.attachShadow({mode:"open"}).innerHTML=Array.from({length:${Number(q.get("n"))}},(_,i)=>`+"`<p><b><input maxlength=1 aria-label=\"Box ${i}\"></b></p>`).join(\"\")" }
     // Every button is called by all of the same large element, so this one takes long however it is read.
-    case "/fields": return { title: "fields", body: `<form>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<label for=f${i}>Name ${i}</label><input id=f${i} value=v${i}>`).join("")}</form>`, script: "" }
-    case "/digits": return { title: "digits", body: `<form>${Array.from({ length: Number(q.get("n")) }, (_, i) => `<input maxlength=1 aria-label="Box ${i}">`).join("")}</form>`, script: "" }
     case "/slow": return { title: "slow", body: `<h1>Slow</h1><p id=end>One part</p><div id=big>${"<i></i>".repeat(Number(q.get("n")))}Press</div>${"<button aria-labelledby=big>B</button>".repeat(Number(q.get("n")))}<p>The end</p>`, script: "" }
     case "/hostile": return hostile
     case "/press": case "/press/two": return press
