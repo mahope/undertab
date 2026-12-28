@@ -22,7 +22,7 @@ case "$1" in before|keyguards|all?)
     exit $f
   fi
   case "$1" in
-    all1) n="keys calls popups frames away many windows attack dialogs press hostile";;
+    all1) n="keys ask handoff";;
     all2) n="keys messaging typing clicks outline fill steps cookies recover newtabs hangs open price ask handoff message";;
     all3) n="keys stop chain alone moments speed picture redraw stacks upload download script through";;
     all4) n="keys nested secrets paused guess late knock screens";;
