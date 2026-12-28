@@ -61,7 +61,19 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: part === "first", distru
     await panel.until("!document.querySelector('.knock')")
 
     // Another one, over MCP, while the first page is open at its last step.
-    const welcome = await until(() => us.find("welcome.html"), "the first page")
+    const welcome = await until(() => us.find("welcome.html"), "the first page").catch(async (e) => {
+      const quick = (p) => Promise.race([p.then((v) => v ?? null).catch((e) => `ERROR ${e.message}`), sleep(4000).then(() => "NO ANSWER")]), say = (n, v) => console.error(`DIAG ${n} ${JSON.stringify(v)}`)
+      const tabs = () => quick(panel.run("return (await chrome.tabs.query({})).map(t=>[t.id,t.windowId,t.index,t.active,t.discarded,t.frozen,t.status,t.url||t.pendingUrl||'(no address)',t.title].join(' | '))"))
+      const targets = async () => (await us.targets()).filter((t) => t.type === "page" || t.type === "tab" || t.type === "webview").map((t) => [t.type, t.targetId.slice(0, 6), t.attached, t.url.slice(0, 90)].join(" "))
+      const shot = (n) => { try { lab.screenshot(`${process.cwd()}/out/${kind}-${n}.png`) } catch (e) { say("shot", e.message) } }
+      const answers = async () => { const out = []; for (const t of (await us.targets()).filter((t) => t.url.startsWith(`${lab.origin}welcome`))) out.push([t.targetId.slice(0, 6), await quick((async () => (await us.attach(t.targetId)).run("return [document.visibilityState,document.readyState,document.body?.innerText.slice(0,60)].join(' ; ')"))())]); return out }
+      say("tabs", await tabs()); say("targets", await targets()); shot("1-as-it-is"); say("answers", await answers())
+      say("chosen", await quick(panel.run("const t=(await chrome.tabs.query({})).filter(t=>(t.url||t.pendingUrl||'').includes('welcome.html'));for(const x of t)await chrome.tabs.update(x.id,{active:true});return t.length")))
+      await sleep(3000); shot("2-chosen"); say("tabs then", await tabs()); say("answers then", await answers())
+      say("another one", await quick(panel.run("return (await chrome.tabs.create({url:chrome.runtime.getURL('welcome.html')})).id")))
+      await sleep(3000); shot("3-another"); say("targets then", await targets()); say("answers of both", await answers())
+      throw e
+    })
     await welcome.run("for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!=='step-3'")
     await welcome.until("document.querySelector('#door').innerText.includes('nova is in')", "the yes from the other window")
     const orion = await newcomer("orion").mcp(), over = orion.tool("open", { url: url("/shop?quiet") })
