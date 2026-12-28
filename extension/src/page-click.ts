@@ -133,7 +133,8 @@ namespace Page {
   export interface Box { x: number; y: number; width: number; height: number }
   const boxOf = ({ x, y, width, height }: DOMRect): Box => ({ x, y, width, height })
   /** Where in the window the fields are whose content is never shown, for a picture of the page. */
-  export function masks(): Answer {
+  export const masks = (): Answer => still(hiddenPlaces)
+  function hiddenPlaces(): Answer {
     const boxes: Box[] = []
     for (const el of every("input,textarea,select,[contenteditable]:not([contenteditable=false])")) {
       // What the browser has filled in itself is on the screen before it is in `value`.
