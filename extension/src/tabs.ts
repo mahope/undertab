@@ -265,7 +265,7 @@ async function pointOf(target: Target, frame: Frame, where: Where): Promise<{ x:
  */
 export async function mayPress({ tab }: Target): Promise<void> {
   if (await isVivaldi())
-    throw new Failure("not_supported", "in Vivaldi a click with the browser's own input moves the user's keyboard to this tab, so what they type next would end up here. It is never made there, and the user cannot turn it on. Use handoff to let the user click", "click")
+    throw new Failure("not_supported", "in Vivaldi a click with the browser's own input moves the user's keyboard to this tab, so what they type next would end up here. It is never made there, and the user cannot turn it on", "click")
   if (!realClicksOn(await readSettings(), (await chrome.tabs.get(tab)).url ?? ""))
     throw new Failure("real_click_off", "the user has not turned on clicks with the browser's own input for this site, since they can take the keyboard focus. Use handoff to let the user click", "click")
 }
