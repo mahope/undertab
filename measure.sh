@@ -9,7 +9,7 @@ if [ "$1" = race ] || [ "$1" = guards ]; then
   (cd tests && npm ci --ignore-scripts --no-audit --no-fund --silent)
   sudo prlimit --pid $$ --nofile=65536 || true
   if [ "$1" = guards ]; then
-    for m in "cancel" "goes on"; do node tests/mutants-mcp.mjs "$m" >out/mutant.txt 2>&1; rc=$?; tail -6 out/mutant.txt | cut -c1-600; echo "broken server exit $rc"; [ $rc = 0 ] || f=1; done
+    for m in ""; do node tests/mutants-mcp.mjs >out/mutant.txt 2>&1; rc=$?; tail -60 out/mutant.txt | cut -c1-600; echo "broken server exit $rc"; [ $rc = 0 ] || f=1; done
     load() { for i in $(seq $(( $(nproc) * 8 ))); do ( while :; do :; done ) & done; }
     turn() { r=0; for i in $(seq $2); do node --test tests/$1.test.mjs >out/$1-$3-$i.txt 2>&1 || { r=$((r+1)); grep -hE "^✖|!==|never came" out/$1-$3-$i.txt | sort -u | head -6 | cut -c1-240; }; done; echo "CANCEL $3 $1: $r of $2 red"; [ $r = 0 ] || f=1; }
     turn cancel 20 quiet; turn mcp 10 quiet
