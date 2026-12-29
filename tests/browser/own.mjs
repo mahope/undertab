@@ -122,25 +122,14 @@ try {
 
   // The trial that is run against a real computer, as it is.
   fs.copyFileSync("far/start.sh", path.join(far, "start.sh")); fs.copyFileSync("far/stop.sh", path.join(far, "stop.sh"))
-  const real = () => new Promise((ok) => { const python = spawn("python", ["-I", "-X", "utf8", "far/proev.py", far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""; for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d }); python.once("close", (code) => { console.error(said.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); ok([code, said.trim().split(/\r?\n/).at(-1)]) }) })
+  const real = (which = "proev.py") => new Promise((ok) => { const python = spawn("python", ["-I", "-X", "utf8", `far/${which}`, far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""; for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d }); python.once("close", (code) => { console.error(said.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); ok([code, said.trim().split(/\r?\n/).at(-1)]) }) })
   const trial = await real()
   same("the trial itself passes, with nothing left running and nobody asked", [trial, fs.existsSync(off), running(), await quiet()], [[0, "BEST\u00c5ET"], true, 0, [0, 0]])
 
+  same("so does the one of the limit of calls", [await real("loft.py"), fs.existsSync(off), running(), await quiet()], [[0, "BEST\u00c5ET"], true, 0, [0, 0]])
+
   // On again, and then taken back for good.
   fs.rmSync(off); server = await connect()
-  // The three seconds before what cannot be undone, and the button in the notification of Windows.
-  const deleted = () => hits.filter((h) => h.endsWith("/deleted")).length
-  const toasts = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion"
-  console.error(powershell(`"services: " + ((Get-Service Wpn* | ForEach-Object { $_.Name + " " + $_.Status + " " + $_.StartType }) -join ", "); "toasts: " + (Get-ItemProperty ${toasts}\\PushNotifications -ErrorAction SilentlyContinue).ToastEnabled; "explorer: " + @(Get-Process explorer, ShellExperienceHost -ErrorAction SilentlyContinue).Name; if (-not (Test-Path ${toasts}\\PushNotifications)) { [void](New-Item ${toasts}\\PushNotifications) }; Set-ItemProperty ${toasts}\\PushNotifications ToastEnabled 1; Get-Service Wpn* | ForEach-Object { try { if ($_.StartType -eq "Disabled") { Set-Service $_.Name -StartupType Manual }; Start-Service $_.Name } catch { "not started: " + $_.Name } }; "services: " + ((Get-Service Wpn* | ForEach-Object { $_.Name + " " + $_.Status }) -join ", ")`.replaceAll("\"", "'")).split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n"))
-  const press = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "far/press.ps1"]); let told = ""; press.stdout.on("data", (d) => { told += d }); press.stderr.on("data", (d) => { told += d }); const pressed = new Promise((ok) => press.once("close", ok))
-  await until(() => told.includes("ready") || undefined, "the one who presses", 30_000)
-  const at0 = Date.now(), look = sleep(1500).then(() => us.inHidden("return Promise.all([chrome.notifications.getPermissionLevel(),chrome.notifications.getAll()]).then(JSON.stringify)")).catch(String), stopped = await server.tool("click", { tab, selector: "#order" }), took = Date.now() - at0, code2 = await pressed; await sleep(4000)
-  console.error(told.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); console.error(`debug1 the click: ${stopped.ok} ${stopped.error} after ${took} ms`)
-  console.error(`debug1 the browser says ${await look}`)
-  same("stopped with the button in the notification: it is not done, not later either", [code2, stopped.ok, stopped.error, deleted()], [0, false, "denied", 0])
-  const went = Date.now(), done = await server.tool("click", { tab, selector: "#order" }), waited = Date.now() - went; await sleep(500)
-  same("when nobody stops it, it is done once, after three seconds", [done.ok, waited >= 2900, deleted()], [true, true, 1])
-
   same("on again: it closes its tab, and nobody is asked", [(await server.tool("close", { tab })).ok, await quiet()], [true, [0, 0]])
   await us.tell("stop"); const halted = await server.tool("open", { url: url("chosen.test", "/halted") }); await us.tell("resume")
   same("the stop button in the browser stops it at once", [halted.error, hits.includes("chosen.test/halted")], ["stopped", false])

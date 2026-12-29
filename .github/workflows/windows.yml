@@ -11,13 +11,13 @@ env:
   CHROME: 159.0.8154.112
 jobs:
   own:
-    runs-on: windows-11-arm
+    runs-on: windows-2025
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         browser: [vivaldi, chrome]
-        try: [1]
+        try: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
