@@ -96,7 +96,8 @@ try {
     $random = New-Object byte[] 48
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($random)
     # Nobody gets to know it. The account is only used with the ssh key.
-    $password = ConvertTo-SecureString ('aA1!' + [Convert]::ToBase64String($random)) -AsPlainText -Force
+    $password = New-Object Security.SecureString
+    foreach ($c in ('aA1!' + [Convert]::ToBase64String($random)).ToCharArray()) { $password.AppendChar($c) }
     $user = New-LocalUser -Name $account -Password $password -Description $mark -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires
     $sid = $user.SID.Value
     if (-not (Test-Path -LiteralPath $hidden)) { New-Item -Path $hidden -Force | Out-Null }

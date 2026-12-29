@@ -15,6 +15,7 @@ import { mcpClient } from "./program.mjs"
 if (process.platform !== "win32" || !process.env.CI) throw new Error("this is for a Windows machine that is thrown away afterwards")
 const [kind, ready] = process.argv.slice(2), { APPDATA, LOCALAPPDATA, ProgramData, ProgramFiles, SystemRoot } = process.env, AGENT = "helper", ACCOUNT = `undertab-${AGENT}`
 const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = path.join(root, "undertab.exe"), profile = fs.mkdtempSync(path.join(os.tmpdir(), "remote-")), at = (name) => path.join(profile, name)
+delete process.env.PSModulePath // From the newer PowerShell that started this. With it, Windows' own does not find its modules.
 const cases = {}
 let last = "the start"
 setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 300_000).unref()
@@ -43,7 +44,7 @@ const connect = async () => {
 }
 const lab = { profile, origin: "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/" }, portFile = path.join(LOCALAPPDATA, "undertab", "port")
 const folder = path.join(ProgramFiles, ACCOUNT), mine = path.join(APPDATA, "undertab", `${AGENT}.key`), admins = path.join(ProgramData, "ssh", "administrators_authorized_keys"), settings = path.join(ProgramData, "ssh", "sshd_config")
-const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), rights = () => powershell(`(Get-Acl '${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
+const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), rights = () => powershell(`[IO.Directory]::GetAccessControl('${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
 const accounts = () => powershell("(Get-LocalUser).Name -join ','").split(",").filter((n) => n.startsWith("undertab"))
 const end = async () => {
   spawnSync("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(profile)}*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`])
@@ -67,7 +68,7 @@ try {
 
   // The user adds the agent, on the page of the settings. Nobody can use it yet.
   const page = await us.page("settings.html#agents")
-  await page.until("document.querySelector('#add-form button')")
+  await page.until("document.readyState==='complete'&&document.querySelector('#add-form button').textContent")
   await page.run(`const i=document.querySelector('#agent-id');i.value='${AGENT}';i.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#add-form button').click()`)
   await until(async () => (await agents()).length === 1 && fs.existsSync(mine), "the agent and its key")
   await page.until("document.querySelector('#agent-list li form')")
