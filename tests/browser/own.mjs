@@ -128,6 +128,21 @@ try {
 
   // On again, and then taken back for good.
   fs.rmSync(off); server = await connect()
+  // No more than 32 calls at once, over ssh and in the browser.
+  const since = Date.now(), many = await Promise.all(Array.from({ length: 33 }, async () => { const r = await server.tool("wait", { tab, for: { text: "this never comes" } }); return [r.error ?? r.text.slice(0, 80), Date.now() - since] }))
+  console.error(`debug1 33 calls: ${JSON.stringify([many[0], many[31], many[32]])}`)
+  same("32 calls at once are taken, the next is refused at once, and then it goes on as before", [many.map(([e]) => e === "too_many_calls").indexOf(true), many.filter(([e]) => e === "too_many_calls").length, many[32][1] < 2000, (await server.tool("read", { tab })).ok], [32, 1, true, true])
+
+  // The three seconds before what cannot be undone, and the button in the notification of Windows.
+  const deleted = () => hits.filter((h) => h.endsWith("/deleted")).length
+  const press = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "far/press.ps1"]); let told = ""; press.stdout.on("data", (d) => { told += d }); press.stderr.on("data", (d) => { told += d }); const pressed = new Promise((ok) => press.once("close", ok))
+  await until(() => told.includes("ready") || undefined, "the one who presses", 30_000)
+  const at0 = Date.now(), stopped = await server.tool("click", { tab, selector: "#order" }), took = Date.now() - at0, code2 = await pressed; await sleep(4000)
+  console.error(told.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); console.error(`debug1 the click: ${stopped.ok} ${stopped.error} after ${took} ms`)
+  same("stopped with the button in the notification: it is not done, not later either", [code2, stopped.ok, stopped.error, deleted()], [0, false, "denied", 0])
+  const went = Date.now(), done = await server.tool("click", { tab, selector: "#order" }), waited = Date.now() - went; await sleep(500)
+  same("when nobody stops it, it is done once, after three seconds", [done.ok, waited >= 2900, deleted()], [true, true, 1])
+
   same("on again: it closes its tab, and nobody is asked", [(await server.tool("close", { tab })).ok, await quiet()], [true, [0, 0]])
   await us.tell("stop"); const halted = await server.tool("open", { url: url("chosen.test", "/halted") }); await us.tell("resume")
   same("the stop button in the browser stops it at once", [halted.error, hits.includes("chosen.test/halted")], ["stopped", false])
