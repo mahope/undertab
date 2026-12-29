@@ -33,22 +33,31 @@ function Remove-All {
     if ($user) {
         $sid = $user.SID.Value
         try { Disable-LocalUser -SID $user.SID } catch { $left += "the account $account is still open" }
-        # What the account runs now, such as a connection that is open.
-        foreach ($p in Get-CimInstance Win32_Process) {
-            $who = try { (Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { $null }
-            if ($who -eq $sid) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-        }
-        if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
         # The two files that let anybody in go first, whatever becomes of the rest.
         $its = Get-Its $sid
         if ($its) { foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } } }
-        # Windows lets go of the folder of an account some time after its last program has ended.
+        # Then what the account runs, such as a connection that is open. The ssh server gets four seconds to end its own
+        # part, since Windows holds on to the folder of the account if that is cut off.
+        for ($n = 0; $n -lt 20; $n++) {
+            $running = @(Get-CimInstance Win32_Process | Where-Object { $sid -eq $(try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { '' }) })
+            if (-not $running) { break }
+            foreach ($p in $running) { if ($n -ge 8 -or $p.Name -notlike 'sshd*') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($running) { $left += "a program that $account runs" }
+        if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
+        # Windows lets go of the folder of an account some time after its last program has ended. If it does not, the
+        # account's own part of the registry is still loaded, though nothing uses it, and is let go of here.
         $why = ''
         for ($n = 0; $n -lt 60 -and (Get-Its $sid); $n++) {
-            try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
+            try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch {
+                $why = $_.Exception.Message
+                if ($n -ge 4) { foreach ($part in "${sid}_Classes", $sid) { cmd.exe /d /c "reg.exe unload HKU\$part >nul 2>&1" } }
+                Start-Sleep -Milliseconds 500
+            }
         }
         # Without the account, nobody would find its folder the next time. It is shut already.
-        if (Get-Its $sid) { $left += "the folder of the account $account, and the account, which is shut ($why)" }
+        if (Get-Its $sid) { $left += "the folder of the account $account, and the account, which is shut ($why). If it stays, restart the computer first" }
         else { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
     }
     if (Test-Path -LiteralPath $hidden) { Remove-ItemProperty -LiteralPath $hidden -Name $account -ErrorAction SilentlyContinue }

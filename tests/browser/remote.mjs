@@ -44,7 +44,9 @@ const connect = async () => {
 }
 const lab = { profile, origin: "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/" }, portFile = path.join(LOCALAPPDATA, "undertab", "port")
 const folder = path.join(ProgramFiles, ACCOUNT), mine = path.join(APPDATA, "undertab", `${AGENT}.key`), admins = path.join(ProgramData, "ssh", "administrators_authorized_keys"), settings = path.join(ProgramData, "ssh", "sshd_config")
-const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), rights = () => powershell(`[IO.Directory]::GetAccessControl('${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
+const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), sddl = () => powershell(`[IO.Directory]::GetAccessControl('${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
+// Who may do what. Windows writes an inherited right down once more when any right on the folder is set, which changes nothing.
+const rights = () => [...new Set(sddl().match(/\([^)]*\)/g).map((r) => r.replace(/ID(?=;)/, "")))].sort().join("")
 const accounts = () => powershell("(Get-LocalUser).Name -join ','").split(",").filter((n) => n.startsWith("undertab"))
 const end = async () => {
   spawnSync("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(profile)}*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`])
@@ -72,15 +74,13 @@ try {
   await page.run(`const i=document.querySelector('#agent-id');i.value='${AGENT}';i.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#add-form button').click()`)
   await until(async () => (await agents()).length === 1 && fs.existsSync(mine), "the agent and its key")
   await page.until("document.querySelector('#agent-list li form')")
-  await page.run("const f=document.querySelector('#agent-list li form'),s=f.querySelector('[name=scope]'),t=f.querySelector('[name=sites]');f.closest('details').open=true;const only=[...f.querySelectorAll('[name=scope]')].find(e=>e.value==='Only');if(s.tagName==='SELECT')s.value='Only';else only.checked=true;(s.tagName==='SELECT'?s:only).dispatchEvent(new Event('change',{bubbles:true}));t.value='chosen.test';t.dispatchEvent(new Event('input',{bubbles:true}));f.querySelector('button.main').click()")
-  await until(async () => (await agents())[0].scope !== "Everywhere", "the sites")
   await page.run("document.querySelector('#agent-list .agent input[value=OnItsOwn]').click()")
   await until(async () => (await agents())[0].finals === "OnItsOwn", "never ask")
   const [{ id, level, scope, finals, script: code }] = await agents()
-  same("the user has added the agent: one site, never ask, no code of its own", { id, level, scope, finals, code }, { id: AGENT, level: "ReadWrite", scope: { Only: { sites: ["chosen.test"] } }, finals: "OnItsOwn", code: [] })
+  same("the user has added the agent with three presses: every site that is not closed, never ask, no code of its own", { id, level, scope, finals, code }, { id: AGENT, level: "ReadWrite", scope: "Everywhere", finals: "OnItsOwn", code: [] })
   same("real clicks are off everywhere", await us.tell("realClicks"), [])
 
-  const before = { admins: read(admins), settings: read(settings), rights: rights(), key: read(mine) }
+  const before = { admins: read(admins), settings: read(settings), rights: rights(), sddl: sddl(), key: read(mine) }
   for (const [name, why, args] of [["no key", "the key has to be", good.slice(2)], ["no address", "-From has to be", good.filter((a) => a !== "-From" && a !== "127.0.0.1")], ["a list of addresses", "-From has to be", good.map((a) => (a === "127.0.0.1" ? "*" : a))], ["another program than the one that was tried", "is not the version", good.map((a) => (a === sum ? "0".repeat(64) : a))]]) {
     const r = await script(...args)
     same(`refused by the script: ${name}`, [r.code, r.out.startsWith("Nothing was changed: ") && r.out.includes(why) || r.out, accounts(), fs.existsSync(folder), read(mine) === before.key, rights() === before.rights], [2, true, [], false, true, true])
@@ -112,6 +112,14 @@ try {
   same("it opens and reads the chosen site, and nobody is asked", [opened.ok, (await server.tool("read", { tab })).text.includes("Hello from a page"), await quiet()], [true, true, [0, 0]])
   const click = await server.tool("click", { tab, selector: "#order" }); await sleep(500)
   same("what cannot be undone is done there without a question", [click.ok, hits.filter((h) => h === "chosen.test/deleted").length, await quiet()], [true, 1, [0, 0]])
+  same("nor on any other site", [(await server.tool("open", { url: url("other.test", "/wide") })).ok, hits.includes("other.test/wide"), await quiet()], [true, true, [0, 0]])
+  const shut = []
+  for (const u of ["https://www.jyskebank.dk/", "https://vault.bitwarden.com/", "https://www.mitid.dk/", "https://chromewebstore.google.com/", "chrome://settings"]) shut.push((await server.tool("open", { url: u })).error)
+  console.error(`debug1 closed sites say ${JSON.stringify(shut)}`)
+  same("what Undertab keeps closed is closed to it all the same: bank, passwords, MitID, extensions and the browser's own pages", shut.every(Boolean), true)
+  // The user narrows it to one site, while it is connected.
+  await page.run("const f=document.querySelector('#agent-list li form'),s=f.querySelector('[name=scope]'),t=f.querySelector('[name=sites]');f.closest('details').open=true;const only=[...f.querySelectorAll('[name=scope]')].find(e=>e.value==='Only');if(s.tagName==='SELECT')s.value='Only';else only.checked=true;(s.tagName==='SELECT'?s:only).dispatchEvent(new Event('change',{bubbles:true}));t.value='chosen.test';t.dispatchEvent(new Event('input',{bubbles:true}));f.querySelector('button.main').click()")
+  await until(async () => (await agents())[0].scope !== "Everywhere", "the sites")
   same("a site under the chosen one counts too", (await server.tool("open", { url: url("under.chosen.test", "/below") })).ok, true)
   const other = [], seen = hits.length
   for (const u of [url("other.test", "/x"), url("127.0.0.1", "/x"), url("localhost", "/x"), url("notchosen.test", "/x"), "https://www.jyskebank.dk/", "chrome://settings"]) other.push((await server.tool("open", { url: u })).ok)
@@ -136,8 +144,8 @@ try {
   console.error(removed.out.trim(), removed.err.trim())
   same("one command takes it away, also the connection that is open", [removed.code, await Promise.race([later.ended, sleep(10_000)])], [0, true])
   same("then the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
-  if (rights() !== before.rights) console.error(`debug1 rights before ${before.rights}\ndebug1 rights after  ${rights()}`)
-  if (removed.code) console.error(`debug1 ${powershell(`Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like '*undertab*' } | ForEach-Object { "$($_.LocalPath) loaded=$($_.Loaded) ref=$($_.RefCount)" }; Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*undertab*' -or $_.Name -like 'sshd*' } | ForEach-Object { "$($_.Name) $($_.UserName)" }`).replaceAll("\r\n", "; ")}`)
+  console.error(`debug1 rights before ${before.sddl}\ndebug1 rights after  ${sddl()}`)
+  if (removed.code) console.error(`debug1 ${powershell(`Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like '*undertab*' } | ForEach-Object { "$($_.LocalPath) loaded=$($_.Loaded) ref=$($_.RefCount)" }; Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*undertab*' -or $_.Name -like 'sshd*' } | ForEach-Object { "$($_.Name) $($_.UserName)" }; (Get-ChildItem Registry::HKEY_USERS).Name; $s=(Get-LocalUser ${ACCOUNT}).SID.Value; cmd.exe /d /c "reg.exe unload HKU\\$s 2>&1"`).replaceAll("\r\n", "; ")}`)
   same("nothing is left of it", [accounts(), fs.existsSync(folder), fs.existsSync(path.join("C:\\Users", ACCOUNT)), rights() === before.rights, read(admins) === before.admins, read(settings) === before.settings], [[], false, false, true, true, true])
   same("nobody is left in the group that may use ssh", members(), "0")
   same("there is nothing to remove twice", (await script("-Remove")).code, 2)
