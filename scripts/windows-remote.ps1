@@ -86,7 +86,7 @@ if (-not [IO.File]::Exists($program)) { Stop-Early "there is no $program" }
 if ($Update) {
     $copy = Join-Path $folder 'undertab.exe'; $new = Join-Path $folder 'new.exe'
     if (-not $there -or -not $there.Enabled -or -not [IO.File]::Exists($copy)) { Stop-Early "$Agent has not been added here" }
-    try { Copy-Checked $new; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, $null) }
+    try { Copy-Checked $new; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, [NullString]::Value) }
     catch { $why = $_.Exception.Message; [IO.File]::Delete($new); Stop-Early $why }
     Write-Output "Updated: $Agent uses that version from its next connection. The one that was open has ended."
     exit 0
