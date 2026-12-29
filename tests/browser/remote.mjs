@@ -136,6 +136,8 @@ try {
   console.error(removed.out.trim(), removed.err.trim())
   same("one command takes it away, also the connection that is open", [removed.code, await Promise.race([later.ended, sleep(10_000)])], [0, true])
   same("then the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
+  if (rights() !== before.rights) console.error(`debug1 rights before ${before.rights}\ndebug1 rights after  ${rights()}`)
+  if (removed.code) console.error(`debug1 ${powershell(`Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like '*undertab*' } | ForEach-Object { "$($_.LocalPath) loaded=$($_.Loaded) ref=$($_.RefCount)" }; Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*undertab*' -or $_.Name -like 'sshd*' } | ForEach-Object { "$($_.Name) $($_.UserName)" }`).replaceAll("\r\n", "; ")}`)
   same("nothing is left of it", [accounts(), fs.existsSync(folder), fs.existsSync(path.join("C:\\Users", ACCOUNT)), rights() === before.rights, read(admins) === before.admins, read(settings) === before.settings], [[], false, false, true, true, true])
   same("nobody is left in the group that may use ssh", members(), "0")
   same("there is nothing to remove twice", (await script("-Remove")).code, 2)

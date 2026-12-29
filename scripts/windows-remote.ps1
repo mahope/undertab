@@ -19,6 +19,7 @@ $folder = Join-Path $env:ProgramFiles $account
 $state = Join-Path $env:LOCALAPPDATA 'undertab'
 $mine = Join-Path $env:APPDATA "undertab\$Agent.key"
 $hidden = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
+function Get-Its([string]$sid) { (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath }
 function Get-Ours { Get-LocalUser -Name $account -ErrorAction SilentlyContinue }
 function Set-Rights([string]$path, [string[]]$grants) {
     icacls.exe $path /inheritance:r /grant:r $grants /q | Out-Null
@@ -38,14 +39,17 @@ function Remove-All {
             if ($who -eq $sid) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
         }
         if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
-        # Windows lets go of the folder of an account a moment after its last program has ended.
-        for ($n = 0; $n -lt 20; $n++) {
-            $home_ = Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid }
-            if (-not $home_) { break }
-            try { $home_ | Remove-CimInstance -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }
+        # The two files that let anybody in go first, whatever becomes of the rest.
+        $its = Get-Its $sid
+        if ($its) { foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } } }
+        # Windows lets go of the folder of an account some time after its last program has ended.
+        $why = ''
+        for ($n = 0; $n -lt 60 -and (Get-Its $sid); $n++) {
+            try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
         }
-        if (Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid }) { $left += "the folder of the account $account" }
-        try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account" }
+        # Without the account, nobody would find its folder the next time. It is shut already.
+        if (Get-Its $sid) { $left += "the folder of the account $account, and the account, which is shut ($why)" }
+        else { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
     }
     if (Test-Path -LiteralPath $hidden) { Remove-ItemProperty -LiteralPath $hidden -Name $account -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $folder) { try { Remove-Item -LiteralPath $folder -Recurse -Force } catch { $left += $folder } }
