@@ -7,7 +7,8 @@ $is = New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.
 "ready"
 $seen = @{}; $since = Get-Date
 while (((Get-Date) - $since).TotalSeconds -lt $Seconds) {
-    foreach ($w in $A::RootElement.FindAll("Children", $all)) {
+    $top = @(); try { $top = @($A::RootElement.FindAll("Children", $all)) } catch { }
+    foreach ($w in $top) {
         try {
             $what = "$($w.Current.ClassName) | $($w.Current.Name)"; if (-not $seen[$what]) { $seen[$what] = [int]((Get-Date) - $since).TotalMilliseconds }
             $b = $w.FindFirst("Descendants", $is)
