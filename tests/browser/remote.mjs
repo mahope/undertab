@@ -43,7 +43,7 @@ const connect = async () => {
   return { ended: new Promise((ok) => child.once("close", () => ok(true))), tool: async (name, args = {}) => { const { result } = await ask("tools/call", { name, arguments: args }), text = result.content.map((c) => c.text ?? "").join("\n"); return { ok: !result.isError, text, error: /^error: (\w+)/m.exec(text)?.[1] } } }
 }
 const lab = { profile, origin: "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/" }, portFile = path.join(LOCALAPPDATA, "undertab", "port")
-const folder = path.join(ProgramFiles, ACCOUNT), mine = path.join(APPDATA, "undertab", `${AGENT}.key`), admins = path.join(ProgramData, "ssh", "administrators_authorized_keys"), settings = path.join(ProgramData, "ssh", "sshd_config")
+const folder = path.join(ProgramFiles, ACCOUNT), home = path.join("C:\\Users", ACCOUNT), mine = path.join(APPDATA, "undertab", `${AGENT}.key`), admins = path.join(ProgramData, "ssh", "administrators_authorized_keys"), settings = path.join(ProgramData, "ssh", "sshd_config")
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), sddl = () => powershell(`[IO.Directory]::GetAccessControl('${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
 // Who may do what. Windows writes an inherited right down once more when any right on the folder is set, which changes nothing.
 const rights = () => [...new Set(sddl().match(/\([^)]*\)/g).map((r) => r.replace(/ID(?=;)/, "")))].sort().join("")
@@ -87,6 +87,11 @@ try {
   }
   const members = () => powershell("@(Get-LocalGroupMember -Name 'OpenSSH Users' -ErrorAction SilentlyContinue).Count")
   same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
+
+  // Before it has been used, everything can be taken away again.
+  await script(...good)
+  same("added and taken away again without being used, nothing is left", [(await script("-Remove")).code, accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, [], false, false, true, "0", 2])
+  await us.tell("connectAgent", { id: AGENT, known: true }); before.key = read(mine)
 
   const added = await script(...good)
   console.error(added.out.trim(), added.err.trim())
@@ -136,26 +141,34 @@ try {
   await end(); fs.rmSync(portFile, { force: true }); browser()
   await until(() => fs.existsSync(portFile), "the host again", 60_000); await us.again()
   const later = await connect()
-  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000)
+  const tries = [], since = Date.now()
+  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); tries.push([Date.now() - since, r.ok, r.ok ? "" : r.text.slice(0, 200)]); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000).catch((e) => e)
+  console.error(`debug1 after the start: ${JSON.stringify(tries.slice(0, 3))} ... ${JSON.stringify(tries.at(-1))}`)
+  if (again instanceof Error) {
+    const fresh = await connect(), r = await fresh.tool("open", { url: url("chosen.test", "/fresh") }), s = await us.tell("status")
+    console.error(`debug1 a new connection: ${r.ok} ${r.text.slice(0, 200)}; port ${read(portFile)}; hit ${hits.includes("chosen.test/again")}; status ${JSON.stringify(s).slice(0, 900)}`)
+    throw again
+  }
   same("after the browser has been started again, the agent is there without a question", [again.ok, await quiet()], [true, [0, 0]])
 
-  // One step back, while a connection is open.
+  // The way back in the browser: the user stops everybody, lets them go on, and then removes the agent, while it is connected.
+  await us.tell("stop"); const halted = await later.tool("open", { url: url("chosen.test", "/halted") })
+  await us.tell("resume"); const on = await until(async () => (await later.tool("open", { url: url("chosen.test", "/on") })).ok || undefined, "going on")
+  same("the stop button stops it at once, and only the user lets it go on", [halted.ok, halted.error, hits.includes("chosen.test/halted"), on], [false, "stopped", false, true])
+  await us.tell("removeAgent", { id: AGENT })
+  const refused = await later.tool("open", { url: url("chosen.test", "/after") })
+  same("the user removes the agent in Undertab: its next call is refused at once", [refused.ok, refused.error, hits.includes("chosen.test/after")], [false, "not_signed_in", false])
+
+  // One step back on the computer, while the connection is open. Windows keeps the folder until the machine is started again.
   const removed = await script("-Remove")
   console.error(removed.out.trim(), removed.err.trim())
-  same("one command takes it away, also the connection that is open", [removed.code, await Promise.race([later.ended, sleep(10_000)])], [0, true])
-  same("then the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
-  console.error(`debug1 rights before ${before.sddl}\ndebug1 rights after  ${sddl()}`)
-  if (removed.code) console.error(`debug1 ${powershell(`Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like '*undertab*' } | ForEach-Object { "$($_.LocalPath) loaded=$($_.Loaded) ref=$($_.RefCount)" }; Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*undertab*' -or $_.Name -like 'sshd*' } | ForEach-Object { "$($_.Name) $($_.UserName)" }; (Get-ChildItem Registry::HKEY_USERS).Name; $s=(Get-LocalUser ${ACCOUNT}).SID.Value; cmd.exe /d /c "reg.exe unload HKU\\$s 2>&1"`).replaceAll("\r\n", "; ")}`)
-  same("nothing is left of it", [accounts(), fs.existsSync(folder), fs.existsSync(path.join("C:\\Users", ACCOUNT)), rights() === before.rights, read(admins) === before.admins, read(settings) === before.settings], [[], false, false, true, true, true])
-  same("nobody is left in the group that may use ssh", members(), "0")
-  same("there is nothing to remove twice", (await script("-Remove")).code, 2)
-  // The other way back, in the browser: the agent is removed there while it is connected.
-  await us.tell("connectAgent", { id: AGENT, known: true }); same("it can be added again", (await script(...good)).code, 0)
-  const third = await connect(), works = await third.tool("open", { url: url("chosen.test", "/third") })
-  await us.tell("removeAgent", { id: AGENT })
-  const refused = await third.tool("open", { url: url("chosen.test", "/after") })
-  same("the user removes the agent in Undertab: its next call is refused at once", [works.ok, refused.ok, refused.error, hits.includes("chosen.test/after")], [true, false, "not_signed_in", false])
-  same("and the rest is taken away", (await script("-Remove")).code, 0)
+  same("one command shuts it, also the connection that is open", [removed.code, removed.out.startsWith("Shut: "), await Promise.race([later.ended, sleep(10_000)])], [0, true, true])
+  const gone = await run(SSH, ssh(), PING); console.error(`debug1 the key now: ${gone.code} ${gone.err.trim().slice(-200)}`)
+  same("then the key opens nothing, and the administrator still comes in", [gone.code, gone.out, (await run(SSH, [...ssh(["-T"], os.userInfo().username, "own"), "echo in"])).out.trim()], [255, "", "in"])
+  same("no key is left, no program and no right, and the account is shut", [fs.existsSync(path.join(home, ".ssh", "authorized_keys")), fs.existsSync(path.join(home, "AppData", "Roaming", "undertab", `${AGENT}.key`)), fs.existsSync(folder), rights() === before.rights, powershell(`(Get-LocalUser ${ACCOUNT}).Enabled`), powershell(`@(Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*\\${ACCOUNT}' }).Count`)], [false, false, false, true, "False", "0"])
+  same("the list for administrators and the settings of sshd are still as they were", [read(admins) === before.admins, read(settings) === before.settings], [true, true])
+  fs.writeFileSync(mine, "made up"); const early = await script(...good)
+  same("it is not added over what is left, and taking it away twice does no harm", [early.code, early.out.includes("Restart the computer"), (await script("-Remove")).code], [2, true, 0])
   report({ kind, version: read(path.join(root, "VERSION.txt")).trim(), sshd: must(SSH, ["-V"]), cases })
 } catch (e) { console.error(`after: ${last}`); console.error(e); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
 process.exit()

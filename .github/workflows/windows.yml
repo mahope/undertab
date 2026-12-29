@@ -27,6 +27,8 @@ jobs:
         shell: bash
         run: |
           cd ready && echo "492d76aaa43c7d98ca429cef4a5bc2d295b31e7df7b4168e92456c394a094693 *FILES.txt" | sha256sum -c && sha256sum --quiet -c FILES.txt && cat VERSION.txt && sha256sum undertab.exe
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: undertab-windows-ready, path: old, run-id: "52215421309", github-token: "${{ github.token }}" }
       - name: Look
         timeout-minutes: 8
         shell: powershell
