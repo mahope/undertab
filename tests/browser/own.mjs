@@ -33,7 +33,8 @@ const url = (host, p) => `http://${host}:${site.address().port}${p}`
 const KEYGEN = path.join(SystemRoot, "System32", "OpenSSH", "ssh-keygen.exe"), SSH = path.join(SystemRoot, "System32", "OpenSSH", "ssh.exe")
 const ssh = (more = [], who = os.userInfo().username, key = "own") => ["-F", "NUL", "-i", at(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${at("known_hosts")}`, "-o", "StrictHostKeyChecking=accept-new", ...more, `${who}@127.0.0.1`]
 const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', PONG = '{"jsonrpc":"2.0","id":1,"result":{}}'
-// The two scripts of the other machine, as they are, in the bash of Git. It has no flock: this one looks for whom it would wait for.
+// The two scripts of the other machine, as they are, in the bash of Git. It has no flock: this one looks for whom it
+// would wait for, so the lock itself is not tried here but on Linux.
 const bash = "C:\\Program Files\\Git\\bin\\bash.exe", posix = (p) => p.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll("\\", "/")
 const far = at("far"), off = path.join(far, "STOP"), env = (more = {}) => ({ ...process.env, UNDERTAB_FAR: posix(far), UNDERTAB_NOEGLE: posix(at("own")), UNDERTAB_KENDTE: posix(at("known_hosts")), UNDERTAB_PC: `${os.userInfo().username}@127.0.0.1`, ...more })
 const args = (name) => ["-c", `PATH="${posix(at("bin"))}:$PATH" exec bash far/${name}`]
@@ -120,7 +121,7 @@ try {
   same("the other agent, the browser's program and the ordinary ssh are as they were", [running("helper2"), beside.exitCode, (await agents()).length, (await run(SSH, [...ssh(["-T"]), "echo in"])).out.trim()], [1, null, 1, "in"])
 
   // The trial that is run against a real computer, as it is.
-  fs.copyFileSync("far/start.sh", path.join(far, "start.sh")); fs.copyFileSync("far/stop.sh", path.join(far, "stop.sh")); fs.rmSync(off)
+  fs.copyFileSync("far/start.sh", path.join(far, "start.sh")); fs.copyFileSync("far/stop.sh", path.join(far, "stop.sh"))
   const real = () => new Promise((ok) => { const python = spawn("python", ["-I", "-X", "utf8", "far/proev.py", far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""; for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d }); python.once("close", (code) => { console.error(said.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); ok([code, said.trim().split(/\r?\n/).at(-1)]) }) })
   const trial = await real()
   same("the trial itself passes, with nothing left running and nobody asked", [trial, fs.existsSync(off), running(), await quiet()], [[0, "BEST\u00c5ET"], true, 0, [0, 0]])
@@ -132,7 +133,7 @@ try {
   same("the stop button in the browser stops it at once", [halted.error, hits.includes("chosen.test/halted")], ["stopped", false])
   await us.tell("removeAgent", { id: AGENT }); const refused = await server.tool("open", { url: url("chosen.test", "/after") })
   same("removed in Undertab: its next call is refused", [refused.error, hits.includes("chosen.test/after")], ["not_signed_in", false])
-  const failed = await (server.end(), await server.ended, real())
+  const failed = await (server.end(), await server.ended, fs.writeFileSync(off, ""), real())
   same("and then the trial does not pass, and turns it off all the same", [failed[0], failed[1].startsWith("IKKE BEST"), fs.existsSync(off), running()], [1, true, true, 0])
   same("real clicks are still off everywhere", await us.tell("realClicks"), [])
   console.error(`debug1 the file with the key is there after the agent is gone: ${fs.existsSync(mine)}`)

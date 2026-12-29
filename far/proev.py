@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Prøver vejen til Undertab på https://example.com og intet andet. Skriver kun OK eller FEJL pr. trin, aldrig
-sidens tekst, andre faner eller nøgler. Rører kun den fane, den selv har åbnet.
+"""Prøver vejen fra helper til Undertab på https://example.com og intet andet. Skriver kun OK eller FEJL pr. trin, aldrig
+sidens tekst, andre faner eller nøgler. Rører kun den fane, den selv har åbnet. Filen STOP bliver liggende hele tiden:
+prøven får kun lov i to minutter ad gangen, så en prøve, der dør, efterlader der slukket.
   proev.py <mappen med start.sh og stop.sh> [program foran scripts, fx bash]"""
 import json, os, queue, re, signal, subprocess, sys, threading, time
 
 mappe, foran = sys.argv[1], sys.argv[2:]
 SIDE, VERSION = "https://example.com/", "0.0.6"
 fejl = 0
+fane = f = None
 
 
 def sig(navn, godt, mere=""):
@@ -49,11 +51,19 @@ class Forbindelse:
         return not r.get("isError"), t, kode[1] if kode else ""
 
 
+def lov():
+    with open(f"{mappe}/kortlov", "w") as x:
+        x.write(str(int(time.time()) + 120))
+
+
 def stop():
     return subprocess.run([*foran, f"{mappe}/stop.sh"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90).returncode
 
 
 def koer():
+    global f, fane
+    if not sig("der er slukket fra start", os.path.exists(f"{mappe}/STOP")): return
+    lov()
     f = Forbindelse()
     if not sig("Undertab svarer med den ventede version", f.hej["serverInfo"]["version"] == VERSION, f.hej["serverInfo"]["version"]): return
     n = len(f.spoerg("tools/list", {})["tools"])
@@ -71,21 +81,32 @@ def koer():
     sig("efter en afbrydelse: intet kører på pc’en", stop() == 0)
     f2 = subprocess.run([*foran, f"{mappe}/start.sh"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     sig("slukket betyder slukket", f2.returncode == 3)
-    os.remove(f"{mappe}/STOP")
+    lov()
     f = Forbindelse()
     godt, _, kode = f.brug("read", tab=fane)
     sig("den kommer igen og har sin fane", godt, kode)
     godt, _, kode = f.brug("close", tab=fane)
-    sig("den lukker sin egen fane", godt, kode)
+    if sig("den lukker sin egen fane", godt, kode): fane = None
     f.p.stdin.close()
     sig("forbindelsen slutter pænt", f.p.wait(20) == 0)
 
 
+def afbrudt(*_):
+    raise InterruptedError
+
+
+for s in ("SIGTERM", "SIGHUP", "SIGINT"):
+    if hasattr(signal, s): signal.signal(getattr(signal, s), afbrudt)
 try:
     koer()
 except Exception as e:
     sig("prøven nåede ikke igennem", False, type(e).__name__)
 finally:
+    if fane is not None:
+        try:
+            if f.brug("close", tab=fane)[0]: fane = None
+        except Exception: pass
+        if fane is not None: print("BEMÆRK  prøvens egen fane med example.com står der måske endnu")
     # Uanset hvad: slukket bagefter, og bevist.
     sig("slukket til sidst, og intet kører på pc’en", stop() == 0)
 print("BESTÅET" if not fejl else f"IKKE BESTÅET: {fejl} fejl")
