@@ -1,0 +1,148 @@
+// An agent on another machine that never asks, on the sites chosen for it and nowhere else, through a Windows account of
+// its own that scripts/windows-remote.ps1 makes. With Windows' own ssh server and a browser with a profile of its own.
+// Everything in it is made up. Only for a machine that is thrown away afterwards, as administrator.
+//   BROWSER=program node remote.mjs <vivaldi|chrome> <the folder with the program>
+import { spawn, spawnSync } from "node:child_process"
+import crypto from "node:crypto"
+import fs from "node:fs"
+import http from "node:http"
+import os from "node:os"
+import path from "node:path"
+import { report, sleep, until } from "./lab.mjs"
+import { DEVTOOLS, ours } from "./ours.mjs"
+import { mcpClient } from "./program.mjs"
+
+if (process.platform !== "win32" || !process.env.CI) throw new Error("this is for a Windows machine that is thrown away afterwards")
+const [kind, ready] = process.argv.slice(2), { APPDATA, LOCALAPPDATA, ProgramData, ProgramFiles, SystemRoot } = process.env, AGENT = "helper", ACCOUNT = `undertab-${AGENT}`
+const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = path.join(root, "undertab.exe"), profile = fs.mkdtempSync(path.join(os.tmpdir(), "remote-")), at = (name) => path.join(profile, name)
+const cases = {}
+let last = "the start"
+setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 300_000).unref()
+const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`); if (!pass) process.exitCode = 1 }
+const run = (command, args, input = "") => new Promise((ok) => {
+  const child = spawn(command, args), end = setTimeout(() => child.kill(), 60_000)
+  let out = "", err = ""
+  child.stdout.setEncoding("utf8").on("data", (d) => { out += d }); child.stderr.setEncoding("utf8").on("data", (d) => { err += d })
+  child.on("close", (code) => { clearTimeout(end); ok({ code, out, err }) })
+  child.stdin.on("error", () => {}); child.stdin.end(input)
+})
+const must = (command, args) => { const r = spawnSync(command, args, { encoding: "utf8" }); if (r.status) throw new Error(`${command}: ${r.stdout} ${r.stderr}`); return r.stdout }
+const powershell = (text) => must("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference='Stop'; ${text}`]).trim()
+const script = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-remote.ps1", "-Agent", AGENT, ...args])
+
+const hits = [], site = http.createServer((q, r) => { hits.push(`${q.headers.host.split(":")[0]}${q.url}`); r.writeHead(200, { "content-type": "text/html" }).end(`<title>page</title><h1>Hello from a page that is made up</h1><button id="order" onclick="fetch('/deleted')">Delete order</button><a id="away" href="http://other.test:${site.address().port}/through">Next</a>`) })
+await new Promise((ok) => site.listen(0, "127.0.0.1", ok))
+const url = (host, p) => `http://${host}:${site.address().port}${p}`
+const KEYGEN = path.join(SystemRoot, "System32", "OpenSSH", "ssh-keygen.exe"), SSH = path.join(SystemRoot, "System32", "OpenSSH", "ssh.exe")
+const ssh = (more = [], who = ACCOUNT, key = "agent") => ["-F", "NUL", "-i", at(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${at("known_hosts")}`, "-o", "StrictHostKeyChecking=accept-new", ...more, `${who}@127.0.0.1`]
+const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', PONG = '{"jsonrpc":"2.0","id":1,"result":{}}'
+const isShut = (r) => r.code === 255 && /Permission denied/.test(r.err) && r.out === ""
+const connect = async () => {
+  const child = spawn(SSH, ssh(["-T"])), ask = await mcpClient(child)
+  return { ended: new Promise((ok) => child.once("close", () => ok(true))), tool: async (name, args = {}) => { const { result } = await ask("tools/call", { name, arguments: args }), text = result.content.map((c) => c.text ?? "").join("\n"); return { ok: !result.isError, text, error: /^error: (\w+)/m.exec(text)?.[1] } } }
+}
+const lab = { profile, origin: "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/" }, portFile = path.join(LOCALAPPDATA, "undertab", "port")
+const folder = path.join(ProgramFiles, ACCOUNT), mine = path.join(APPDATA, "undertab", `${AGENT}.key`), admins = path.join(ProgramData, "ssh", "administrators_authorized_keys"), settings = path.join(ProgramData, "ssh", "sshd_config")
+const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null), rights = () => powershell(`(Get-Acl '${path.dirname(portFile)}').GetSecurityDescriptorSddlForm('Access')`)
+const accounts = () => powershell("(Get-LocalUser).Name -join ','").split(",").filter((n) => n.startsWith("undertab"))
+const end = async () => {
+  spawnSync("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(profile)}*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`])
+  await sleep(1000)
+}
+try {
+  fs.appendFileSync(path.join(SystemRoot, "System32", "drivers", "etc", "hosts"), "\r\n127.0.0.1 chosen.test\r\n127.0.0.1 under.chosen.test\r\n127.0.0.1 other.test\r\n")
+  powershell("if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }; Start-Service sshd; (Get-Service sshd).Status")
+  for (const name of ["agent", "own"]) must(KEYGEN, ["-q", "-t", "ed25519", "-N", "", "-C", "made@up", "-f", at(name)])
+  const publicKey = read(at("agent.pub")).trim()
+  fs.writeFileSync(admins, read(at("own.pub"))); must("icacls.exe", [admins, "/inheritance:r", "/grant", "*S-1-5-18:F", "/grant", "*S-1-5-32-544:F"])
+  fs.cpSync(ready, root, { recursive: true })
+  const sum = crypto.createHash("sha256").update(fs.readFileSync(program)).digest("hex"), good = ["-Key", publicKey, "-From", "127.0.0.1", "-Sum", sum]
+  same("the program is installed", (await run(program, ["install", "--browser", kind])).code, 0)
+  fs.rmSync(portFile, { force: true })
+  const browser = () => spawn(process.env.BROWSER, [`--user-data-dir=${profile}`, `--load-extension=${path.join(root, "extension")}`, "--do-not-de-elevate", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1200,800", ...DEVTOOLS, url("other.test", "/user")], { stdio: "ignore" })
+  browser()
+  await until(() => fs.existsSync(portFile), "the host", 60_000)
+  const us = await ours(lab), agents = async () => (await us.tell("status")).agents
+  await until(async () => (await run(program, ["doctor"])).out.includes("ok       extension") || undefined, "the program and the extension to find each other", 30_000)
+
+  // The user adds the agent, on the page of the settings. Nobody can use it yet.
+  const page = await us.page("settings.html#agents")
+  await page.until("document.querySelector('#add-form button')")
+  await page.run(`const i=document.querySelector('#agent-id');i.value='${AGENT}';i.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#add-form button').click()`)
+  await until(async () => (await agents()).length === 1 && fs.existsSync(mine), "the agent and its key")
+  await page.until("document.querySelector('#agent-list li form')")
+  await page.run("const f=document.querySelector('#agent-list li form'),s=f.querySelector('[name=scope]'),t=f.querySelector('[name=sites]');f.closest('details').open=true;const only=[...f.querySelectorAll('[name=scope]')].find(e=>e.value==='Only');if(s.tagName==='SELECT')s.value='Only';else only.checked=true;(s.tagName==='SELECT'?s:only).dispatchEvent(new Event('change',{bubbles:true}));t.value='chosen.test';t.dispatchEvent(new Event('input',{bubbles:true}));f.querySelector('button.main').click()")
+  await until(async () => (await agents())[0].scope !== "Everywhere", "the sites")
+  await page.run("document.querySelector('#agent-list .agent input[value=OnItsOwn]').click()")
+  await until(async () => (await agents())[0].finals === "OnItsOwn", "never ask")
+  const [{ id, level, scope, finals, script: code }] = await agents()
+  same("the user has added the agent: one site, never ask, no code of its own", { id, level, scope, finals, code }, { id: AGENT, level: "ReadWrite", scope: { Only: { sites: ["chosen.test"] } }, finals: "OnItsOwn", code: [] })
+  same("real clicks are off everywhere", await us.tell("realClicks"), [])
+
+  const before = { admins: read(admins), settings: read(settings), rights: rights(), key: read(mine) }
+  for (const [name, args] of Object.entries({ "no key": good.slice(2), "no address": good.filter((a) => a !== "-From" && a !== "127.0.0.1"), "a list of addresses": good.map((a) => (a === "127.0.0.1" ? "*" : a)), "another program than the one that was tried": good.map((a) => (a === sum ? "0".repeat(64) : a)) })) {
+    const r = await script(...args)
+    same(`refused by the script: ${name}`, [r.code, /^Nothing was changed/.test(r.out), accounts(), fs.existsSync(folder), read(mine) === before.key, rights() === before.rights], [2, true, [], false, true, true])
+  }
+  same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
+
+  const added = await script(...good)
+  console.error(added.out.trim(), added.err.trim())
+  same("the script makes the account", [added.code, accounts()], [0, [ACCOUNT]])
+  same("it is not an administrator", powershell(`@(Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object { $_.Name -like '*\\${ACCOUNT}' }).Count`), "0")
+  same("the list for administrators and the settings of sshd are as they were", [read(admins) === before.admins, read(settings) === before.settings], [true, true])
+  same("the key to Undertab is only with the account now", fs.existsSync(mine), false)
+  const ping = await run(SSH, ssh(["-T"]), PING)
+  if (ping.out.trim() !== PONG) console.error(ping.err.slice(0, 1500))
+  same("the ssh key starts the MCP server", [ping.out.trim(), ping.code], [PONG, 0])
+  same("it does not open the account of the administrator", isShut(await run(SSH, ssh(["-T"], os.userInfo().username), PING)), true)
+  same("the administrator's own key does not open this account", isShut(await run(SSH, ssh(["-T"], ACCOUNT, "own"), PING)), true)
+  const made = at("made.txt")
+  same("another command is not run", [(await run(SSH, [...ssh(["-T"]), `cmd /c echo here > ${made}`], PING)).out.trim(), fs.existsSync(made)], [PONG, false])
+  same("nor is one for files", (await run(SSH, [...ssh(["-T", "-s"]), "sftp"], PING)).out.trim(), PONG)
+  same("there is no terminal", /PTY allocation request failed/.test((await run(SSH, ssh(["-tt"]), PING)).err), true)
+  same("and no way through to the net", (await run(SSH, ssh(["-W", "127.0.0.1:22"]))).out.includes("SSH-2.0"), false)
+
+  const server = await connect(), quiet = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
+  const who = powershell(`(Get-CimInstance Win32_Process -Filter "Name='undertab.exe'" | Where-Object { $_.ExecutablePath -eq '${path.join(folder, "undertab.exe")}' } | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }) -join ','`)
+  same("what runs is the copy that only an administrator can change, as the account", who, ACCOUNT)
+  const opened = await server.tool("open", { url: url("chosen.test", "/page") }), tab = Number(/^tab: (\d+)/m.exec(opened.text)?.[1])
+  same("it opens and reads the chosen site, and nobody is asked", [opened.ok, (await server.tool("read", { tab })).text.includes("Hello from a page"), await quiet()], [true, true, [0, 0]])
+  const click = await server.tool("click", { tab, selector: "#order" }); await sleep(500)
+  same("what cannot be undone is done there without a question", [click.ok, hits.filter((h) => h === "chosen.test/deleted").length, await quiet()], [true, 1, [0, 0]])
+  same("a site under the chosen one counts too", (await server.tool("open", { url: url("under.chosen.test", "/below") })).ok, true)
+  const other = [], seen = hits.length
+  for (const u of [url("other.test", "/x"), url("127.0.0.1", "/x"), url("localhost", "/x"), url("notchosen.test", "/x"), "https://www.jyskebank.dk/", "chrome://settings"]) other.push((await server.tool("open", { url: u })).ok)
+  same("every other site is refused, and nothing is sent there", [other, hits.length - seen], [Array(6).fill(false), 0])
+  const away = await server.tool("click", { tab, selector: "#away" }); await sleep(1500)
+  const after = await server.tool("read", { tab })
+  same("nor does a link on the chosen site let it read another one", [after.text.includes("Hello from a page") && !/chosen\.test/.test(after.text), hits.includes("other.test/through") && after.ok], [false, false])
+  console.error(`a link to another site: ${JSON.stringify([away.ok, away.error, after.ok, after.error, hits.includes("other.test/through")])}`)
+  same("the user's own tab is not in the agent's list", (await server.tool("list")).text.includes("other.test"), false)
+  const all = [opened.text, ping.out, added.out, added.err, after.text]
+  same("the key to Undertab is in no answer", all.some((t) => t.includes(before.key.trim())), false)
+
+  // The browser starts again, and with it its program, on another port.
+  await end(); fs.rmSync(portFile, { force: true }); browser()
+  await until(() => fs.existsSync(portFile), "the host again", 60_000); await us.again()
+  const later = await connect()
+  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000)
+  same("after the browser has been started again, the agent is there without a question", [again.ok, await quiet()], [true, [0, 0]])
+
+  // One step back, while a connection is open.
+  const removed = await script("-Remove")
+  console.error(removed.out.trim(), removed.err.trim())
+  same("one command takes it away, also the connection that is open", [removed.code, await Promise.race([later.ended, sleep(10_000)])], [0, true])
+  same("then the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
+  same("nothing is left of it", [accounts(), fs.existsSync(folder), fs.existsSync(path.join("C:\\Users", ACCOUNT)), rights() === before.rights, read(admins) === before.admins, read(settings) === before.settings], [[], false, false, true, true, true])
+  same("there is nothing to remove twice", (await script("-Remove")).code, 2)
+  // The other way back, in the browser: the agent is removed there while it is connected.
+  await us.tell("connectAgent", { id: AGENT, known: true }); same("it can be added again", (await script(...good)).code, 0)
+  const third = await connect(), works = await third.tool("open", { url: url("chosen.test", "/third") })
+  await us.tell("removeAgent", { id: AGENT })
+  const refused = await third.tool("open", { url: url("chosen.test", "/after") })
+  same("the user removes the agent in Undertab: its next call is refused at once", [works.ok, refused.ok, refused.error, hits.includes("chosen.test/after")], [true, false, "not_signed_in", false])
+  same("and the rest is taken away", (await script("-Remove")).code, 0)
+  report({ kind, version: read(path.join(root, "VERSION.txt")).trim(), sshd: must(SSH, ["-V"]), cases })
+} catch (e) { console.error(`after: ${last}`); console.error(e); process.exitCode = 1 } finally { await end(); site.close(); site.closeAllConnections() }
+process.exit()
