@@ -56,13 +56,18 @@ function Remove-All {
         try { Disable-LocalUser -SID $user.SID } catch { $left += "the account $account is still open" }
         # The two files that let anybody in go first, whatever becomes of the rest.
         $its = Get-Its $sid
-        if ($its) { foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } } }
+        if (-not $its) { $its = Join-Path (Split-Path -Parent $env:PUBLIC) $account }
+        foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } }
         $left += @(Stop-Its $sid)
         if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
         # Once the account has been used, Windows' ssh server keeps its folder open until the computer is started again.
         # The account stays with it, shut and without a key, or nobody would find the folder the next time.
-        try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch { $script:later = $true }
-        if (-not (Get-Its $sid)) { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
+        try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch { }
+        # Windows may forget the folder and leave some of it. rd does not follow a link out of it.
+        if (-not (Get-Its $sid) -and (Split-Path -Leaf $its) -like "$account*" -and (Test-Path -LiteralPath $its)) { cmd.exe /d /c "rd /s /q `"$its`" >nul 2>&1" }
+        # Not what Windows said, but what is there.
+        $script:later = [bool](Get-Its $sid) -or (Test-Path -LiteralPath $its)
+        if (-not $script:later) { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
     }
     if (Test-Path -LiteralPath $hidden) { Remove-ItemProperty -LiteralPath $hidden -Name $account -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $folder) { try { Remove-Item -LiteralPath $folder -Recurse -Force } catch { $left += $folder } }
@@ -86,11 +91,12 @@ if (-not [IO.File]::Exists($program)) { Stop-Early "there is no $program" }
 if ($Update) {
     $copy = Join-Path $folder 'undertab.exe'; $new = Join-Path $folder 'new.exe'
     if (-not $there -or -not $there.Enabled -or -not [IO.File]::Exists($copy)) { Stop-Early "$Agent has not been added here" }
-    try { Copy-Checked $new; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, [NullString]::Value) }
+    $checked = $false
+    try { Copy-Checked $new; $checked = $true; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, [NullString]::Value) }
     catch {
         $why = $_.Exception.Message
         # The checked one is all there is, should Windows have taken the old one away and not put it in its place.
-        try { if ([IO.File]::Exists($copy)) { [IO.File]::Delete($new) } else { [IO.File]::Move($new, $copy) } } catch { $why += " $($_.Exception.Message)" }
+        try { if (-not $checked -or [IO.File]::Exists($copy)) { [IO.File]::Delete($new) } else { [IO.File]::Move($new, $copy) } } catch { $why += " $($_.Exception.Message)" }
         Write-Output "Not updated: $why. A connection that was open may have ended. Look at which version is in ${folder}, and run this again"
         exit 1
     }

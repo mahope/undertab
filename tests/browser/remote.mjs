@@ -90,7 +90,12 @@ try {
 
   // Before it has been used, everything can be taken away again.
   await script(...good)
-  same("added and taken away again without being used, nothing is left", [(await script("-Remove")).code, accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, [], false, false, true, "0", 2])
+  const holder = spawn("powershell.exe", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${path.join(home, "held.txt")}','OpenOrCreate','ReadWrite','None'); 'held'; [void][Console]::ReadLine()`])
+  await new Promise((ok) => holder.stdout.once("data", ok))
+  const half = await script("-Remove"); same("while something holds a file of the account, it does not say that all is gone, and the account is shut", [half.code, half.out.startsWith("Shut: "), powershell(`(Get-LocalUser ${ACCOUNT}).Enabled`), fs.existsSync(path.join(home, ".ssh", "authorized_keys"))], [0, true, "False", false])
+  await new Promise((ok) => { holder.once("close", ok); holder.stdin.end("\n") })
+  const whole = await script("-Remove"); if (whole.code) console.error(whole.out, whole.err)
+  same("once it lets go, the same command takes the rest, and nothing is left", [whole.code, whole.out.startsWith("Removed: "), accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, true, [], false, false, true, "0", 2])
   await us.tell("connectAgent", { id: AGENT, known: true }); before.key = read(mine)
 
   const added = await script(...good)
