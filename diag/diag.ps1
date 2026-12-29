@@ -21,6 +21,9 @@ $text = [IO.File]::ReadAllText("$pwd\diag\2.ps1"); [IO.Compression.ZipFile]::Cre
 cmd /c "$O\scp.exe $opt $T\p.zip $env:USERNAME@127.0.0.1:AppData/Local/Temp/undertab-006/pakke.zip 2>&1"; $w.Restart(); Over $T\2.ps1; "seconds $([int]$w.Elapsed.TotalSeconds)"
 '== read'; Over diag\1.ps1
 '== once more'; Over $T\2.ps1
+'== who owns it, and whether the user without full rights can write'
+foreach ($f in "undertab.exe", "extension\manifest.json", "previous", "FILES.txt") { $acl = Get-Acl "$root\undertab-windows\$f"; "$f owner=$($acl.Owner) inherited=$(-not $acl.AreAccessRulesProtected) $(($acl.Access | ForEach-Object { "$($_.IdentityReference):$($_.FileSystemRights)" }) -join ', ')" }
+"parent $(((Get-Acl $root).Access | ForEach-Object { "$($_.IdentityReference):$($_.FileSystemRights)" }) -join ', ')"
 '== back'; cmd /c "$O\ssh.exe $opt -T $env:USERNAME@127.0.0.1 `"powershell -NoProfile -ExecutionPolicy Bypass -File AppData\Local\Undertab\undertab-windows\update.ps1 -Back`" 2>&1"
 '== read'; Over diag\1.ps1
 exit 0

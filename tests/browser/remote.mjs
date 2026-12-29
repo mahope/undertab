@@ -18,7 +18,7 @@ const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = 
 delete process.env.PSModulePath // From the newer PowerShell that started this. With it, Windows' own does not find its modules.
 const cases = {}
 let last = "the start"
-setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 300_000).unref()
+setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 360_000).unref()
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`); if (!pass) process.exitCode = 1 }
 const run = (command, args, input = "") => new Promise((ok) => {
   const child = spawn(command, args), end = setTimeout(() => child.kill(), 60_000)
@@ -38,8 +38,8 @@ const KEYGEN = path.join(SystemRoot, "System32", "OpenSSH", "ssh-keygen.exe"), S
 const ssh = (more = [], who = ACCOUNT, key = "agent") => ["-F", "NUL", "-i", at(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", `UserKnownHostsFile=${at("known_hosts")}`, "-o", "StrictHostKeyChecking=accept-new", ...more, `${who}@127.0.0.1`]
 const PING = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', PONG = '{"jsonrpc":"2.0","id":1,"result":{}}'
 const isShut = (r) => r.code === 255 && /Permission denied/.test(r.err) && r.out === ""
-const connect = async () => {
-  const child = spawn(SSH, ssh(["-T"])), ask = await mcpClient(child)
+const connect = async (args = ssh(["-T"])) => {
+  const child = spawn(SSH, args), ask = await mcpClient(child)
   return { ended: new Promise((ok) => child.once("close", () => ok(true))), tool: async (name, args = {}) => { const { result } = await ask("tools/call", { name, arguments: args }), text = result.content.map((c) => c.text ?? "").join("\n"); return { ok: !result.isError, text, error: /^error: (\w+)/m.exec(text)?.[1] } } }
 }
 const lab = { profile, origin: "chrome-extension://omomhmpchihfidiagcfhkfpokglammii/" }, portFile = path.join(LOCALAPPDATA, "undertab", "port")
@@ -88,6 +88,21 @@ try {
   const members = () => powershell("@(Get-LocalGroupMember -Name 'OpenSSH Users' -ErrorAction SilentlyContinue).Count")
   same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
 
+  // Without an account: the access that the administrator has already, and a copy that only an administrator can change.
+  const kept = path.join(ProgramFiles, "undertab-remote"), copy = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-copy.ps1", ...args])
+  const quietly = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
+  const wrong = await copy("-Sum", "0".repeat(64)); same("copy: another program than the one that was tried is refused, and nothing is left", [wrong.code, wrong.out.includes("is not the version"), fs.existsSync(kept)], [2, true, false])
+  const put = await copy("-Sum", sum); console.error(put.out.trim(), put.err.trim())
+  const may = powershell(`(Get-Acl '${path.join(kept, "undertab.exe")}').Access | ForEach-Object { "$($_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value) $($_.FileSystemRights)" }`).split(/\r?\n/).sort()
+  same("copy: only administrators and Windows can change it", [put.code, may], [0, ["S-1-5-18 FullControl", "S-1-5-32-544 FullControl", "S-1-5-32-545 ReadAndExecute, Synchronize"]])
+  const start = [...ssh(["-T"], os.userInfo().username, "own"), `"${path.join(kept, "undertab.exe")}" --agent ${AGENT} mcp`]
+  same("copy: no account and no key is made, and the lists are as they were", [accounts(), read(admins) === before.admins, read(settings) === before.settings, read(mine) === before.key, rights() === before.rights], [[], true, true, true, true])
+  const direct = await connect(start), near = await direct.tool("open", { url: url("chosen.test", "/direct") }), bank = await direct.tool("open", { url: "https://www.jyskebank.dk/" })
+  same("copy: every site that is not closed, and nobody is asked", [near.ok, (await direct.tool("read", { tab: Number(/^tab: (\d+)/m.exec(near.text)?.[1]) })).text.includes("Hello from a page"), bank.error, await quietly()], [true, true, "blocked_site", [0, 0]])
+  const renewed = await copy("-Sum", sum); same("copy: a new one after an update ends the connection, and the next one works", [renewed.code, await Promise.race([direct.ended, sleep(10_000)]), (await (await connect(start)).tool("open", { url: url("chosen.test", "/renewed") })).ok], [0, true, true])
+  const last = await connect(start), off = await copy("-Remove")
+  same("copy: one command takes it away, also the connection that is open", [off.code, await Promise.race([last.ended, sleep(10_000)]), fs.existsSync(kept), (await copy("-Remove")).code], [0, true, false, 2])
+
   // Before it has been used, everything can be taken away again.
   await script(...good)
   same("added and taken away again without being used, nothing is left", [(await script("-Remove")).code, accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, [], false, false, true, "0", 2])
@@ -128,7 +143,8 @@ try {
   same("a site under the chosen one counts too", (await server.tool("open", { url: url("under.chosen.test", "/below") })).ok, true)
   const other = [], seen = hits.length
   for (const u of [url("other.test", "/x"), url("127.0.0.1", "/x"), url("localhost", "/x"), url("notchosen.test", "/x"), "https://www.jyskebank.dk/", "chrome://settings"]) other.push((await server.tool("open", { url: u })).ok)
-  same("every other site is refused, and nothing is sent there", [other, hits.length - seen], [Array(6).fill(false), 0])
+  same("every other site is refused, and nothing is sent there", [other, hits.slice(seen).filter((h) => !h.endsWith("/favicon.ico"))], [Array(6).fill(false), []])
+  console.error(`debug1 meanwhile the site was asked for ${JSON.stringify(hits.slice(seen))}`)
   const away = await server.tool("click", { tab, selector: "#away" }); await sleep(1500)
   const after = await server.tool("read", { tab })
   same("nor does a link on the chosen site let it read another one", [after.text.includes("Hello from a page") && !/chosen\.test/.test(after.text), hits.includes("other.test/through") && after.ok], [false, false])

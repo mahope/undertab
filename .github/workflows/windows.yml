@@ -17,6 +17,23 @@ jobs:
       fail-fast: false
       matrix:
         browser: [none]
+        try: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        exclude:
+          - { browser: chrome, try: 6 }
+          - { browser: chrome, try: 7 }
+          - { browser: chrome, try: 8 }
+          - { browser: chrome, try: 9 }
+          - { browser: chrome, try: 10 }
+          - { browser: chrome, try: 11 }
+          - { browser: chrome, try: 12 }
+          - { browser: chrome, try: 13 }
+          - { browser: chrome, try: 14 }
+          - { browser: chrome, try: 15 }
+          - { browser: chrome, try: 16 }
+          - { browser: chrome, try: 17 }
+          - { browser: chrome, try: 18 }
+          - { browser: chrome, try: 19 }
+          - { browser: chrome, try: 20 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
