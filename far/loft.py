@@ -81,7 +81,7 @@ def koer():
         k = re.search(r"^error: (\w+)", t, re.M)
         svar[m["id"] - foerste] = (k[1] if k else "", time.monotonic() - t0)
     afvist = [n for n, (k, _) in svar.items() if k == "too_many_calls"]
-    sig("32 kald tages, og nummer 33 afvises", afvist == [32], f"afvist: {len(afvist)}")
+    sig("32 kald tages, og nummer 33 afvises", afvist == [32] and all(svar[n][0] == "timeout" for n in range(32)), f"afvist: {len(afvist)}")
     sig("den afvises med det samme", svar[32][1] < 5, f"{svar[32][1]:.1f} s")
     godt, _, kode = f.brug("read", tab=fane)
     sig("bagefter virker det som før", godt, kode)
