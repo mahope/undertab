@@ -87,7 +87,13 @@ if ($Update) {
     $copy = Join-Path $folder 'undertab.exe'; $new = Join-Path $folder 'new.exe'
     if (-not $there -or -not $there.Enabled -or -not [IO.File]::Exists($copy)) { Stop-Early "$Agent has not been added here" }
     try { Copy-Checked $new; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, [NullString]::Value) }
-    catch { $why = $_.Exception.Message; [IO.File]::Delete($new); Stop-Early $why }
+    catch {
+        $why = $_.Exception.Message
+        # The checked one is all there is, should Windows have taken the old one away and not put it in its place.
+        try { if ([IO.File]::Exists($copy)) { [IO.File]::Delete($new) } else { [IO.File]::Move($new, $copy) } } catch { $why += " $($_.Exception.Message)" }
+        Write-Output "Not updated: $why. A connection that was open may have ended. Look at which version is in ${folder}, and run this again"
+        exit 1
+    }
     Write-Output "Updated: $Agent uses that version from its next connection. The one that was open has ended."
     exit 0
 }

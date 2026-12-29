@@ -140,10 +140,11 @@ try {
 
   // Undertab is updated: the program there is another file, and the account gets it without anything else being changed.
   const old = read(path.join(home, ".ssh", "authorized_keys")), inUse = path.join(folder, "undertab.exe"), digest = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")
-  const no = await script("-Update", "-Sum", "0".repeat(64)); same("an update to another program than the one that was tried is refused, and the old one stays", [no.code, digest(inUse), (await server.tool("list")).ok], [2, sum, true])
+  const no = await script("-Update", "-Sum", "0".repeat(64)); same("an update to another program than the one that was tried is refused, and the old one stays", [no.code, no.out.startsWith("Not updated: "), digest(inUse), fs.readdirSync(folder), (await server.tool("list")).ok], [1, true, sum, ["undertab.exe"], true])
+  const allowed = () => powershell(`[IO.File]::GetAccessControl('${inUse}').GetSecurityDescriptorSddlForm('Access')`), allowedBefore = allowed()
   fs.writeFileSync(at("newer.exe"), Buffer.concat([fs.readFileSync(program), Buffer.alloc(16)])); fs.renameSync(program, at("older.exe")); fs.copyFileSync(at("newer.exe"), program)
   const newer = digest(program), up = await script("-Update", "-Sum", newer); console.error(up.out.trim(), up.err.trim())
-  same("an update puts the new program there, ends the connection, and changes neither the key nor the rights", [up.code, digest(inUse), newer !== sum, await Promise.race([server.ended, sleep(10_000)]), read(path.join(home, ".ssh", "authorized_keys")) === old, fs.readdirSync(folder)], [0, newer, true, true, true, ["undertab.exe"]])
+  same("an update puts the new program there, ends the connection, and changes neither the key nor the rights", [up.code, digest(inUse), newer !== sum, await Promise.race([server.ended, sleep(10_000)]), read(path.join(home, ".ssh", "authorized_keys")) === old, fs.readdirSync(folder), allowed() === allowedBefore || [allowedBefore, allowed()]], [0, newer, true, true, true, ["undertab.exe"], true])
   same("and the next connection uses it", (await (await connect()).tool("open", { url: url("chosen.test", "/updated") })).ok, true)
 
   // The browser starts again, and with it its program, on another port.
