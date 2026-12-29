@@ -116,9 +116,12 @@ try {
     const undone = await far("windows-remote-undo.ps1", "-Agent", AGENT); if (undone.code) console.error(undone.out, undone.err)
     const right = undone.code === 0 && undone.out.includes("No adding is running, and none can start.") && undone.out.trim().endsWith(`Nothing is open for ${AGENT}`)
     await sleep(6000); lost.kill()
-    same(`an adding that was lost after ${wait} ms does not come back`, [right, accounts(), fs.existsSync(folder), rights() === before.rights, (await check())[0]], [true, [], false, true, 0])
+    // Windows may keep the folder, and the account with it, for a while. What counts is that it is shut and stays so.
+    const open = accounts().filter((name) => powershell(`(Get-LocalUser ${name}).Enabled`) !== "False"); reached.at(-1).push(accounts().length)
+    same(`an adding that was lost after ${wait} ms does not come back`, [right, open, fs.existsSync(folder), rights() === before.rights, (await check())[0]], [true, [], false, true, 0])
   }
-  console.error(`debug1 how far the adding had come: ${JSON.stringify(reached)}`)
+  laid(); await far("windows-remote-undo.ps1", "-Agent", AGENT); same("and in the end the account is gone too", accounts(), [])
+  console.error(`debug1 after how long, accounts then, accounts after it was taken away: ${JSON.stringify(reached)}`)
   same("after that it cannot be added from there, and taking it away once more does no harm", [(await far("windows-remote.ps1", ...add)).code !== 0, accounts(), (await far("windows-remote-undo.ps1", "-Agent", AGENT)).code], [true, [], 0])
   laid(); const blind = spawn("powershell.exe", ["-NoProfile", "-Command", "Start-Sleep 60 # windows-remote.ps1 -Agent helper2 -Key x"]); const beside = await far("windows-remote-undo.ps1", "-Agent", AGENT)
   same("what is done for another agent goes on", [beside.code, blind.exitCode], [0, null]); blind.kill()

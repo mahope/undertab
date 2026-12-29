@@ -34,8 +34,15 @@ if ($running) { $why += 'the adding may still be running' } else { Write-Output 
 
 # Its own process, so that whatever goes wrong in it is seen here.
 if ([IO.File]::Exists($script)) {
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $script -Agent $Agent -Remove
-    $code = $LASTEXITCODE
+    # Right after the adding was stopped, Windows may still hold the folder of the account. Then the account is shut but there,
+    # and a little later the same command takes it too.
+    for ($n = 0; $n -lt 4; $n++) {
+        if ($n) { Start-Sleep -Seconds 3 }
+        $said = @(& $powershell -NoProfile -ExecutionPolicy Bypass -File $script -Agent $Agent -Remove)
+        $code = $LASTEXITCODE
+        if ($code -ne 1 -and "$said" -notmatch '^Shut: ') { break }
+    }
+    Write-Output $said
     # 2 is that there was nothing to take away. Whether that is so, the check says.
     if ($code -ne 0 -and $code -ne 2) { $why += "taking it away ended with $code" }
 }
