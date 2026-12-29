@@ -27,6 +27,7 @@ function Set-Rights([string]$path, [string[]]$grants) {
 }
 
 # Everything that adding makes. Each part is taken away whether or not the others are there, so it can be run again.
+$later = $false
 function Remove-All {
     $left = @()
     $user = Get-Ours
@@ -36,29 +37,19 @@ function Remove-All {
         # The two files that let anybody in go first, whatever becomes of the rest.
         $its = Get-Its $sid
         if ($its) { foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } } }
-        # Then what the account runs, such as a connection that is open. The ssh server gets four seconds to end its own
-        # part, since Windows holds on to the folder of the account if that is cut off.
+        # Then what the account runs, such as a connection that is open.
         for ($n = 0; $n -lt 20; $n++) {
             $running = @(Get-CimInstance Win32_Process | Where-Object { $sid -eq $(try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { '' }) })
             if (-not $running) { break }
-            foreach ($p in $running) { if ($n -ge 8 -or $p.Name -notlike 'sshd*') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
-            Start-Sleep -Milliseconds 500
+            foreach ($p in $running) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Milliseconds 250
         }
         if ($running) { $left += "a program that $account runs" }
         if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
-        # Windows lets go of the folder of an account some time after its last program has ended. If it does not, the
-        # account's own part of the registry is still loaded, though nothing uses it, and is let go of here.
-        $why = ''
-        for ($n = 0; $n -lt 60 -and (Get-Its $sid); $n++) {
-            try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch {
-                $why = $_.Exception.Message
-                if ($n -ge 4) { foreach ($part in "${sid}_Classes", $sid) { cmd.exe /d /c "reg.exe unload HKU\$part >nul 2>&1" } }
-                Start-Sleep -Milliseconds 500
-            }
-        }
-        # Without the account, nobody would find its folder the next time. It is shut already.
-        if (Get-Its $sid) { $left += "the folder of the account $account, and the account, which is shut ($why). If it stays, restart the computer first" }
-        else { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
+        # Once the account has been used, Windows' ssh server keeps its folder open until the computer is started again.
+        # The account stays with it, shut and without a key, or nobody would find the folder the next time.
+        try { Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid } | Remove-CimInstance -ErrorAction Stop } catch { $script:later = $true }
+        if (-not (Get-Its $sid)) { try { Remove-LocalUser -SID $user.SID } catch { $left += "the account $account, which is shut" } }
     }
     if (Test-Path -LiteralPath $hidden) { Remove-ItemProperty -LiteralPath $hidden -Name $account -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $folder) { try { Remove-Item -LiteralPath $folder -Recurse -Force } catch { $left += $folder } }
@@ -71,7 +62,8 @@ if ($Remove) {
     if (-not $there -and -not (Test-Path -LiteralPath $folder)) { Stop-Early "there is nothing for $Agent" }
     $left = @(Remove-All)
     if ($left) { Write-Output "Only half done. Run it again. Left: $($left -join ', ')"; exit 1 }
-    Write-Output "Removed: the account $account, its ssh key, its key to Undertab and its copy of the program. Remove $Agent in Undertab too."
+    if ($later) { Write-Output "Shut: the ssh key, the key to Undertab and the copy of the program are gone, and so is any connection. Windows keeps the folder of the account $account until the computer is started again. Run this once more after that, and the folder and the account, which is shut, go too. Remove $Agent in Undertab as well." }
+    else { Write-Output "Removed: the account $account, its ssh key, its key to Undertab and its copy of the program. Remove $Agent in Undertab as well." }
     exit 0
 }
 
@@ -79,6 +71,7 @@ if ($Key -cnotmatch '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [A
 $address = $null
 if (-not [Net.IPAddress]::TryParse($From, [ref]$address) -or $address.ToString() -ne $From) { Stop-Early '-From has to be the one address that the other machine comes from' }
 if ($Sum -notmatch '^[0-9a-fA-F]{64}\z') { Stop-Early '-Sum has to be the sha256 of undertab.exe' }
+if ($there -and -not $there.Enabled) { Stop-Early "$Agent was taken away, but Windows still has the folder of its account. Restart the computer, and run this with -Remove first" }
 if ($there -or (Test-Path -LiteralPath $folder)) { Stop-Early "$Agent has been added already. Run this with -Remove first" }
 if (-not [IO.File]::Exists($mine)) { Stop-Early "there is no $mine. Add $Agent in Undertab first, under Settings, and choose its sites there" }
 $program = Join-Path $env:LOCALAPPDATA 'Undertab\undertab-windows\undertab.exe'
