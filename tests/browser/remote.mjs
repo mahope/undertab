@@ -18,7 +18,7 @@ const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = 
 delete process.env.PSModulePath // From the newer PowerShell that started this. With it, Windows' own does not find its modules.
 const cases = {}
 let last = "the start"
-setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 460_000).unref()
+setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 640_000).unref()
 const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name} (${Math.round(performance.now() / 1000)} s)${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`); if (!pass) process.exitCode = 1 }
 const run = (command, args, input = "") => new Promise((ok) => {
   const child = spawn(command, args), end = setTimeout(() => child.kill(), 60_000)
@@ -103,8 +103,32 @@ try {
   same("once it lets go, the same command takes the rest, and nothing is left", [whole.code, whole.out.startsWith("Removed: "), accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, true, [], false, false, true, "0", 2])
   await us.tell("connectAgent", { id: AGENT, known: true }); before.key = read(mine)
 
-  const added = await script(...good)
-  console.error(added.out.trim(), added.err.trim())
+  // The connection to the adding is lost, and it goes on here. Whenever that is, taking it away wins, and nothing comes after.
+  const kept = path.join(ProgramFiles, "undertab-scripts"), names = ["windows-remote.ps1", "windows-remote-check.ps1", "windows-remote-undo.ps1"], laid = () => { fs.rmSync(kept, { recursive: true, force: true }); fs.mkdirSync(kept); for (const n of names) fs.copyFileSync(path.join("scripts", n), path.join(kept, n)) }
+  // As it is done from the other machine: over ssh, with the shell that Windows gives, and the code of the script.
+  const far = (name, ...args) => run(SSH, ssh(["-T"], os.userInfo().username, "own").concat(`powershell -NoProfile -ExecutionPolicy Bypass -File "%ProgramFiles%\\undertab-scripts\\${name}" ${args.join(" ")}`))
+  const add = ["-Agent", AGENT, "-Key", `"${publicKey}"`, "-From", "127.0.0.1", "-Sum", sum], reached = []
+  for (const wait of [0, 700, 1500, 2500, 4000, 7000]) {
+    laid(); if (!fs.existsSync(mine)) fs.writeFileSync(mine, before.key)
+    // ssh is killed, as when the time is up. Windows may let the script go on.
+    const lost = spawn(SSH, ssh(["-T"], os.userInfo().username, "own").concat(`powershell -NoProfile -ExecutionPolicy Bypass -File "%ProgramFiles%\\undertab-scripts\\windows-remote.ps1" ${add.join(" ")}`), { stdio: "ignore" })
+    await sleep(wait); if (wait !== 1500) lost.kill(); reached.push([wait, accounts().length])
+    const undone = await far("windows-remote-undo.ps1", "-Agent", AGENT); if (undone.code) console.error(undone.out, undone.err)
+    const right = undone.code === 0 && undone.out.includes("No adding is running, and none can start.") && undone.out.trim().endsWith(`Nothing is open for ${AGENT}`)
+    await sleep(6000); lost.kill()
+    same(`an adding that was lost after ${wait} ms does not come back`, [right, accounts(), fs.existsSync(folder), rights() === before.rights, (await check())[0]], [true, [], false, true, 0])
+  }
+  console.error(`debug1 how far the adding had come: ${JSON.stringify(reached)}`)
+  same("after that it cannot be added from there, and taking it away once more does no harm", [(await far("windows-remote.ps1", ...add)).code !== 0, accounts(), (await far("windows-remote-undo.ps1", "-Agent", AGENT)).code], [true, [], 0])
+  laid(); const blind = spawn("powershell.exe", ["-NoProfile", "-Command", "Start-Sleep 60 # windows-remote.ps1 -Agent helper2 -Key x"]); const beside = await far("windows-remote-undo.ps1", "-Agent", AGENT)
+  same("what is done for another agent goes on", [beside.code, blind.exitCode], [0, null]); blind.kill()
+  laid(); fs.rmSync(path.join(kept, "windows-remote-check.ps1")); const unproven = await far("windows-remote-undo.ps1", "-Agent", AGENT)
+  same("without the check nothing is proven", [unproven.code, unproven.out.includes("Not proven: "), unproven.out.includes("Nothing is open")], [1, true, false])
+  laid(); const overSsh = await far("windows-remote.ps1", "-Agent", AGENT, "-Key", `"${publicKey}"`, "-From", "127.0.0.1", "-Sum", "0".repeat(64)); same("its answer and its code come over ssh", [overSsh.code, overSsh.out.startsWith("Nothing was changed: ")], [2, true])
+  fs.writeFileSync(mine, before.key)
+
+  const added = await far("windows-remote.ps1", ...add)
+  console.error(added.out.trim(), added.err.trim().split("\n").at(-1))
   same("the script makes the account", [added.code, accounts()], [0, [ACCOUNT]])
   same("it is not an administrator", powershell(`@(Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object { $_.Name -like '*\\${ACCOUNT}' }).Count`), "0")
   same("the list for administrators and the settings of sshd are as they were", [read(admins) === before.admins, read(settings) === before.settings], [true, true])
@@ -187,6 +211,8 @@ try {
   same("the check says that all is shut, also what was in use", await check(), SHUT("there, and shut"))
   powershell(`Enable-LocalUser ${ACCOUNT}`); const opened2 = await check(); powershell(`Disable-LocalUser ${ACCOUNT}`)
   same("and that it is not when somebody opens the account again", opened2, [1, "Not shut: the account is open"])
+  must("icacls.exe", [home, "/deny", "*S-1-5-32-544:(RD)", "/q"]); const unread = await check(); must("icacls.exe", [home, "/remove:d", "*S-1-5-32-544", "/q"])
+  same("nor when the folder cannot be read", unread, [1, "Not shut: the folder of the account could not be read"])
   const gone = await run(SSH, ssh(), PING); console.error(`debug1 the key now: ${gone.code} ${gone.err.trim().slice(-200)}`)
   same("then the key opens nothing, and the administrator still comes in", [gone.code, gone.out, (await run(SSH, [...ssh(["-T"], os.userInfo().username, "own"), "echo in"])).out.trim()], [255, "", "in"])
   same("no key is left, no program and no right, and the account is shut", [fs.existsSync(path.join(home, ".ssh", "authorized_keys")), fs.existsSync(path.join(home, "AppData", "Roaming", "undertab", `${AGENT}.key`)), fs.existsSync(folder), rights() === before.rights, powershell(`(Get-LocalUser ${ACCOUNT}).Enabled`), powershell(`@(Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*\\${ACCOUNT}' }).Count`)], [false, false, false, true, "False", "0"])

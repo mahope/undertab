@@ -42,5 +42,5 @@ jobs:
           "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
           $program.VersionInfo.ProductVersion
       - name: An account of its own, one site, and back
-        timeout-minutes: 10
+        timeout-minutes: 13
         run: node tests/browser/remote.mjs ${{ matrix.browser }} ready

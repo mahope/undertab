@@ -24,12 +24,17 @@ $open += @(Look 'the folder of the account' {
         $ssh = Join-Path $_.FullName '.ssh'
         # Read as a list: asked for by name, one that may not be read looks like one that is not there.
         if (Get-ChildItem -LiteralPath $_.FullName -Force | Where-Object { $_.Name -eq '.ssh' }) { if (Get-ChildItem -LiteralPath $ssh -Force) { 'an ssh key is there' } }
-        $roaming = Join-Path $_.FullName 'AppData\Roaming\undertab'
-        if ([IO.Directory]::Exists($roaming)) { if (Get-ChildItem -LiteralPath $roaming -Force | Where-Object { $_.Name -like '*.key' }) { 'a key to Undertab is there' } }
+        $at = $_.FullName
+        foreach ($name in 'AppData', 'Roaming', 'undertab') { if ($at) { $at = if (Get-ChildItem -LiteralPath $at -Force | Where-Object { $_.Name -eq $name }) { Join-Path $at $name } } }
+        if ($at) { if (Get-ChildItem -LiteralPath $at -Force | Where-Object { $_.Name -like '*.key' }) { 'a key to Undertab is there' } }
     }
 })
 $open += @(Look 'the folder with the program' { if (Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Force | Where-Object { $_.Name -eq $account }) { 'the program is there' } })
-$open += @(Look 'what is running' { if (Get-Process -IncludeUserName | Where-Object { $_.UserName -and ($_.UserName -split '\\')[-1] -eq $account }) { 'something runs as the account' } })
+$open += @(Look 'what is running' {
+    $all = @(Get-Process -IncludeUserName)
+    if ($all | Where-Object { $_.UserName -and ($_.UserName -split '\\')[-1] -eq $account }) { 'something runs as the account' }
+    if ($all | Where-Object { -not $_.UserName -and $_.ProcessName -eq 'undertab' }) { 'an undertab.exe runs, and nobody can tell as whom' }
+})
 
 if ($open) { Write-Output "Not shut: $($open -join ', ')"; exit 1 }
 Write-Output "Shut: $there, no key is there, and nothing runs"
