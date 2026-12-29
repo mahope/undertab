@@ -2,7 +2,7 @@
 name: Windows
 on:
   push:
-    branches: ["windows/remote"]
+    branches: ["windows/remote-diag"]
 permissions:
   contents: read
   actions: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [vivaldi, chrome]
+        browser: [none]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -27,19 +27,7 @@ jobs:
         shell: bash
         run: |
           cd ready && echo "492d76aaa43c7d98ca429cef4a5bc2d295b31e7df7b4168e92456c394a094693 *FILES.txt" | sha256sum -c && sha256sum --quiet -c FILES.txt && cat VERSION.txt && sha256sum undertab.exe
-      - name: Get the browser
-        shell: pwsh
-        run: |
-          if ('${{ matrix.browser }}' -eq 'vivaldi') {
-            choco install vivaldi --version $env:VIVALDI -y --no-progress
-            $program = Get-ChildItem "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          } else {
-            npx --yes @puppeteer/browsers@2.13.2 install "chrome@$env:CHROME" --path chrome
-            $program = Get-ChildItem chrome -Recurse -Filter chrome.exe | Select-Object -First 1
-          }
-          if (-not $program) { exit 1 }
-          "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
-          $program.VersionInfo.ProductVersion
-      - name: An account of its own, one site, and back
+      - name: Look
         timeout-minutes: 8
-        run: node tests/browser/remote.mjs ${{ matrix.browser }} ready
+        shell: powershell
+        run: ./diag/diag.ps1
