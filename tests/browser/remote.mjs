@@ -141,7 +141,14 @@ try {
   await end(); fs.rmSync(portFile, { force: true }); browser()
   await until(() => fs.existsSync(portFile), "the host again", 60_000); await us.again()
   const later = await connect()
-  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000)
+  const tries = [], since = Date.now()
+  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); tries.push([Date.now() - since, r.ok, r.ok ? "" : r.text.slice(0, 200)]); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000).catch((e) => e)
+  console.error(`debug1 after the start: ${JSON.stringify(tries.slice(0, 3))} ... ${JSON.stringify(tries.at(-1))}`)
+  if (again instanceof Error) {
+    const fresh = await connect(), r = await fresh.tool("open", { url: url("chosen.test", "/fresh") }), s = await us.tell("status")
+    console.error(`debug1 a new connection: ${r.ok} ${r.text.slice(0, 200)}; port ${read(portFile)}; hit ${hits.includes("chosen.test/again")}; status ${JSON.stringify(s).slice(0, 900)}`)
+    throw again
+  }
   same("after the browser has been started again, the agent is there without a question", [again.ok, await quiet()], [true, [0, 0]])
 
   // The way back in the browser: the user stops everybody, lets them go on, and then removes the agent, while it is connected.
