@@ -119,6 +119,12 @@ try {
   same("when this computer does not answer, nothing is said to be proven", [away.code, away.out.startsWith("IKKE BEVIST")], [1, true])
   same("the other agent, the browser's program and the ordinary ssh are as they were", [running("helper2"), beside.exitCode, (await agents()).length, (await run(SSH, [...ssh(["-T"]), "echo in"])).out.trim()], [1, null, 1, "in"])
 
+  // The trial that is run against a real computer, as it is.
+  fs.copyFileSync("far/start.sh", path.join(far, "start.sh")); fs.copyFileSync("far/stop.sh", path.join(far, "stop.sh")); fs.rmSync(off)
+  const python = spawn("python", ["-I", "far/proev.py", far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}`, PYTHONIOENCODING: "utf-8" } }); let said = ""; python.stdout.on("data", (d) => { said += d }); python.stderr.on("data", (d) => { said += d })
+  const trial = await new Promise((ok) => python.once("close", ok)); console.error(said.trim().replace(/^/gm, "debug1 "))
+  same("the trial itself passes, with nothing left running and nobody asked", [trial, said.trim().endsWith("BEST\u00c5ET"), fs.existsSync(off), running(), await quiet()], [0, true, true, 0, [0, 0]])
+
   // On again, and then taken back for good.
   fs.rmSync(off); server = await connect()
   same("on again: it closes its tab, and nobody is asked", [(await server.tool("close", { tab })).ok, await quiet()], [true, [0, 0]])
