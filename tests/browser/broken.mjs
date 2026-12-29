@@ -141,6 +141,7 @@ const M = [
   ["the address given to a window", "message", [], "message.js", /const isOn = async \(\) => \(await address\(\)\) !== undefined;/, "const isOn = address;"],
   ["Continue pressed while nobody listens is lost", "handoff", [], "worker.js", /return r\.isWithUser\(tab\) \? awaitUser\(work\) : \{ back: true \};/, "return awaitUser(work);"],
   ["errors do not tell of a login", "handoff", [], "worker.js", /const target = await allow\(work, "Read"\)\.catch\(\(\) => undefined\);/, "const target = undefined;"],
+  ["a group that the user opened or closed is not in the history", "windows", [], "worker.js", /userDid\(what, \{ label: group \}\)/, "undefined"],
   ["the history has the text", "windows", [], "worker.js", /label, ask, sent, ms, result,/, 'label: String(work.fields.text ?? label), ask, sent, ms, result,'],
   ["an agent is on its own from the start", "windows", [], "windows.js", /\?\? "AskFirst"/, '?? "OnItsOwn"'],
   ["a new key leaves the old one", "windows", [], "windows.js", /await saveAgent\(\{ rights: known\.rights, key \}\);/, "", "the agent's key"],

@@ -468,7 +468,7 @@ The windows are pages of the extension and use `chrome.runtime.sendMessage`. The
 | `newAgent`, `newKey` | `id`. To show the secret instead. Answer: the secret, once. A new key ends the calls that came with the old one, with `not_signed_in` |
 | `setAgent`, `setFinals`, `removeAgent` | Rights, whether it asks, and the end of it. `setAgent` cannot change whether it asks |
 | `setNewAgents` | What new agents get |
-| `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change |
+| `sites`, `setSite`, `setGroup` | The shipped groups and the user's choices, and one change. A change is in the history with its time: which group was opened or closed, or that it was one site, but not which |
 | `realClicks`, `setRealClicks` | Sites where agents may use the browser's own input |
 | `asksWhere`, `tryDownloads` | Whether downloads are refused because the browser asks where to save each file, and the user's word that it no longer does |
 | `necessaryCookies`, `setNecessaryCookies` | `on`. Whether boxes about cookies are answered with only the necessary ones |

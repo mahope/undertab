@@ -25,8 +25,12 @@ let all: Entry[] = first, tasks: Task[] = tasksOf(first, started), shown = TASKS
 const wanted: Wanted = { text: "", agent: "", site: "", kind: "all" }
 
 const outcome = (e: Entry): string => (open(e) ? w.underWay : e.result === "unknown" ? w.unknown : w.results[e.result] ?? e.result.replaceAll("_", " "))
+const ofGroup = (e: Entry) => e.by === "user" && /^(open|close)_group$/.test(e.action)
+/** The text of the button, or the name of the group of sites: that is kept as its id, and told in the language of now. */
+const named = (e: Entry): string => (ofGroup(e) ? words.groups[e.label] ?? e.label : e.label)
 /** What was done, with the text of the button on its own ground. */
 function deed(e: Entry): (Node | string)[] {
+  if (ofGroup(e)) return [w.did[e.action]!(named(e))]
   if (e.by === "user") return [w.did[e.action]?.(e.agent || w.all) ?? e.action, ...(e.label ? [": ", quoted(e.label, 80)] : [])]
   const what = (done(e, started) ? w.actions : w.tried)[e.action] ?? e.action
   return [what, ...(e.label ? [" ", quoted(e.label, 80)] : []), ...(e.length ? [`, ${w.characters(e.length)}`] : [])]
@@ -78,7 +82,7 @@ function dayName(at: number): string {
 }
 const days = new Map<number, { el: HTMLElement; list: HTMLElement }>()
 function draw(): void {
-  const fitting = tasks.filter((t) => fits(t, wanted)), now = fitting.slice(0, shown), wantedDays = new Map<number, Task[]>()
+  const fitting = tasks.filter((t) => fits(t, wanted, named)), now = fitting.slice(0, shown), wantedDays = new Map<number, Task[]>()
   for (const t of now) { const d = dayOf(t.to), list = wantedDays.get(d); if (list) list.push(t); else wantedDays.set(d, [t]) }
   for (const [d, { el }] of days) if (!wantedDays.has(d)) { el.remove(); days.delete(d) }
   let at = 0

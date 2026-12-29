@@ -156,6 +156,7 @@ export const da: Words = {
     },
     did: {
       approve: (agent) => `Du gav ${agent} lov`, deny: (agent) => `Du gav ikke ${agent} lov`, halt: (agent) => `Du nåede at stoppe ${agent}`, continue: (agent) => `Du gav fanen tilbage til ${agent}`, keep: (agent) => `Du beholdt fanen fra ${agent}`, stop: () => "Du stoppede alle agenter", resume: () => "Du lod agenterne fortsætte", pause: (agent) => `Du satte ${agent} på pause`, admit: (agent) => `Du lukkede ${agent} ind`, renew: (agent) => `Du gav ${agent} en ny nøgle`, turn_away: (agent) => `Du lukkede ikke ${agent} ind`, unpause: (agent) => `Du lod ${agent} fortsætte`,
+      open_group: (group) => `Du åbnede gruppen »${group}« for agenter`, close_group: (group) => `Du lukkede gruppen »${group}« for agenter`, open_site: () => "Du åbnede et websted for agenter", close_site: () => "Du lukkede et websted for agenter", forget_site: () => "Du tog dit eget valg for et websted tilbage",
     },
     results: {
       ok: "Gjort", denied: "Du sagde nej", ask_expired: "Ingen svarede", approval_void: "Ændret imens, ikke gjort", blocked_site: "Lukket websted", outside_sites: "Uden for dens websteder", read_only: "Må kun læse", stopped: "Stoppet", agent_paused: "På pause", timeout: "Tiden løb ud", cancelled: "Afbrudt",

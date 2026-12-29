@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { plain, siteText } from "../extension/dist/plain.js"
 import { readChoices } from "../extension/dist/rules.js"
-import { fromOurPage, siteIn, siteState } from "../extension/dist/windows.js"
+import { fromOurPage, hearWindows, siteIn, siteState } from "../extension/dist/windows.js"
 import { blockedSites } from "../extension/dist/policy.js"
 import { deed, withAgent } from "./core.mjs"
 
@@ -58,4 +58,29 @@ test("the window tells of a site what the core does, whatever has been opened an
 test("choices that cannot be read are not taken for none", () => {
   assert.deepEqual(readChoices(undefined), { opened: [], closed: [], openedGroups: [], closedGroups: [] })
   for (const kept of [null, {}, { opened: [], closed: "a", openedGroups: [], closedGroups: [] }, { opened: [1], closed: [], openedGroups: [], closedGroups: [] }]) assert.throws(() => readChoices(kept), /cannot be read/)
+})
+
+test("a group or a site that the user opens or closes is told of once, when it is saved, and never which site", async () => {
+  let hear
+  globalThis.chrome = { runtime: { id: "own", getURL: (path) => `chrome-extension://own/${path}`, onMessage: { addListener: (f) => { hear = f } } } }
+  const rules = { list: { groups: [{ id: "banks", title: "", sites: ["bank.test"] }, { id: "mail", title: "", open: true, sites: ["mail.test"] }] }, choices: readChoices(undefined), choose: async (choices) => { if (fails) return fails(choices); rules.choices = choices; return true } }, told = []
+  let fails
+  hearWindows(Promise.resolve(rules), { decided: (...what) => told.push(what), changed() {} })
+  const ask = (message, url = "chrome-extension://own/settings.html") => new Promise((ok) => { if (!hear(message, { id: "own", url }, ok)) ok("not heard") }), after = async (message, url) => { told.length = 0; const answer = await ask(message, url); return [answer.value ?? answer, ...told] }
+  const group = (id, closed) => ({ type: "setGroup", id, closed }), site = (closed) => ({ type: "setSite", site: "https://secret.test/a", closed })
+  for (const [message, ...want] of [
+    [group("banks", true)], [group("banks", false), "open_group", "banks"], [group("banks", false)], [group("banks", true), "close_group", "banks"],
+    [group("mail", false)], [group("mail", true), "close_group", "mail"], [group("mail", true)], [group("mail", false), "open_group", "mail"],
+    [site(null)], [site(false), "open_site"], [site(false)], [site(true), "close_site"], [site(true)], [site(null), "forget_site"],
+  ]) assert.deepEqual(await after(message), want.length ? [true, want] : [true], JSON.stringify(message))
+  // Nothing was changed, so nothing is told.
+  assert.deepEqual(await after(group("none", false)), [false])
+  assert.deepEqual(await after(group("banks", false), "https://shop.example/"), ["not heard"])
+  fails = () => false
+  for (const message of [group("banks", false), site(true)]) assert.deepEqual(await after(message), [false])
+  fails = () => { throw new Error("the disk is full") }
+  for (const message of [group("banks", false), site(true)]) assert.deepEqual(await after(message), [{ ok: false, problem: "the disk is full" }])
+  // It is saved, and only then something goes wrong. It counts from now on, so it is told.
+  fails = (choices) => { rules.choices = choices; throw new Error("no rules for tabs") }
+  assert.deepEqual(await after(group("banks", false)), [{ ok: false, problem: "no rules for tabs" }, ["open_group", "banks"]])
 })

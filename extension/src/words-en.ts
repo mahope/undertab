@@ -169,6 +169,7 @@ export const en = {
     } as Record<string, string>,
     did: {
       approve: (agent: string) => `You allowed ${agent}`, deny: (agent: string) => `You did not allow ${agent}`, halt: (agent: string) => `You stopped ${agent} in time`, continue: (agent: string) => `You gave the tab back to ${agent}`, keep: (agent: string) => `You kept the tab from ${agent}`, stop: () => "You stopped all agents", resume: () => "You let agents go on", pause: (agent: string) => `You paused ${agent}`, admit: (agent: string) => `You let ${agent} in`, renew: (agent: string) => `You gave ${agent} a new key`, turn_away: (agent: string) => `You did not let ${agent} in`, unpause: (agent: string) => `You let ${agent} go on`,
+      open_group: (group: string) => `You opened the group “${group}” to agents`, close_group: (group: string) => `You closed the group “${group}” to agents`, open_site: () => "You opened a site to agents", close_site: () => "You closed a site to agents", forget_site: () => "You took back your own choice for a site",
     } as Record<string, (agent: string) => string>,
     results: {
       ok: "Done", denied: "You said no", ask_expired: "Nobody answered", approval_void: "Changed meanwhile, not done", blocked_site: "Closed site", outside_sites: "Outside its sites", read_only: "May only read", stopped: "Stopped", agent_paused: "Paused", timeout: "Out of time", cancelled: "Cancelled",

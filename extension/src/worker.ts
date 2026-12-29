@@ -752,6 +752,7 @@ hearWindows(rules, {
     for (const tab of tabs) void letFilesGo(tab).catch(() => {})
   },
   renewed,
+  decided: (what, group = "") => userDid(what, { label: group }),
 })
 chrome.commands.onCommand.addListener((command) => { if (command === "stop") void stop() })
 

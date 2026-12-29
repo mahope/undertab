@@ -134,6 +134,15 @@ const out = await withLab(kind, { args: DEVTOOLS, bare: true }, async (lab) => {
   const file = JSON.parse(await past.run("return window.files[0].text()")), rows = await past.run("return document.querySelector('#days').innerText")
   same("the history can be taken out as a file, with lengths and never text", [file.some((e) => e.action === "fill" && e.length === 13), file.some((e) => e.action === "click" && e.decision === "final"), JSON.stringify(file).includes("private"), rows.includes("private"), rows.includes("13 characters"), await past.run("return window.saved.endsWith('.json')")], [true, true, false, false, true, true])
 
+  // What the user decided about sites stands there too, with the time, and never with the name of the site.
+  const decided = file.filter((e) => /_(group|site)$/.test(e.action))
+  same("the groups that the user closed are in the history, once each", decided.filter((e) => e.action.endsWith("_group")).map((e) => [e.by, e.agent, e.action, e.label, e.time > 0]), ["webmail", "public", "health"].map((g) => ["user", "", "close_group", g, true]))
+  same("so is that a site was opened or closed, but not which", [decided.some((e) => e.action === "open_site"), decided.some((e) => e.action === "close_site"), decided.some((e) => e.action === "forget_site"), decided.filter((e) => e.action.endsWith("_site")).every((e) => e.site === "" && e.label === "")], [true, true, true, true])
+  await past.run("const s=document.querySelector('#search');s.value='Public self-service';s.dispatchEvent(new Event('input',{bubbles:true}))")
+  same("a group is found by the name that is shown", await until(async () => { const t = await past.run("return [...document.querySelectorAll('.task')].map(t=>t.innerText)"); return t.length === 1 ? t[0].includes("Public self-service") : undefined }, "the search"), true)
+  await past.run("const s=document.querySelector('#search');s.value='';s.dispatchEvent(new Event('input',{bubbles:true}))"); await past.until("document.querySelectorAll('.task').length>1")
+  same("the page says it in words", [rows.includes("You closed the group \u201cWebmail\u201d to agents"), rows.includes("You closed a site to agents")], [true, true])
+
   const only = (kind) => past.run(`document.querySelector('[name=kind][value=${kind}]').click();return [...document.querySelectorAll('.task')].map(t=>[t.querySelector('h3')?.firstChild.data,[...t.querySelectorAll('.marks .kind')].map(k=>k.textContent)])`)
   same("final actions and what was refused are found with one press, and what is unknown is not made up", [(await only("final")).map(([who, marks]) => who === "helper" && marks.includes("Final")), (await only("refused")).map(([, marks]) => marks.includes("Refused")), await only("unknown")], [[true], [true], []])
   await past.press("Show everything")

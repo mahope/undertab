@@ -1,6 +1,6 @@
 /**
- * The user's history: what each agent did, what was refused, and what the user answered. Kept in this
- * browser alone. Never what was typed, what a page said, or more of an address than its site.
+ * The user's history: what each agent did, what was refused, what the user answered, and when
+ * the user opened or closed sites to agents. Kept in this browser alone. Never what was typed, what a page said, or more of an address than its site.
  */
 export interface Entry {
   n?: number
@@ -8,12 +8,13 @@ export interface Entry {
   time: number
   /** Whose call it was, or whom the user's answer was for. Empty when it was for all. */
   agent: string
-  /** An action from the protocol, or what the user did: `approve`, `deny`, `halt`, `continue`, `keep`, `stop`, `resume`, `admit`, `renew`, `turn_away`. */
+  /** An action from the protocol, or what the user did: `approve`, `deny`, `halt`, `continue`, `keep`, `stop`, `resume`, `admit`, `renew`, `turn_away`,
+   * `open_group`, `close_group`, `open_site`, `close_site`, `forget_site`. */
   action: string
   by: "agent" | "user"
   site: string
   tab: number
-  /** Text of the button. */
+  /** Text of the button, or the id of the group of sites that the user opened or closed. */
   label: string
   decision: "allowed" | "final" | "asked" | "refused" | ""
   /** Why it is final or was refused, in the protocol's words. */

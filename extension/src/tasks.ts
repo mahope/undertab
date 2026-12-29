@@ -71,12 +71,12 @@ export function summary({ counts, entries }: Task): [what: string, n: number][] 
 
 export interface Wanted { text: string; agent: string; site: string; kind: "all" | Kind }
 /** Every word must be somewhere in the task: in the agent's name, a site or the text of a button. */
-export function fits(task: Task, { text, agent, site, kind }: Wanted): boolean {
+export function fits(task: Task, { text, agent, site, kind }: Wanted, named = (e: Entry) => e.label): boolean {
   if (agent && task.agent !== agent) return false
   if (site && !task.sites.includes(site)) return false
   if (kind !== "all" && !task.marks.some((m) => m.kind === kind)) return false
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const all = [task.agent, ...task.sites, ...task.entries.map((e) => e.label)].join("\n").toLowerCase()
+  const all = [task.agent, ...task.sites, ...task.entries.map(named)].join("\n").toLowerCase()
   return words.every((w) => all.includes(w))
 }

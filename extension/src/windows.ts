@@ -7,7 +7,7 @@ import { isOn, send } from "./message.js"
 import { asksWhere, setAsksWhere } from "./files.js"
 import { isAgentId, keyOf, knownAgents, newSecret, removeAgent, saveAgent } from "./keys.js"
 import type { Keeper, Knocks } from "./knock.js"
-import { blockedSites, type Agent, type Finals } from "./policy.js"
+import { blockedSites, type Agent, type Finals, type SiteChoices } from "./policy.js"
 import type { Rules } from "./rules.js"
 import { readSettings, saveSettings } from "./settings.js"
 import type { Message, Messages, Sites } from "./status.js"
@@ -60,10 +60,14 @@ export async function giveKey(rules: Rules, keeper: Keeper, id: string, finals: 
 
 type Handler<K extends keyof Messages> = (message: Messages[K][0]) => Promise<Messages[K][1]> | Messages[K][1]
 /** What the worker does itself. The rest is about rules and settings, and is done here. */
-export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "halt" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; renewed: (agent: string) => void; changed: () => void }
+export type Own = { [K in "status" | "stop" | "resume" | "pauseAgent" | "resumeAgent" | "answer" | "halt" | "turnAway" | "letIn" | "continue" | "keep" | "know" | "visit" | "history" | "setMessage"]: Handler<K> } & { keeper: Keeper; knocks: Pick<Knocks, "arrived">; removed: (agent: string, tabs: number[]) => void; decided: (what: "open_group" | "close_group" | "open_site" | "close_site" | "forget_site", group?: string) => void; renewed: (agent: string) => void; changed: () => void }
 
 export function hearWindows(rules: Promise<Rules>, own: Own): void {
   const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
+  /** Tells of what was saved, also when the browser then fails at the rules for its tabs. */
+  const choose = async (r: Rules, choices: SiteChoices, changed: boolean, ...what: Parameters<Own["decided"]>): Promise<boolean> => {
+    try { return await r.choose(choices) } finally { if (changed && r.choices === choices) own.decided(...what) }
+  }
   const handlers: { [K in keyof Messages]: Handler<K> } = {
     ...own,
     async connectAgent({ id, known }) {
@@ -114,13 +118,15 @@ export function hearWindows(rules: Promise<Rules>, own: Own): void {
     async setSite({ site, closed }) {
       const r = await rules, host = siteIn(site), without = (all: string[]) => all.filter((s) => s !== host)
       if (!host) return false
-      return r.choose({ ...r.choices, opened: [...without(r.choices.opened), ...(closed === false ? [host] : [])], closed: [...without(r.choices.closed), ...(closed === true ? [host] : [])] })
+      const was = r.choices.closed.includes(host) ? true : r.choices.opened.includes(host) ? false : null
+      // Not which site: the user may never have been there.
+      return choose(r, { ...r.choices, opened: [...without(r.choices.opened), ...(closed === false ? [host] : [])], closed: [...without(r.choices.closed), ...(closed === true ? [host] : [])] }, closed !== was, closed === null ? "forget_site" : closed ? "close_site" : "open_site")
     },
     async setGroup({ id, closed }) {
       const r = await rules, group = r.list.groups.find((g) => g.id === id)
       if (!group) return false
-      const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices
-      return r.choose({ ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] })
+      const without = (all: string[]) => all.filter((g) => g !== id), { openedGroups, closedGroups } = r.choices, was = group.open ? closedGroups.includes(id) : !openedGroups.includes(id)
+      return choose(r, { ...r.choices, openedGroups: [...without(openedGroups), ...(!group.open && !closed ? [id] : [])], closedGroups: [...without(closedGroups), ...(group.open && closed ? [id] : [])] }, closed !== was, closed ? "close_group" : "open_group", id)
     },
     asksWhere,
     async tryDownloads() { await setAsksWhere(false); return true },
