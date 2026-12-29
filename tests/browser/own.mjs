@@ -121,9 +121,9 @@ try {
 
   // The trial that is run against a real computer, as it is.
   fs.copyFileSync("far/start.sh", path.join(far, "start.sh")); fs.copyFileSync("far/stop.sh", path.join(far, "stop.sh")); fs.rmSync(off)
-  const python = spawn("python", ["-I", "far/proev.py", far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}`, PYTHONIOENCODING: "utf-8" } }); let said = ""; python.stdout.on("data", (d) => { said += d }); python.stderr.on("data", (d) => { said += d })
-  const trial = await new Promise((ok) => python.once("close", ok)); console.error(said.trim().replace(/^/gm, "debug1 "))
-  same("the trial itself passes, with nothing left running and nobody asked", [trial, said.trim().endsWith("BEST\u00c5ET"), fs.existsSync(off), running(), await quiet()], [0, true, true, 0, [0, 0]])
+  const real = () => new Promise((ok) => { const python = spawn("python", ["-I", "-X", "utf8", "far/proev.py", far.replaceAll("\\", "/"), bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""; for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d }); python.once("close", (code) => { console.error(said.trim().split(/\r?\n/).map((l) => `debug1 ${l}`).join("\n")); ok([code, said.trim().split(/\r?\n/).at(-1)]) }) })
+  const trial = await real()
+  same("the trial itself passes, with nothing left running and nobody asked", [trial, fs.existsSync(off), running(), await quiet()], [[0, "BEST\u00c5ET"], true, 0, [0, 0]])
 
   // On again, and then taken back for good.
   fs.rmSync(off); server = await connect()
@@ -132,6 +132,8 @@ try {
   same("the stop button in the browser stops it at once", [halted.error, hits.includes("chosen.test/halted")], ["stopped", false])
   await us.tell("removeAgent", { id: AGENT }); const refused = await server.tool("open", { url: url("chosen.test", "/after") })
   same("removed in Undertab: its next call is refused", [refused.error, hits.includes("chosen.test/after")], ["not_signed_in", false])
+  const failed = await (server.end(), await server.ended, real())
+  same("and then the trial does not pass, and turns it off all the same", [failed[0], failed[1].startsWith("IKKE BEST"), fs.existsSync(off), running()], [1, true, true, 0])
   same("real clicks are still off everywhere", await us.tell("realClicks"), [])
   console.error(`debug1 the file with the key is there after the agent is gone: ${fs.existsSync(mine)}`)
   same("then stop, and nothing on this computer is changed but for a key that opens nothing", [(await sh("stop.sh")).code, JSON.stringify(state()) === JSON.stringify(before), (await agents()).length], [0, true, 0])
