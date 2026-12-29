@@ -81,10 +81,11 @@ try {
   same("real clicks are off everywhere", await us.tell("realClicks"), [])
 
   const before = { admins: read(admins), settings: read(settings), rights: rights(), key: read(mine) }
-  for (const [name, args] of Object.entries({ "no key": good.slice(2), "no address": good.filter((a) => a !== "-From" && a !== "127.0.0.1"), "a list of addresses": good.map((a) => (a === "127.0.0.1" ? "*" : a)), "another program than the one that was tried": good.map((a) => (a === sum ? "0".repeat(64) : a)) })) {
+  for (const [name, why, args] of [["no key", "the key has to be", good.slice(2)], ["no address", "-From has to be", good.filter((a) => a !== "-From" && a !== "127.0.0.1")], ["a list of addresses", "-From has to be", good.map((a) => (a === "127.0.0.1" ? "*" : a))], ["another program than the one that was tried", "is not the version", good.map((a) => (a === sum ? "0".repeat(64) : a))]]) {
     const r = await script(...args)
-    same(`refused by the script: ${name}`, [r.code, /^Nothing was changed/.test(r.out), accounts(), fs.existsSync(folder), read(mine) === before.key, rights() === before.rights], [2, true, [], false, true, true])
+    same(`refused by the script: ${name}`, [r.code, r.out.startsWith("Nothing was changed: ") && r.out.includes(why) || r.out, accounts(), fs.existsSync(folder), read(mine) === before.key, rights() === before.rights], [2, true, [], false, true, true])
   }
+  const members = () => powershell("@(Get-LocalGroupMember -Name 'OpenSSH Users' -ErrorAction SilentlyContinue).Count")
   same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
 
   const added = await script(...good)
@@ -136,6 +137,7 @@ try {
   same("one command takes it away, also the connection that is open", [removed.code, await Promise.race([later.ended, sleep(10_000)])], [0, true])
   same("then the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
   same("nothing is left of it", [accounts(), fs.existsSync(folder), fs.existsSync(path.join("C:\\Users", ACCOUNT)), rights() === before.rights, read(admins) === before.admins, read(settings) === before.settings], [[], false, false, true, true, true])
+  same("nobody is left in the group that may use ssh", members(), "0")
   same("there is nothing to remove twice", (await script("-Remove")).code, 2)
   // The other way back, in the browser: the agent is removed there while it is connected.
   await us.tell("connectAgent", { id: AGENT, known: true }); same("it can be added again", (await script(...good)).code, 0)

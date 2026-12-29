@@ -79,7 +79,14 @@ $option = if ($open) { $open.GetValue('DefaultShellCommandOption') }
 if (($shell -and $shell -ne "$env:SystemRoot\System32\cmd.exe") -or ($option -and $option -ne '/c')) { Stop-Early "the ssh server is set to start $shell $option, and this only knows how to write the line for the cmd.exe of Windows" }
 # Nothing in the settings may decide something else for this account.
 $said = @([IO.File]::ReadAllLines($settings) | ForEach-Object { $_.Trim() -replace '\s+', ' ' } | Where-Object { $_ -match '^"?(AuthorizedKeys|Match|Include|ForceCommand|AllowUsers|AllowGroups|DenyUsers|DenyGroups|PubkeyAuthentication|StrictModes)' }) -join '|'
-if ($said -notmatch '^AuthorizedKeysFile \.ssh/authorized_keys(\|Match Group administrators\|AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys)?\z') { Stop-Early "$settings has been changed as to who may come in or where keys are kept" }
+# Newer versions of Windows only let in administrators and those in a group made for it. Then the account goes in that group.
+$group = $null
+if ($said -match '(^|\|)AllowGroups administrators "openssh users"(\||\z)') {
+    $group = Get-LocalGroup -Name 'OpenSSH Users' -ErrorAction SilentlyContinue
+    if (-not $group) { Stop-Early "$settings only lets in a group that is not there: OpenSSH Users" }
+    $said = (@($said -split '\|') | Where-Object { $_ -ne 'AllowGroups administrators "openssh users"' }) -join '|'
+}
+if ($said -notmatch '^AuthorizedKeysFile \.ssh/authorized_keys(\|Match Group administrators\|AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys)?\z') { Stop-Early "$settings has been changed as to who may come in or where keys are kept: $said" }
 $port = Join-Path $state 'port'
 foreach ($path in $port, $folder) { if ($path -match '["%^&|<>!\r\n]' -or $path -match '[^\x20-\x7e]') { Stop-Early "the path $path cannot be written in the list of keys" } }
 
@@ -100,6 +107,7 @@ try {
     foreach ($c in ('aA1!' + [Convert]::ToBase64String($random)).ToCharArray()) { $password.AppendChar($c) }
     $user = New-LocalUser -Name $account -Password $password -Description $mark -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires
     $sid = $user.SID.Value
+    if ($group) { Add-LocalGroupMember -SID $group.SID -Member $user }
     if (-not (Test-Path -LiteralPath $hidden)) { New-Item -Path $hidden -Force | Out-Null }
     New-ItemProperty -LiteralPath $hidden -Name $account -Value 0 -PropertyType DWord -Force | Out-Null
     Set-Rights $folder @("*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*${sid}:(OI)(CI)RX")
