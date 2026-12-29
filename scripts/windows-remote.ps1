@@ -21,7 +21,8 @@ $state = Join-Path $env:LOCALAPPDATA 'undertab'
 $mine = Join-Path $env:APPDATA "undertab\$Agent.key"
 $hidden = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
 function Get-Its([string]$sid) { (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath }
-function Get-Ours { Get-LocalUser -Name $account -ErrorAction SilentlyContinue }
+# Not being told is not the same as not being there. Then nothing goes on.
+function Get-Ours { try { Get-LocalUser -Name $account -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.UserNotFoundException] { } }
 function Set-Rights([string]$path, [string[]]$grants) {
     icacls.exe $path /inheritance:r /grant:r $grants /q | Out-Null
     if ($LASTEXITCODE) { throw "the rights on $path could not be set" }
@@ -173,6 +174,7 @@ try {
     $why = $_.Exception.Message
     $left = @(Remove-All)
     if ($left) { Write-Output "$why. Run this with -Remove. Left: $($left -join ', ')"; exit 1 }
+    if ($later) { Write-Output "$why. $Agent was not added. The account $account is shut, and Windows keeps its folder until the computer is started again. Run this with -Remove after that"; exit 1 }
     Stop-Early $why
 }
 Write-Output "Added: from $From, that key can start Undertab for the agent $Agent as the account $account, which is not an administrator, and nothing else. It may do what you have chosen for $Agent in Undertab. To take it away, run this with -Remove."
