@@ -2,7 +2,7 @@
 name: Windows
 on:
   push:
-    branches: ["windows/remote"]
+    branches: ["windows/own"]
 permissions:
   contents: read
   actions: read
@@ -10,14 +10,14 @@ env:
   VIVALDI: 8.3.4191.64
   CHROME: 159.0.8154.112
 jobs:
-  remote:
+  own:
     runs-on: windows-2025
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         browser: [vivaldi, chrome]
-        try: [1, 2, 3, 4, 5]
+        try: [1]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -41,6 +41,6 @@ jobs:
           if (-not $program) { exit 1 }
           "BROWSER=$($program.FullName)" >> $env:GITHUB_ENV
           $program.VersionInfo.ProductVersion
-      - name: An account of its own, one site, and back
-        timeout-minutes: 13
-        run: node tests/browser/remote.mjs ${{ matrix.browser }} ready
+      - name: The account that is there, and back
+        timeout-minutes: 8
+        run: node tests/browser/own.mjs ${{ matrix.browser }} ready
