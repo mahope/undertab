@@ -4,8 +4,9 @@
 #
 # Add the agent in Undertab first (Settings, Agents), and choose there which sites it may use. Then, as administrator:
 #   windows-remote.ps1 -Agent helper -Key "ssh-ed25519 AAAA..." -From 100.64.0.1 -Sum <sha256 of undertab.exe>
+#   windows-remote.ps1 -Agent helper -Update -Sum <sha256>     takes the new undertab.exe after an update of Undertab
 #   windows-remote.ps1 -Agent helper -Remove     takes all of it away again, also a connection that is open
-param([Parameter(Mandatory = $true)][string]$Agent, [string]$Key, [string]$From, [string]$Sum, [switch]$Remove)
+param([Parameter(Mandatory = $true)][string]$Agent, [string]$Key, [string]$From, [string]$Sum, [switch]$Update, [switch]$Remove)
 $ErrorActionPreference = 'Stop'
 function Stop-Early([string]$why) { Write-Output "Nothing was changed: $why"; exit 2 }
 
@@ -26,6 +27,25 @@ function Set-Rights([string]$path, [string[]]$grants) {
     if ($LASTEXITCODE) { throw "the rights on $path could not be set" }
 }
 
+# What the account runs now, such as a connection that is open. Gives what could not be stopped.
+function Stop-Its([string]$sid) {
+    for ($n = 0; $n -lt 20; $n++) {
+        $running = @(Get-CimInstance Win32_Process | Where-Object { $sid -eq $(try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { '' }) })
+        if (-not $running) { return }
+        foreach ($p in $running) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 250
+    }
+    "a program that $account runs"
+}
+# Copied first and looked at afterwards, in a place where only an administrator can write. The one the user has could be
+# changed by any program of the user.
+function Copy-Checked([string]$to) {
+    [IO.File]::Copy($program, $to, $true)
+    $stream = [IO.File]::OpenRead($to)
+    try { $is = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
+    if ($is -ne $Sum) { throw 'undertab.exe is not the version that this is for' }
+}
+
 # Everything that adding makes. Each part is taken away whether or not the others are there, so it can be run again.
 $later = $false
 function Remove-All {
@@ -37,14 +57,7 @@ function Remove-All {
         # The two files that let anybody in go first, whatever becomes of the rest.
         $its = Get-Its $sid
         if ($its) { foreach ($file in "$its\.ssh\authorized_keys", "$its\AppData\Roaming\undertab\$Agent.key") { try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { $left += $file } } }
-        # Then what the account runs, such as a connection that is open.
-        for ($n = 0; $n -lt 20; $n++) {
-            $running = @(Get-CimInstance Win32_Process | Where-Object { $sid -eq $(try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { '' }) })
-            if (-not $running) { break }
-            foreach ($p in $running) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-            Start-Sleep -Milliseconds 250
-        }
-        if ($running) { $left += "a program that $account runs" }
+        $left += @(Stop-Its $sid)
         if (Test-Path -LiteralPath $state) { icacls.exe $state /remove:g "*$sid" /q | Out-Null; if ($LASTEXITCODE) { $left += "a right to read in $state" } }
         # Once the account has been used, Windows' ssh server keeps its folder open until the computer is started again.
         # The account stays with it, shut and without a key, or nobody would find the folder the next time.
@@ -67,15 +80,23 @@ if ($Remove) {
     exit 0
 }
 
+if ($Sum -notmatch '^[0-9a-fA-F]{64}\z') { Stop-Early '-Sum has to be the sha256 of undertab.exe' }
+$program = Join-Path $env:LOCALAPPDATA 'Undertab\undertab-windows\undertab.exe'
+if (-not [IO.File]::Exists($program)) { Stop-Early "there is no $program" }
+if ($Update) {
+    $copy = Join-Path $folder 'undertab.exe'; $new = Join-Path $folder 'new.exe'
+    if (-not $there -or -not $there.Enabled -or -not [IO.File]::Exists($copy)) { Stop-Early "$Agent has not been added here" }
+    try { Copy-Checked $new; if (Stop-Its $there.SID.Value) { throw "a program that $account runs could not be stopped" }; [IO.File]::Replace($new, $copy, $null) }
+    catch { $why = $_.Exception.Message; [IO.File]::Delete($new); Stop-Early $why }
+    Write-Output "Updated: $Agent uses that version from its next connection. The one that was open has ended."
+    exit 0
+}
 if ($Key -cnotmatch '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [A-Za-z0-9@._-]+)?\z') { Stop-Early 'the key has to be one line that begins with "ssh-ed25519", from the .pub file on the other machine' }
 $address = $null
 if (-not [Net.IPAddress]::TryParse($From, [ref]$address) -or $address.ToString() -ne $From) { Stop-Early '-From has to be the one address that the other machine comes from' }
-if ($Sum -notmatch '^[0-9a-fA-F]{64}\z') { Stop-Early '-Sum has to be the sha256 of undertab.exe' }
 if ($there -and -not $there.Enabled) { Stop-Early "$Agent was taken away, but Windows still has the folder of its account. Restart the computer, and run this with -Remove first" }
 if ($there -or (Test-Path -LiteralPath $folder)) { Stop-Early "$Agent has been added already. Run this with -Remove first" }
 if (-not [IO.File]::Exists($mine)) { Stop-Early "there is no $mine. Add $Agent in Undertab first, under Settings, and choose its sites there" }
-$program = Join-Path $env:LOCALAPPDATA 'Undertab\undertab-windows\undertab.exe'
-if (-not [IO.File]::Exists($program)) { Stop-Early "there is no $program" }
 $settings = "$env:ProgramData\ssh\sshd_config"
 $service = Get-Service sshd -ErrorAction SilentlyContinue
 if (-not $service -or $service.Status -ne 'Running' -or -not [IO.File]::Exists($settings)) { Stop-Early 'the ssh server of Windows is not running' }
@@ -97,14 +118,9 @@ $port = Join-Path $state 'port'
 foreach ($path in $port, $folder) { if ($path -match '["%^&|<>!\r\n]' -or $path -match '[^\x20-\x7e]') { Stop-Early "the path $path cannot be written in the list of keys" } }
 
 try {
-    # Copied first and looked at afterwards, in a place where only an administrator can write. The one the user has
-    # could be changed by any program of the user.
     [void][IO.Directory]::CreateDirectory($folder)
     $copy = Join-Path $folder 'undertab.exe'
-    [IO.File]::Copy($program, $copy)
-    $stream = [IO.File]::OpenRead($copy)
-    try { $is = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
-    if ($is -ne $Sum) { throw 'undertab.exe is not the version that this is for' }
+    Copy-Checked $copy
 
     $random = New-Object byte[] 48
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($random)

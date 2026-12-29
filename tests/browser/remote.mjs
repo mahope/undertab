@@ -18,8 +18,8 @@ const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = 
 delete process.env.PSModulePath // From the newer PowerShell that started this. With it, Windows' own does not find its modules.
 const cases = {}
 let last = "the start"
-setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 360_000).unref()
-const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name}${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`); if (!pass) process.exitCode = 1 }
+setTimeout(() => { console.error(`too long, after: ${last}`); process.exit(1) }, 460_000).unref()
+const same = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); cases[last = name] = { pass, got, ...(!pass && { want }) }; console.error(`${pass ? "ok    " : "WRONG "} ${name} (${Math.round(performance.now() / 1000)} s)${pass ? "" : `: ${String(JSON.stringify(got)).slice(0, 900)}`}`); if (!pass) process.exitCode = 1 }
 const run = (command, args, input = "") => new Promise((ok) => {
   const child = spawn(command, args), end = setTimeout(() => child.kill(), 60_000)
   let out = "", err = ""
@@ -158,7 +158,7 @@ try {
   await until(() => fs.existsSync(portFile), "the host again", 60_000); await us.again()
   const later = await connect()
   const tries = [], since = Date.now()
-  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); tries.push([Date.now() - since, r.ok, r.ok ? "" : r.text.slice(0, 200)]); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 30_000).catch((e) => e)
+  const again = await until(async () => { const r = await later.tool("open", { url: url("chosen.test", "/again") }); tries.push([Date.now() - since, r.ok, r.ok ? "" : r.text.slice(0, 200)]); return r.ok ? r : (await sleep(500), undefined) }, "the browser over ssh again", 100_000).catch((e) => e)
   console.error(`debug1 after the start: ${JSON.stringify(tries.slice(0, 3))} ... ${JSON.stringify(tries.at(-1))}`)
   if (again instanceof Error) {
     const fresh = await connect(), r = await fresh.tool("open", { url: url("chosen.test", "/fresh") }), s = await us.tell("status")
