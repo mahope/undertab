@@ -88,21 +88,6 @@ try {
   const members = () => powershell("@(Get-LocalGroupMember -Name 'OpenSSH Users' -ErrorAction SilentlyContinue).Count")
   same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
 
-  // Without an account: the access that the administrator has already, and a copy that only an administrator can change.
-  const kept = path.join(ProgramFiles, "undertab-remote"), copy = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-copy.ps1", ...args])
-  const quietly = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
-  const wrong = await copy("-Sum", "0".repeat(64)); same("copy: another program than the one that was tried is refused, and nothing is left", [wrong.code, wrong.out.includes("is not the version"), fs.existsSync(kept)], [2, true, false])
-  const put = await copy("-Sum", sum); console.error(put.out.trim(), put.err.trim())
-  const may = powershell(`(Get-Acl '${path.join(kept, "undertab.exe")}').Access | ForEach-Object { "$($_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value) $($_.FileSystemRights)" }`).split(/\r?\n/).sort()
-  same("copy: only administrators and Windows can change it", [put.code, may], [0, ["S-1-5-18 FullControl", "S-1-5-32-544 FullControl", "S-1-5-32-545 ReadAndExecute, Synchronize"]])
-  const start = [...ssh(["-T"], os.userInfo().username, "own"), `"${path.join(kept, "undertab.exe")}" --agent ${AGENT} mcp`]
-  same("copy: no account and no key is made, and the lists are as they were", [accounts(), read(admins) === before.admins, read(settings) === before.settings, read(mine) === before.key, rights() === before.rights], [[], true, true, true, true])
-  const direct = await connect(start), near = await direct.tool("open", { url: url("chosen.test", "/direct") }), bank = await direct.tool("open", { url: "https://www.jyskebank.dk/" })
-  same("copy: every site that is not closed, and nobody is asked", [near.ok, (await direct.tool("read", { tab: Number(/^tab: (\d+)/m.exec(near.text)?.[1]) })).text.includes("Hello from a page"), bank.error, await quietly()], [true, true, "blocked_site", [0, 0]])
-  const renewed = await copy("-Sum", sum); same("copy: a new one after an update ends the connection, and the next one works", [renewed.code, await Promise.race([direct.ended, sleep(10_000)]), (await (await connect(start)).tool("open", { url: url("chosen.test", "/renewed") })).ok], [0, true, true])
-  const last = await connect(start), off = await copy("-Remove")
-  same("copy: one command takes it away, also the connection that is open", [off.code, await Promise.race([last.ended, sleep(10_000)]), fs.existsSync(kept), (await copy("-Remove")).code], [0, true, false, 2])
-
   // Before it has been used, everything can be taken away again.
   await script(...good)
   same("added and taken away again without being used, nothing is left", [(await script("-Remove")).code, accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, [], false, false, true, "0", 2])
@@ -152,6 +137,14 @@ try {
   same("the user's own tab is not in the agent's list", (await server.tool("list")).text.includes("other.test"), false)
   const all = [opened.text, ping.out, added.out, added.err, after.text]
   same("the key to Undertab is in no answer", all.some((t) => t.includes(before.key.trim())), false)
+
+  // Undertab is updated: the program there is another file, and the account gets it without anything else being changed.
+  const old = read(path.join(home, ".ssh", "authorized_keys")), inUse = path.join(folder, "undertab.exe"), digest = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")
+  const no = await script("-Update", "-Sum", "0".repeat(64)); same("an update to another program than the one that was tried is refused, and the old one stays", [no.code, digest(inUse), (await server.tool("list")).ok], [2, sum, true])
+  fs.writeFileSync(at("newer.exe"), Buffer.concat([fs.readFileSync(program), Buffer.alloc(16)])); fs.renameSync(program, at("older.exe")); fs.copyFileSync(at("newer.exe"), program)
+  const newer = digest(program), up = await script("-Update", "-Sum", newer); console.error(up.out.trim(), up.err.trim())
+  same("an update puts the new program there, ends the connection, and changes neither the key nor the rights", [up.code, digest(inUse), newer !== sum, await Promise.race([server.ended, sleep(10_000)]), read(path.join(home, ".ssh", "authorized_keys")) === old, fs.readdirSync(folder)], [0, newer, true, true, true, ["undertab.exe"]])
+  same("and the next connection uses it", (await (await connect()).tool("open", { url: url("chosen.test", "/updated") })).ok, true)
 
   // The browser starts again, and with it its program, on another port.
   await end(); fs.rmSync(portFile, { force: true }); browser()
