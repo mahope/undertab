@@ -30,6 +30,8 @@ const run = (command, args, input = "") => new Promise((ok) => {
 const must = (command, args) => { const r = spawnSync(command, args, { encoding: "utf8" }); if (r.status) throw new Error(`${command}: ${r.stdout} ${r.stderr}`); return r.stdout }
 const powershell = (text) => must("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference='Stop'; ${text}`]).trim()
 const script = (...args) => run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-remote.ps1", "-Agent", AGENT, ...args])
+const check = async () => { const { code, out } = await run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/windows-remote-check.ps1", "-Agent", AGENT]); console.error(`debug1 the check says ${code} ${out.trim()}`); return [code, out.trim()] }
+const SHUT = (there) => [0, `Shut: the account is ${there}, no key is there, and nothing runs`]
 
 const hits = [], site = http.createServer((q, r) => { hits.push(`${q.headers.host.split(":")[0]}${q.url}`); r.writeHead(200, { "content-type": "text/html" }).end(`<title>page</title><h1>Hello from a page that is made up</h1><button id="order" onclick="fetch('/deleted')">Delete order</button><a id="away" href="http://other.test:${site.address().port}/through">Next</a>`) })
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok))
@@ -89,10 +91,13 @@ try {
   same("before the script has been run, the key opens nothing", isShut(await run(SSH, ssh(), PING)), true)
 
   // Before it has been used, everything can be taken away again.
+  same("before anything is made, the check says shut", await check(), SHUT("not there"))
   await script(...good)
+  same("once it is made, the check says what is open", await check(), [1, "Not shut: the account is open, an ssh key is there, a key to Undertab is there, the program is there"])
   const holder = spawn("powershell.exe", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${path.join(home, "held.txt")}','OpenOrCreate','ReadWrite','None'); 'held'; [void][Console]::ReadLine()`])
   await new Promise((ok) => holder.stdout.once("data", ok))
   const half = await script("-Remove"); same("while something holds a file of the account, it does not say that all is gone, and the account is shut", [half.code, half.out.startsWith("Shut: "), powershell(`(Get-LocalUser ${ACCOUNT}).Enabled`), fs.existsSync(path.join(home, ".ssh", "authorized_keys"))], [0, true, "False", false])
+  same("the check says so too", await check(), SHUT("there, and shut"))
   await new Promise((ok) => { holder.once("close", ok); holder.stdin.end("\n") })
   const whole = await script("-Remove"); if (whole.code) console.error(whole.out, whole.err)
   same("once it lets go, the same command takes the rest, and nothing is left", [whole.code, whole.out.startsWith("Removed: "), accounts(), fs.existsSync(folder), fs.existsSync(home), rights() === before.rights, members(), (await script("-Remove")).code], [0, true, [], false, false, true, "0", 2])
@@ -118,6 +123,7 @@ try {
   const server = await connect(), quiet = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
   const who = powershell(`(Get-CimInstance Win32_Process -Filter "Name='undertab.exe'" | Where-Object { $_.ExecutablePath -eq '${path.join(folder, "undertab.exe")}' } | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }) -join ','`)
   same("what runs is the copy that only an administrator can change, as the account", who, ACCOUNT)
+  same("the check sees what runs", (await check())[1].endsWith(", something runs as the account"), true)
   const opened = await server.tool("open", { url: url("chosen.test", "/page") }), tab = Number(/^tab: (\d+)/m.exec(opened.text)?.[1])
   same("it opens and reads the chosen site, and nobody is asked", [opened.ok, (await server.tool("read", { tab })).text.includes("Hello from a page"), await quiet()], [true, true, [0, 0]])
   const click = await server.tool("click", { tab, selector: "#order" }); await sleep(500)
@@ -178,6 +184,9 @@ try {
   const removed = await script("-Remove")
   console.error(removed.out.trim(), removed.err.trim())
   same("one command shuts it, also the connection that is open", [removed.code, removed.out.startsWith("Shut: "), await Promise.race([later.ended, sleep(10_000)])], [0, true, true])
+  same("the check says that all is shut, also what was in use", await check(), SHUT("there, and shut"))
+  powershell(`Enable-LocalUser ${ACCOUNT}`); const opened2 = await check(); powershell(`Disable-LocalUser ${ACCOUNT}`)
+  same("and that it is not when somebody opens the account again", opened2, [1, "Not shut: the account is open"])
   const gone = await run(SSH, ssh(), PING); console.error(`debug1 the key now: ${gone.code} ${gone.err.trim().slice(-200)}`)
   same("then the key opens nothing, and the administrator still comes in", [gone.code, gone.out, (await run(SSH, [...ssh(["-T"], os.userInfo().username, "own"), "echo in"])).out.trim()], [255, "", "in"])
   same("no key is left, no program and no right, and the account is shut", [fs.existsSync(path.join(home, ".ssh", "authorized_keys")), fs.existsSync(path.join(home, "AppData", "Roaming", "undertab", `${AGENT}.key`)), fs.existsSync(folder), rights() === before.rights, powershell(`(Get-LocalUser ${ACCOUNT}).Enabled`), powershell(`@(Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*\\${ACCOUNT}' }).Count`)], [false, false, false, true, "False", "0"])
