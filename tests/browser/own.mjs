@@ -96,7 +96,7 @@ try {
   const quiet = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
   // The stop button, with a page of our own. Pressed here in the browser, for no notification comes to the screen on these machines.
   if (part) {
-    fs.writeFileSync(off, "")
+    fs.writeFileSync(off, ""); for (const name of ["start.sh", "stop.sh"]) fs.copyFileSync(`far/${name}`, path.join(far, name))
     const python = spawn("python", ["-I", "-X", "utf8", "far/stopbutton.py", far.replaceAll("\\", "/"), "127.0.0.1", bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""
     for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d })
     const over = new Promise((ok) => python.once("close", ok)), pause = () => until(async () => (await us.tell("status")).pauses[0], "a pause", 60_000)
