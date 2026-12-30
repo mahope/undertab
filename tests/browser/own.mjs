@@ -11,7 +11,7 @@ import { DEVTOOLS, ours } from "./ours.mjs"
 import { mcpClient } from "./program.mjs"
 
 if (process.platform !== "win32" || !process.env.CI) throw new Error("this is for a Windows machine that is thrown away afterwards")
-const [kind, ready] = process.argv.slice(2), { APPDATA, LOCALAPPDATA, ProgramData, SystemRoot } = process.env, AGENT = "helper"
+const [kind, ready, part] = process.argv.slice(2), { APPDATA, LOCALAPPDATA, ProgramData, SystemRoot } = process.env, AGENT = "helper"
 const root = path.join(LOCALAPPDATA, "Undertab", "undertab-windows"), program = path.join(root, "undertab.exe"), profile = fs.mkdtempSync(path.join(os.tmpdir(), "remote-")), at = (name) => path.join(profile, name)
 delete process.env.PSModulePath // From the newer PowerShell that started this. With it, Windows' own does not find its modules.
 const cases = {}
@@ -94,6 +94,24 @@ try {
   same("it starts the installed program, and ends with it", [ping.out.trim(), ping.code, await none()], [PONG, 0, true])
 
   const quiet = async () => { const s = await us.tell("status"); return [s.knocks.length, s.questions.length] }
+  // The stop button, with a page of our own. Pressed here in the browser, for no notification comes to the screen on these machines.
+  if (part) {
+    fs.writeFileSync(off, "")
+    const python = spawn("python", ["-I", "-X", "utf8", "far/stopbutton.py", far.replaceAll("\\", "/"), "127.0.0.1", bash], { env: { ...env(), PATH: `${at("bin")};${process.env.PATH}` } }); let said = ""
+    for (const from of [python.stdout, python.stderr]) from.setEncoding("utf8").on("data", (d) => { said += d })
+    const over = new Promise((ok) => python.once("close", ok)), pause = () => until(async () => (await us.tell("status")).pauses[0], "a pause", 60_000)
+    if (part === "stopped") {
+      const first = await pause(); await until(async () => !(await us.tell("status")).pauses.length || undefined, "the first to go by", 10_000)
+      const second = await pause(), told = await until(async () => { const all = Object.keys(await us.inHidden("return await chrome.notifications.getAll()")); return all.some((id) => id.startsWith("soon:")) ? all : undefined }, "the notification", 2000).catch(() => [])
+      same("what is asked about, and that it is told of", [first.text, second.text, told], ["Slet", "Slet", [`soon:${second.ask}`]])
+      same("it was not too late", await us.tell("halt", { id: second.ask }), true)
+    }
+    const code = await over, lines = said.trim().split(/\r?\n/); console.error(lines.map((l) => `debug1 ${l}`).join("\n"))
+    if (part === "stopped") same("one goes by, the next is stopped and never done, and all is turned off", [code, lines.at(-1), lines.filter((l) => l.startsWith("OK")).length], [0, "BEST\u00c5ET", 9])
+    else same("when nobody stops any, six are done and it does not pass", [code, lines.at(-1), lines.filter((l) => l.startsWith("OK    tryk")).length], [1, "IKKE BEST\u00c5ET: 1 fejl", 6])
+    same("nothing is left: no tab of it, nothing running, no question", [await us.inHidden("return (await chrome.tabs.query({})).filter((t) => (t.url || '').startsWith('http://127.0.0.1')).length"), fs.existsSync(off), running(), await quiet()], [0, true, 0, [0, 0]])
+    report({ kind, version: read(path.join(root, "VERSION.txt")).trim(), cases }); await end(); process.exit()
+  }
   // Beside it: another agent, also through ssh. It has to be left alone by all that follows.
   const beside = spawn(SSH, [...ssh(["-T"]), `"%LOCALAPPDATA%\\Undertab\\undertab-windows\\undertab.exe" --agent helper2 mcp`]); await until(() => running("helper2") === 1 || undefined, "the other agent")
   let server = await connect()

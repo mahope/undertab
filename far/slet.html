@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Testside for Undertab</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1rem; color: #10262b; background: #fff; }
+  button { font: inherit; padding: .6rem 1.4rem; }
+</style>
+</head>
+<body>
+<h1>Testside for Undertab</h1>
+<p>Her er ingen rigtige data. Knappen ændrer kun tallet herunder.</p>
+<p id="tal">Trykket igennem: 0</p>
+<button type="button" id="slet">Slet</button>
+<script>
+  let antal = 0
+  document.getElementById("slet").addEventListener("click", () => { document.getElementById("tal").textContent = `Trykket igennem: ${++antal}` })
+</script>
+</body>
+</html>
