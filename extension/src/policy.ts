@@ -94,13 +94,22 @@ export class Policy {
   /** A first guess. The core says how much it needs, and the buffer grows to that. */
   private room = 1 << 16
 
-  constructor(private readonly core: Exports, private current: State) {
+  private core: Exports
+
+  /** `fresh` makes a new instance of the core. The core keeps nothing between calls: the state is here. */
+  constructor(private readonly fresh: () => Exports, private current: State) {
+    this.core = this.start()
+  }
+
+  private start(): Exports {
+    const core = this.fresh()
     core.__wasm_call_ctors?.()
+    return core
   }
 
   static async load(blocked: string[]): Promise<Policy> {
-    const { instance } = await WebAssembly.instantiateStreaming(fetch(chrome.runtime.getURL("policy.wasm")))
-    return new Policy(instance.exports as unknown as Exports, emptyState(blocked))
+    const module = await WebAssembly.compileStreaming(fetch(chrome.runtime.getURL("policy.wasm")))
+    return new Policy(() => new WebAssembly.Instance(module).exports as unknown as Exports, emptyState(blocked))
   }
 
   get state(): Readonly<State> { return this.current }
@@ -150,6 +159,13 @@ export class Policy {
         if (size <= room) return JSON.parse(decoder.decode(new Uint8Array(this.core.memory.buffer, out, size))) as T
         this.room = size * 2
       }
+    } catch (error) {
+      // After a trap, or a stack overflow in the engine, the instance may refuse every call, also blood_free, which
+      // would hide the error. The core keeps nothing, so a new instance is taken after any failure, and nothing of
+      // the old one is freed.
+      held.length = 0
+      this.core = this.start()
+      throw error
     } finally {
       for (const [at, size] of held) this.core.blood_free(at, size)
     }

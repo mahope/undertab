@@ -8,7 +8,7 @@ export const siteList = JSON.parse(fs.readFileSync(at("core/blocked-sites.json")
 export const read = (path) => JSON.parse(fs.readFileSync(at(path), "utf8"))
 
 export const newPolicy = (blocked = blockedSites(siteList, NO_CHOICES)) =>
-  new Policy(new WebAssembly.Instance(module).exports, emptyState(blocked))
+  new Policy(() => new WebAssembly.Instance(module).exports, emptyState(blocked))
 
 export const agent = (id, more = {}) => ({ id, level: "ReadWrite", finals: "AskFirst", scope: "Everywhere", script: [], until: "Forever", ...more })
 export const deed = (more = {}) => ({ agent: "a", action: "Read", tab: 1, document: "d1", touches: ["https://shop.example/"], target: null, page: "", detail: "", ...more })

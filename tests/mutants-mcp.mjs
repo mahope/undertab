@@ -49,7 +49,7 @@ const MUTANTS = [
   ["a key is saved under any name", "keep.blood", "if !is_agent_name(agent) {", "if false {", "the host saves for the extension alone", "knock"],
   ["what is no key is written over", "keep.blood", "if !(about.kind is .File) || about.len > KEY_FILE_MAX {", "if false {", "what is no key file stays", "knock"],
   ["a key that was not wanted stays", "serve.blood", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(true) } }", ".Undo => { if h.kept is .Some(k) && k.id == id { h.let_go(false) } }", "the host saves for the extension alone", "knock"],
-  ["a browser that goes away leaves its key", "serve.blood", "defer hub.let_go(true)", "defer hub.let_go(false)", "the host saves for the extension alone", "knock"],
+  ["a browser that goes away leaves its key", "serve.blood", "h.let_go(true)\n    let Hub", "h.let_go(false)\n    let Hub", "the host saves for the extension alone", "knock"],
   ["a key somebody else has written is put back", "keep.blood", "&& now == k.wrote {", "&& true {", "the host saves for the extension alone", "knock"],
   ["a browser that cannot be told leaves its key", "serve.blood", "write_out_no_sigpipe(out)", "write_out(out)", "the host saves for the extension alone", "knock"],
   ["others can read a new key", "keep.blood", "create(path, 0o600)", "create(path, 0o644)", "one call and one yes", "knock"],
