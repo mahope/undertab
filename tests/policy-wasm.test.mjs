@@ -37,6 +37,27 @@ test("a long text comes back whole", () => {
   assert.equal(p.state.asks[0].deed.detail, detail)
 })
 
+test("a trap is an error, changes nothing, and the next call is judged as before", () => {
+  const p = withAgent(), before = structuredClone(p.state), core = p.core
+  // A length past the end of the memory: the real core traps, and then refuses every call.
+  p.core = { ...core, policy_call: (at, _, ...rest) => core.policy_call(at, 0xffffffff, ...rest) }
+  assert.throws(() => p.call(deed(), 0), WebAssembly.RuntimeError)
+  assert.throws(() => core.blood_alloc(16, 16), WebAssembly.RuntimeError)
+  assert.deepEqual(p.state, before)
+  assert.equal(p.call(deed(), 0), "Allow")
+  assert.deepEqual(p.call(deed({ tab: 2 }), 0), withAgent().call(deed({ tab: 2 }), 0))
+  // A stack overflow is the engine's RangeError, not a trap, and leaves the instance as useless: here it traps inside
+  // first, and the error that comes out is the engine's. It must not be hidden by a trap from freeing afterwards.
+  const next = p.core, overflow = new RangeError("Maximum call stack size exceeded")
+  p.core = { ...next, policy_call: (at, _, ...rest) => {
+    assert.throws(() => next.policy_call(at, 0xffffffff, ...rest), WebAssembly.RuntimeError)
+    throw overflow
+  } }
+  assert.throws(() => p.call(deed(), 0), (error) => error === overflow)
+  assert.deepEqual(p.state, before)
+  assert.equal(p.call(deed(), 0), "Allow")
+})
+
 test("memory does not grow", () => {
   const p = withAgent()
   for (let i = 0; i < 200; i++) p.call(deed(), i)

@@ -9,6 +9,9 @@ const there = { status: "complete", url: `${PAGE}#1` }, coming = { status: "load
     many seconds, or that it is closed. `others` are the user's own. */
 async function opened(t, tabs, { reason = "install", others = [], create } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] })
+  // The first time, Node warns that mock timers are experimental, a tick later. It is let out before the console is
+  // listened to: it is not something the extension says.
+  await new Promise((ok) => setImmediate(ok))
   const made = [], said = []
   let now = 0
   t.mock.method(console, "error", (...what) => said.push(what.join(" ")))

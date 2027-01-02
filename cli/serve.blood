@@ -22,7 +22,7 @@ enum Inbound {
 
 struct Client {
     id: u64
-    fd: i32
+    fd: std.os.Fd
     rx: std.bytes.Bytes
     tx: std.bytes.Bytes
     /// Refused: gets what is in `tx`, then the end of the stream. What it still sends is read and
@@ -64,9 +64,7 @@ priv fn read_browser(sink: std.sync.Channel<Inbound>, wake: std.sys.Waker) needs
 }
 
 priv fn Client.receive(mut c: Client) needs { std.sys.Net } {
-    let fd = std.os.from_raw(c.fd)
-    let got = try std.sys.Net.recv_upto(fd, mut c.rx, READ_CHUNK)
-    let _ = std.os.into_raw(move fd)
+    let got = try std.sys.Net.recv_upto(c.fd, mut c.rx, READ_CHUNK)
     if c.closing { c.rx.clear() }
     match got {
         .Ok(n) => { if n == 0 { c.gone = true } }
@@ -76,9 +74,7 @@ priv fn Client.receive(mut c: Client) needs { std.sys.Net } {
 
 priv fn Client.flush(mut c: Client) needs { std.sys.Net } {
     if c.tx.len() > 0 {
-        let fd = std.os.from_raw(c.fd)
-        let sent = try std.sys.Net.send_from(fd, c.tx, 0)
-        let _ = std.os.into_raw(move fd)
+        let sent = try std.sys.Net.send_from(c.fd, c.tx, 0)
         match sent {
             .Ok(n) => c.tx.consume(n)
             .Err(e) => { if !(e.kind is std.sys.IoKind.WouldBlock) { c.gone = true } }
@@ -86,9 +82,7 @@ priv fn Client.flush(mut c: Client) needs { std.sys.Net } {
     }
     if c.closing && !c.ended && c.tx.len() == 0 {
         c.ended = true
-        let fd = std.os.from_raw(c.fd)
-        if (try std.sys.Net.shutdown_write(fd)) is .Err(_) { c.gone = true }
-        let _ = std.os.into_raw(move fd)
+        if (try std.sys.Net.shutdown_write(c.fd)) is .Err(_) { c.gone = true }
     }
 }
 
@@ -131,9 +125,11 @@ priv fn Hub.accept(mut h: Hub, listener: std.os.Fd, mut poll: std.sys.Poller) ne
     }
     let id = h.next_id
     h.next_id += 1
-    let raw = std.os.into_raw(move fd)
-    std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: id }, std.sys.Interest.of(.Readable))?
-    h.clients.push(Client { id, fd: raw, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
+    if (try std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: id }, std.sys.Interest.of(.Readable))) is .Err(e) {
+        std.sys.Net.close_quiet(move fd)
+        fail e
+    }
+    h.clients.push(Client { id, fd: move fd, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
 }
 
 /// Flushes, drops finished clients and asks for write events only while there is something to write.
@@ -144,16 +140,17 @@ priv fn Hub.settle(mut h: Hub, mut poll: std.sys.Poller) needs { std.sys.Net, st
         h.clients[i].flush()
         if h.clients[i].gone {
             let c = h.clients.swap_remove(i) ?? { return }
-            let _ = try std.sys.Poll.deregister(mut poll, c.fd)
-            std.sys.Net.close_quiet(std.os.from_raw(c.fd))
+            let Client { id, fd, .. } = move c
+            let _ = try std.sys.Poll.deregister_fd(mut poll, fd.borrow())
+            std.sys.Net.close_quiet(move fd)
             // After everything it asked for, so the extension can drop what is still under way.
-            send_browser(std.bytes.of_str(gone_message(c.id)))?
+            send_browser(std.bytes.of_str(gone_message(id)))?
             continue
         }
         if waited {
             let read = std.sys.Interest.of(.Readable)
             let want = if h.clients[i].tx.len() > 0 { read.with(.Writable) } else { read }
-            std.sys.Poll.modify(mut poll, h.clients[i].fd, std.sys.Token { raw: h.clients[i].id }, want)?
+            std.sys.Poll.modify_fd(mut poll, h.clients[i].fd.borrow(), std.sys.Token { raw: h.clients[i].id }, want)?
         }
         i += 1
     }
@@ -194,12 +191,25 @@ priv fn Hub.answer(mut h: Hub, body: [u8]) needs { std.sys.Env, std.sys.Fs, std.
     }
 }
 
+priv fn Client.close(move c: Client) needs { std.sys.Net } {
+    let Client { fd, .. } = move c
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// The end of the hub: a key the extension never said it was done with is taken back, and who is still
+/// connected is closed.
+priv fn Hub.end(move h: Hub) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    h.let_go(true)
+    let Hub { clients, .. } = move h
+    for c in move clients { c.close() }
+}
+
 /// Runs until the browser closes the port. `Some` says what went wrong.
 priv fn serve(listener: std.os.Fd, mut poll: std.sys.Poller, inbox: std.sync.Channel<Inbound>) -> Option<str>
     needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let hub = Hub { clients: [] }
-    // The browser is gone before it said that it knows the agent.
-    defer hub.let_go(true)
+    // `end` takes back a key here: the browser is gone before it said that it knows the agent.
+    defer Hub.end(move hub)
     let events: Vec<std.sys.PollEvent> = Vec.with_capacity(64)
     loop {
         let _ = std.sys.Poll.wait(mut poll, mut events, .None)?

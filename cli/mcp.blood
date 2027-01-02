@@ -76,6 +76,16 @@ struct Server {
     out: std.bytes.Bytes
 }
 
+priv fn Pending.discard(move p: Pending) needs { std.sys.Net } {
+    let Pending { call, .. } = move p
+    call.discard()
+}
+
+priv fn Server.discard(move s: Server) needs { std.sys.Net } {
+    let Server { pending, .. } = move s
+    for p in move pending { p.discard() }
+}
+
 priv fn Line.cost(l: Line) -> u64 { match l { .Text(text) => text.len() + LINE_COST, .TooLong => LINE_COST, .End => 0 } }
 
 /// Reads messages and puts them in `sink`. `taken` tells what each one that has been taken from there counted for.
@@ -309,6 +319,7 @@ priv fn Server.settle(mut s: Server, mut poll: std.sys.Poller) needs { std.sys.N
     while i < s.pending.len() {
         if (s.pending[i].call.answer is .None) && s.pending[i].no_key.is_empty() { i += 1; continue }
         let p = s.pending.remove(i) ?? { return }
+        defer Pending.discard(move p)
         p.call.end(mut poll)
         // Nobody will answer those that wait for this one either, and each would take seconds to find out.
         if p.changes != 0 && p.call.answer is .Some(.Unreachable(why)) {
@@ -388,6 +399,7 @@ priv fn attend(mut s: Server, mut poll: std.sys.Poller, inbox: std.sync.Channel<
 pub fn serve_mcp(agent: str, key_path: str, knocks: bool) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     let s = Server { agent: agent.clone(), key_path: key_path.clone(), knocks, pending: [], listening: [], out: std.bytes.Bytes.new() }
+    defer Server.discard(move s)
     try {
         let poll = std.sys.Poll.open()?
         defer { let _ = try std.sys.Poll.close(mut poll) }

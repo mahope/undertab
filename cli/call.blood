@@ -195,7 +195,8 @@ pub struct Call {
     pub secret: Vec<u8>
     pub request: Request
     session: str = ""
-    fd: i32 = -1
+    /// The connection, while there is one. It makes a `Call` linear: `discard` ends it.
+    fd: Option<std.os.Fd> = .None
     rx: std.bytes.Bytes
     tx: std.bytes.Bytes
     writing: bool = false
@@ -234,14 +235,15 @@ pub fn Call.begin(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { std
         return
     }
     let ready = try std.sys.Net.set_nonblocking(fd, true)
-    c.fd = std.os.into_raw(move fd)
     c.rx.clear()
     c.tx.clear()
     push_frame(mut c.tx, b"{\"v\":4,\"type\":\"hello\"}")
     c.writing = true
     c.stage = .Hello
     c.until = std.sys.Clock.now() + HELLO_NS
-    let known = try std.sys.Poll.register(mut poll, c.fd, std.sys.Token { raw: token }, std.sys.Interest.of(.Readable).with(.Writable))
+    let known = try std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: token }, std.sys.Interest.of(.Readable).with(.Writable))
+    // Nothing is there from before: a call is begun once, or again after `hang_up`.
+    if std.mem.replace(mut c.fd, .Some(move fd)) is .Some(old) { std.sys.Net.close_quiet(move old) }
     if (ready is .Err(_)) || (known is .Err(_)) { c.lose("the $NAME extension does not answer") }
 }
 
@@ -254,22 +256,22 @@ priv fn Call.lose(mut c: Call, why: str) {
 pub fn Call.turn(mut c: Call, mut poll: std.sys.Poller, event: std.sys.PollEvent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
     if (c.stage is .Idle) || (c.answer is .Some(_)) { return }
     let closed = false
-    let fd = std.os.from_raw(c.fd)
-    if event.writable && c.tx.len() > 0 {
-        let sent = try std.sys.Net.send_from(fd, c.tx, 0)
-        match sent {
-            .Ok(n) => c.tx.consume(n)
-            .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
+    if c.fd is .Some(fd) {
+        if event.writable && c.tx.len() > 0 {
+            let sent = try std.sys.Net.send_from(fd, c.tx, 0)
+            match sent {
+                .Ok(n) => c.tx.consume(n)
+                .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
+            }
+        }
+        if event.readable || event.hangup || event.error {
+            let got = try std.sys.Net.recv_upto(fd, mut c.rx, 1_048_576)
+            match got {
+                .Ok(n) => { if n == 0 { closed = true } }
+                .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
+            }
         }
     }
-    if event.readable || event.hangup || event.error {
-        let got = try std.sys.Net.recv_upto(fd, mut c.rx, 1_048_576)
-        match got {
-            .Ok(n) => { if n == 0 { closed = true } }
-            .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } }
-        }
-    }
-    let _ = std.os.into_raw(move fd)
     while c.answer is .None {
         match take_frame(mut c.rx, FROM_BROWSER_MAX) {
             .Frame(body) => c.heard(body)
@@ -296,9 +298,11 @@ priv fn Call.watch(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { st
     if write == c.writing { return }
     c.writing = write
     let read = std.sys.Interest.of(.Readable)
-    if (try std.sys.Poll.modify(mut poll, c.fd, std.sys.Token { raw: token }, if write { read.with(.Writable) } else { read })) is .Err(_) {
-        c.lose("the connection to the browser ended before the answer came")
+    let want = if write { read.with(.Writable) } else { read }
+    if c.fd is .Some(fd) {
+        if (try std.sys.Poll.modify_fd(mut poll, fd.borrow(), std.sys.Token { raw: token }, want)) is .Ok(_) { return }
     }
+    c.lose("the connection to the browser ended before the answer came")
 }
 
 priv fn Call.heard(mut c: Call, body: [u8]) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -419,10 +423,9 @@ pub fn Call.cancel(mut c: Call, mut poll: std.sys.Poller, token: u64) needs { st
 
 /// Closes the connection. The host then tells the extension, which cancels what is still under way.
 pub fn Call.hang_up(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
-    if c.fd < 0 { return }
-    let _ = try std.sys.Poll.deregister(mut poll, c.fd)
-    std.sys.Net.close_quiet(std.os.from_raw(c.fd))
-    c.fd = -1
+    let .Some(fd) = std.mem.replace(mut c.fd, .None) else { return }
+    let _ = try std.sys.Poll.deregister_fd(mut poll, fd.borrow())
+    std.sys.Net.close_quiet(move fd)
     c.stage = .Idle
 }
 
@@ -430,6 +433,13 @@ pub fn Call.hang_up(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, 
 pub fn Call.end(mut c: Call, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
     c.hang_up(mut poll)
     c.secret.zeroize()
+}
+
+/// The last of a call. After `end` there is nothing left to close; without it, this closes the connection.
+pub fn Call.discard(move c: Call) needs { std.sys.Net } {
+    let Call { fd, secret, .. } = move c
+    secret.zeroize()
+    if move fd is .Some(open) { std.sys.Net.close_quiet(move open) }
 }
 
 /// Makes one call and waits for what comes of it.
@@ -445,6 +455,7 @@ pub fn knock_and_speak(agent: str, path: str, move r: Request) -> Answer needs {
 }
 
 priv fn converse(move c: Call) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio } {
+    defer Call.discard(move c)
     let poll = std.sys.Poll.open() ?? { c.secret.zeroize(); return .Unreachable("the system gives no way to wait for an answer") }
     defer { let _ = try std.sys.Poll.close(mut poll) }
     let events: Vec<std.sys.PollEvent> = []
@@ -466,7 +477,7 @@ priv fn converse(move c: Call) -> Answer needs { std.sys.Clock, std.sys.Env, std
         }
     }
     c.end(mut poll)
-    c.answer ?? .Lost("")
+    std.mem.replace(mut c.answer, .None) ?? .Lost("")
 }
 
 priv fn push_call(mut out: std.bytes.Bytes, agent: str, secret: [u8], session: str, seq: u64, r: Request) {
