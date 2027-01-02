@@ -58,6 +58,52 @@ test("a trap is an error, changes nothing, and the next call is judged as before
   assert.equal(p.call(deed(), 0), "Allow")
 })
 
+/** The next change fails in the core: it traps, or it gives no answer. */
+const failing = {
+  trap: (p) => { const core = p.core; p.core = { ...core, policy_change: (at, _, ...rest) => core.policy_change(at, 0xffffffff, ...rest) } },
+  "no answer": (p) => { const core = p.core; p.core = { ...core, policy_change: () => { p.core = core; return 0 } } },
+}
+
+test("stop and pause hold when the core fails, and do the same as when it does not", () => {
+  const submit = (id, tab) => deed({ agent: id, tab, action: "Submit", target: button })
+  const two = () => {
+    const p = withAgent()
+    p.change({ SetAgent: { agent: agent("b") } }, 0)
+    p.change({ TabOpened: { tab: 2, agent: "b" } }, 0)
+    for (const [ask, id] of [[1, "a"], [2, "b"]]) {
+      assert.equal(p.call(submit(id, ask), 0).Ask.id, ask)
+      assert.equal(p.change({ Approve: { ask } }, 0), true)
+    }
+    return p
+  }
+  const pause = { PauseAgent: { id: "a" } }
+  for (const [how, fail] of Object.entries(failing)) {
+    for (const change of ["Stop", pause]) {
+      const p = two(), right = two(), what = `${how}: ${JSON.stringify(change)}`
+      assert.equal(right.change(change, 1), true)
+      fail(p)
+      assert.equal(p.change(change, 1), true, what)
+      assert.deepEqual(p.state, right.state, what)
+      assert.deepEqual(p.call(deed(), 2), denied(change === "Stop" ? "Stopped" : "AgentPaused"), what)
+      assert.deepEqual(p.call(submit("b", 2), 2, 2), change === "Stop" ? denied("Stopped") : { AllowFinal: { why: "AlwaysAsks" } }, what)
+      // Once more changes nothing, and it is lifted in the same way.
+      fail(p)
+      assert.equal(p.change(change, 3), true, what)
+      assert.deepEqual(p.state.paused, right.state.paused, what)
+      assert.equal(p.change(change === "Stop" ? "Resume" : { ResumeAgent: { id: "a" } }, 4), true, what)
+      assert.equal(p.call(deed(), 5), "Allow", what)
+    }
+    // Nothing else counts as done when the core fails.
+    for (const change of ["Resume", { PauseAgent: { id: "nobody" } }, { Approve: { ask: 1 } }, { RemoveAgent: { id: "a" } }]) {
+      const p = two(), before = structuredClone(p.state), what = `${how}: ${JSON.stringify(change)}`
+      fail(p)
+      if (how === "trap") assert.throws(() => p.change(change, 1), WebAssembly.RuntimeError, what)
+      else assert.equal(p.change(change, 1), false, what)
+      assert.deepEqual(p.state, before, what)
+    }
+  }
+})
+
 test("memory does not grow", () => {
   const p = withAgent()
   for (let i = 0; i < 200; i++) p.call(deed(), i)
