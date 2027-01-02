@@ -127,10 +127,31 @@ export class Policy {
 
   /** Records what the user or the browser did. False means the core refused it and nothing changed. */
   change(change: Change, now: number): boolean {
-    const answer = this.run<{ state: State; done: boolean }>("policy_change", { change, now })
-    if (!answer) return false
+    let answer
+    try { answer = this.run<{ state: State; done: boolean }>("policy_change", { change, now }) } catch (error) {
+      if (this.halt(change)) return true
+      throw error
+    }
+    if (!answer) return this.halt(change)
     this.current = answer.state
     return answer.done
+  }
+
+  /**
+   * Stop and pause hold also when the core cannot carry them out, and do what it would have done: no question is left
+   * open either. False for any other change, and for an agent that is not known.
+   */
+  private halt(change: Change): boolean {
+    const { paused, agents, asks } = this.current
+    if (change === "Stop") {
+      this.current = { ...this.current, stopped: true, asks: [] }
+      return true
+    }
+    if (typeof change === "string" || !("PauseAgent" in change)) return false
+    const { id } = change.PauseAgent
+    if (!agents.some((a) => a.id === id)) return false
+    this.current = { ...this.current, paused: paused.includes(id) ? paused : [...paused, id], asks: asks.filter((a) => a.deed.agent !== id) }
+    return true
   }
 
   /** Whether every agent is refused one of these addresses, by the closed sites alone and not by what any agent may do now. */

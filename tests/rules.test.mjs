@@ -85,6 +85,30 @@ test("a stop that cannot be read is a stop, and what else cannot be read lets no
   }
 })
 
+test("a stop and a pause that the core fails to carry out are kept on disk too", async () => {
+  const b = browser({ 1: "d1" })
+  const fail = (r) => { const core = r.core.core; r.core.core = { ...core, policy_change: (at, _, ...rest) => core.policy_change(at, 0xffffffff, ...rest) } }
+  let r = await Rules.load()
+  await r.opened(1, "a")
+  await r.moved(1, "d1")
+  let { version } = r
+  fail(r)
+  assert.equal(await r.pause("a"), true)
+  assert.ok(r.version > version)
+  assert.deepEqual([b.storage.local.kept.paused, r.core.call(read(1), Date.now())], [["a"], { Deny: { why: "AgentPaused" } }])
+  version = r.version
+  fail(r)
+  await r.stop()
+  assert.ok(r.version > version)
+  assert.deepEqual([b.storage.local.kept.stopped, r.core.call(read(1), Date.now())], [true, { Deny: { why: "Stopped" } }])
+  r = await Rules.load()
+  assert.deepEqual([r.core.state.stopped, r.core.state.paused], [true, ["a"]])
+  assert.equal(await r.resume(), true)
+  assert.deepEqual(r.core.call(read(1), Date.now()), { Deny: { why: "AgentPaused" } })
+  assert.equal(await r.unpause("a"), true)
+  assert.equal(r.core.call(read(1), Date.now()), "Allow")
+})
+
 test("a pause outlives the worker and ends with the agent, and one that comes while it is being lifted holds", async () => {
   const b = browser({}, { agents: [agent("a"), agent("b")] }), list = (r, id) => r.core.call({ ...deed({ action: "List", tab: 0 }), agent: id }, Date.now())
   let r = await Rules.load()

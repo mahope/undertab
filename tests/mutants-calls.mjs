@@ -43,6 +43,8 @@ const MUTANTS = [
   ["tab numbers are trusted after a restart", "rules.js", "const same = alive ?", "const same = true ?", "after a restart a tab"],
   ["a handover is forgotten at a restart", "rules.js", "if (note.withUser)", "if (false)", "after a restart a tab"],
   ["a stop that cannot be read is none", "rules.js", "stopped !== undefined && stopped !== false", "stopped === true", "a stop that cannot be read"],
+  ["a stop that the core fails to carry out is lost", "policy.js", 'change === "Stop"', "false", "a stop and a pause that the core"],
+  ["a pause that the core fails to carry out is lost", "policy.js", '!("PauseAgent" in change)', "true", "a stop and a pause that the core"],
   ["pauses that cannot be read are none", "rules.js", "if (!texts(paused))", "if (false)", "a stop that cannot be read"],
   ["a pause is forgotten at a restart", "rules.js", "core.change({ PauseAgent: { id } }, now)", "false", "a pause outlives the worker"],
   ["the end of a pause lifts a later one", "rules.js", "!this.halted.has(id) && ", "", "a pause outlives the worker"],
